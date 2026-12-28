@@ -1,0 +1,117 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src blob: mediastream:">
+<style>
+  html, body { margin: 0; height: 100%; background: #0b1f1d; overflow: hidden }
+  #remote { width: 100%; height: 100%; object-fit: contain }
+  #local { position: fixed; right: 12px; top: 12px; width: 28%; max-width: 160px; border-radius: 12px; background: #000 }
+  #local.front { transform: scaleX(-1) }
+  .voice video { visibility: hidden }
+</style>
+</head>
+<body class="voice">
+<video id="remote" autoplay playsinline></video>
+<video id="local" class="front" autoplay playsinline muted></video>
+<script>
+"use strict";
+// One end of a call. The app carries the signals to the other end and back:
+//   app -> page  {start: {caller, video, ice}}, {signal: {kind, data}},
+//                {mic: bool}, {camera: bool}, {flip: true}
+//   page -> app  {type: "ready"}, {type: "signal", kind, data},
+//                {type: "state", value}, {type: "error", name}
+const tell = (message) => window.nsh.postMessage(JSON.stringify(message));
+const remote = document.getElementById("remote");
+const local = document.getElementById("local");
+let peer, stream, caller = false, front = true;
+let early = [];
+
+const camera = () => ({ facingMode: front ? "user" : "environment", width: { ideal: 640 }, height: { ideal: 480 } });
+
+async function start(options) {
+  caller = options.caller;
+  document.body.className = options.video ? "" : "voice";
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      video: options.video && camera(),
+    });
+  } catch (error) {
+    tell({ type: "error", name: error.name });
+    return;
+  }
+  local.srcObject = stream;
+  peer = new RTCPeerConnection({ iceServers: options.ice });
+  for (const track of stream.getTracks()) peer.addTrack(track, stream);
+  peer.ontrack = (event) => {
+    remote.srcObject = event.streams[0];
+    remote.play().catch(() => {});
+  };
+  peer.onicecandidate = (event) => {
+    if (event.candidate) tell({ type: "signal", kind: "candidate", data: JSON.stringify(event.candidate) });
+  };
+  peer.onconnectionstatechange = () => {
+    tell({ type: "state", value: peer.connectionState });
+    // The network changed: the one who called finds a new way.
+    if (peer.connectionState === "failed" && caller) next(() => offer(true));
+  };
+  if (caller) await offer(false);
+}
+
+async function offer(iceRestart) {
+  await peer.setLocalDescription(await peer.createOffer({ iceRestart }));
+  tell({ type: "signal", kind: "offer", data: JSON.stringify(peer.localDescription) });
+}
+
+async function signal({ kind, data }) {
+  if (!peer) return;
+  const value = JSON.parse(data);
+  if (kind === "candidate") {
+    if (peer.remoteDescription) await peer.addIceCandidate(value);
+    else early.push(value);
+    return;
+  }
+  await peer.setRemoteDescription(value);
+  for (const candidate of early.splice(0)) await peer.addIceCandidate(candidate);
+  if (kind === "offer") {
+    await peer.setLocalDescription(await peer.createAnswer());
+    tell({ type: "signal", kind: "answer", data: JSON.stringify(peer.localDescription) });
+  }
+}
+
+const enable = (kind, on) => stream?.getTracks().filter((t) => t.kind === kind).forEach((t) => { t.enabled = on; });
+
+async function flip() {
+  const old = stream?.getVideoTracks()[0];
+  if (!old) return;
+  front = !front;
+  const enabled = old.enabled;
+  // Many phones open one camera at a time.
+  old.stop();
+  const [track] = (await navigator.mediaDevices.getUserMedia({ video: camera() })).getVideoTracks();
+  track.enabled = enabled;
+  stream.removeTrack(old);
+  stream.addTrack(track);
+  local.className = front ? "front" : "";
+  await peer?.getSenders().find((s) => s.track === old)?.replaceTrack(track);
+}
+
+// One thing at a time, in the order it came.
+let chain = Promise.resolve();
+const next = (work) => { chain = chain.then(work).catch((error) => console.warn("call:", error.name, error.message)); };
+
+window.addEventListener("message", (event) => {
+  let message;
+  try { message = JSON.parse(event.data); } catch { return; }
+  if (message.start) next(() => start(message.start));
+  if (message.signal) next(() => signal(message.signal));
+  if ("mic" in message) next(() => enable("audio", message.mic));
+  if ("camera" in message) next(() => enable("video", message.camera));
+  if (message.flip) next(flip);
+});
+tell({ type: "ready" });
+</script>
+</body>
+</html>

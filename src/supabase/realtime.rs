@@ -21,17 +21,25 @@ pub(crate) enum Event {
     /// Listening from now on; what came before must be fetched.
     Subscribed,
     Inserted(Row),
+    /// A stored message whose text is encrypted: its id, and whether it is new.
+    Sealed { id: String, new: bool },
     /// A message was taken back.
     Updated(Row),
     /// Friends, conversations or members changed.
     Changed,
+    /// Somebody is writing.
+    Typing { conversation: String, user: String },
+    /// Something about this call changed; the server says what.
+    Call(String),
     /// The connection is gone; another attempt follows.
     Lost,
 }
 
 /// Starts listening. Each token received replaces the last, also on an open
 /// connection; closing `tokens` or dropping the event receiver ends it.
-pub(crate) fn start(tokens: Receiver<String>, events: Sender<Event>) {
+/// `user` is whose tokens they are: they also hear what is told to them alone.
+pub(crate) fn start(user: &str, tokens: Receiver<String>, events: Sender<Event>) {
+    let personal = format!("realtime:user:{user}");
     let run = move || {
         // Two crypto providers may be linked: name one. An error means that
         // one was installed already, which serves as well. rustls deprecates
@@ -40,7 +48,7 @@ pub(crate) fn start(tokens: Receiver<String>, events: Sender<Event>) {
         #[allow(deprecated)]
         let _ = rustls::crypto::ring::default_provider().install_default();
         match tokio::runtime::Builder::new_current_thread().enable_all().build() {
-            Ok(runtime) => runtime.block_on(run(tokens, events)),
+            Ok(runtime) => runtime.block_on(run(&personal, tokens, events)),
             Err(error) => log::error!("realtime: no runtime: {error}"),
         }
     };
@@ -56,7 +64,7 @@ enum End {
     Lost { was_subscribed: bool },
 }
 
-async fn run(tokens: Receiver<String>, events: Sender<Event>) {
+async fn run(personal: &str, tokens: Receiver<String>, events: Sender<Event>) {
     let Ok(mut token) = tokens.recv().await else {
         return;
     };
@@ -65,7 +73,7 @@ async fn run(tokens: Receiver<String>, events: Sender<Event>) {
         while let Ok(newer) = tokens.try_recv() {
             token = newer;
         }
-        match listen(&mut token, &tokens, &events).await {
+        match listen(personal, &mut token, &tokens, &events).await {
             End::Finished => return,
             End::Lost { was_subscribed: true } => attempt = 0,
             End::Lost { .. } => attempt += 1,
@@ -84,7 +92,12 @@ async fn run(tokens: Receiver<String>, events: Sender<Event>) {
     }
 }
 
-async fn listen(token: &mut String, tokens: &Receiver<String>, events: &Sender<Event>) -> End {
+async fn listen(
+    personal: &str,
+    token: &mut String,
+    tokens: &Receiver<String>,
+    events: &Sender<Event>,
+) -> End {
     let mut was_subscribed = false;
     let url = format!(
         "{}/realtime/v1/websocket?apikey={}&vsn=1.0.0",
@@ -99,14 +112,18 @@ async fn listen(token: &mut String, tokens: &Receiver<String>, events: &Sender<E
         }
         Err(_) => return End::Lost { was_subscribed },
     };
-    if socket.send(frame(&join(token))).await.is_err() {
-        return End::Lost { was_subscribed };
+    for join in [join(token), join_personal(personal, token)] {
+        if socket.send(frame(&join)).await.is_err() {
+            return End::Lost { was_subscribed };
+        }
     }
 
     let mut heartbeat = interval(HEARTBEAT);
     heartbeat.set_missed_tick_behavior(MissedTickBehavior::Delay);
     heartbeat.tick().await; // The first tick is immediate.
     let mut unanswered = false;
+    // The user's own topic can go down alone; messages do not depend on it.
+    let mut personal_down = false;
     loop {
         tokio::select! {
             incoming = socket.next() => {
@@ -115,7 +132,7 @@ async fn listen(token: &mut String, tokens: &Receiver<String>, events: &Sender<E
                     Some(Ok(Frame::Close(_)) | Err(_)) | None => return End::Lost { was_subscribed },
                     Some(Ok(_)) => continue,
                 };
-                let event = match parse(text.as_str()) {
+                let event = match parse(text.as_str(), personal) {
                     Incoming::HeartbeatReply => {
                         unanswered = false;
                         continue;
@@ -126,7 +143,14 @@ async fn listen(token: &mut String, tokens: &Receiver<String>, events: &Sender<E
                     }
                     Incoming::Inserted(row) => Event::Inserted(row),
                     Incoming::Updated(row) => Event::Updated(row),
+                    Incoming::Sealed { id, new } => Event::Sealed { id, new },
                     Incoming::Changed => Event::Changed,
+                    Incoming::Typing { conversation, user } => Event::Typing { conversation, user },
+                    Incoming::Call(id) => Event::Call(id),
+                    Incoming::PersonalDown => {
+                        personal_down = true;
+                        continue;
+                    }
                     Incoming::Failed(reason) => {
                         log::warn!("realtime: {reason}");
                         return End::Lost { was_subscribed };
@@ -147,6 +171,11 @@ async fn listen(token: &mut String, tokens: &Receiver<String>, events: &Sender<E
                 if socket.send(frame(&beat)).await.is_err() {
                     return End::Lost { was_subscribed };
                 }
+                if std::mem::take(&mut personal_down)
+                    && socket.send(frame(&join_personal(personal, token))).await.is_err()
+                {
+                    return End::Lost { was_subscribed };
+                }
             }
             newer = tokens.recv() => {
                 let Ok(newer) = newer else {
@@ -154,9 +183,11 @@ async fn listen(token: &mut String, tokens: &Receiver<String>, events: &Sender<E
                     return End::Finished;
                 };
                 *token = newer;
-                let update = message(TOPIC, "access_token", json!({ "access_token": *token }), "token");
-                if socket.send(frame(&update)).await.is_err() {
-                    return End::Lost { was_subscribed };
+                for topic in [TOPIC, personal] {
+                    let update = message(topic, "access_token", json!({ "access_token": *token }), "token");
+                    if socket.send(frame(&update)).await.is_err() {
+                        return End::Lost { was_subscribed };
+                    }
                 }
             }
         }
@@ -189,23 +220,46 @@ fn join(token: &str) -> Value {
     message(TOPIC, "phx_join", payload, "join")
 }
 
+/// Joins the topic only this user may hear.
+fn join_personal(topic: &str, token: &str) -> Value {
+    let payload = json!({
+        "config": {
+            "broadcast": { "ack": false, "self": false },
+            "presence": { "key": "" },
+            "postgres_changes": [],
+            "private": true
+        },
+        "access_token": token
+    });
+    message(topic, "phx_join", payload, "personal")
+}
+
 #[derive(Debug, PartialEq)]
 enum Incoming {
     Subscribed,
     HeartbeatReply,
     Inserted(Row),
+    /// A stored message whose text is encrypted: its id, and whether it is new.
+    Sealed { id: String, new: bool },
     Updated(Row),
     Changed,
+    Typing { conversation: String, user: String },
+    Call(String),
+    /// The user's own topic is not being heard.
+    PersonalDown,
     Failed(String),
     Other,
 }
 
-fn parse(text: &str) -> Incoming {
+fn parse(text: &str, personal: &str) -> Incoming {
     let Ok(message) = serde_json::from_str::<Value>(text) else {
         return Incoming::Other;
     };
     let payload = &message["payload"];
     let ok = payload["status"] == "ok";
+    if message["topic"] == personal {
+        return parse_personal(&message, payload, ok);
+    }
     match message["event"].as_str().unwrap_or_default() {
         "phx_reply" if message["ref"] == "heartbeat" => Incoming::HeartbeatReply,
         "phx_reply" if message["ref"] == "join" && !ok => {
@@ -220,7 +274,11 @@ fn parse(text: &str) -> Incoming {
         "postgres_changes" => {
             let data = &payload["data"];
             let row = || serde_json::from_value(data["record"].clone());
+            let sealed = data["record"]["sealed"].is_string().then(|| data["record"]["id"].as_str()).flatten();
             match (data["table"].as_str(), data["type"].as_str()) {
+                (Some("messages"), Some(change @ ("INSERT" | "UPDATE"))) if let Some(id) = sealed => {
+                    Incoming::Sealed { id: id.to_owned(), new: change == "INSERT" }
+                }
                 (Some("messages"), Some("INSERT")) => row().map_or(Incoming::Other, Incoming::Inserted),
                 (Some("messages"), Some("UPDATE")) => row().map_or(Incoming::Other, Incoming::Updated),
                 (Some("user_sync"), _) => Incoming::Changed,
@@ -234,9 +292,47 @@ fn parse(text: &str) -> Incoming {
     }
 }
 
+fn parse_personal(message: &Value, payload: &Value, ok: bool) -> Incoming {
+    match message["event"].as_str().unwrap_or_default() {
+        "broadcast" if payload["event"] == "typing" => {
+            let told = &payload["payload"];
+            match (told["conversation_id"].as_str(), told["user_id"].as_str()) {
+                (Some(conversation), Some(user)) => {
+                    Incoming::Typing { conversation: conversation.to_owned(), user: user.to_owned() }
+                }
+                _ => Incoming::Other,
+            }
+        }
+        "broadcast" if payload["event"] == "call" => payload["payload"]["call_id"]
+            .as_str()
+            .map_or(Incoming::Other, |id| Incoming::Call(id.to_owned())),
+        "phx_reply" if message["ref"] == "personal" && !ok => {
+            log::warn!("realtime: own topic refused: {}", payload["response"]);
+            Incoming::PersonalDown
+        }
+        "phx_error" | "phx_close" => Incoming::PersonalDown,
+        _ => Incoming::Other,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn parse(text: &str) -> Incoming {
+        super::parse(text, "realtime:user:me")
+    }
+
+    #[test]
+    fn the_own_topic_tells_who_is_typing_and_fails_alone() {
+        let typing = r#"{"topic":"realtime:user:me","event":"broadcast","ref":null,"payload":{"event":"typing","type":"broadcast","payload":{"id":"x","conversation_id":"c1","user_id":"u2"}}}"#;
+        assert_eq!(parse(typing), Incoming::Typing { conversation: "c1".to_owned(), user: "u2".to_owned() });
+        assert_eq!(parse(&typing.replace("user:me", "user:you")), Incoming::Other);
+        let call = r#"{"topic":"realtime:user:me","event":"broadcast","ref":null,"payload":{"event":"call","type":"broadcast","payload":{"id":"x","call_id":"k1"}}}"#;
+        assert_eq!(parse(call), Incoming::Call("k1".to_owned()));
+        let refused = r#"{"topic":"realtime:user:me","event":"phx_reply","ref":"personal","payload":{"status":"error","response":{}}}"#;
+        assert_eq!(parse(refused), Incoming::PersonalDown);
+    }
 
     #[test]
     fn a_join_reply_alone_is_not_a_subscription() {
@@ -259,6 +355,17 @@ mod tests {
             panic!("not an insert");
         };
         assert_eq!((row.seq, row.body.as_str()), (7, "Chào"));
+    }
+
+    #[test]
+    fn an_encrypted_row_gives_its_id_only() {
+        let row = |change: &str, sealed: &str| {
+            parse(&format!(r#"{{"topic":"realtime:chatwave","event":"postgres_changes","ref":null,"payload":{{"data":{{"type":"{change}","table":"messages","record":{{"id":"m1","seq":7,"conversation_id":"c1","sender_id":"u2","body":"","sealed":{sealed},"created_at":"2026-12-28T10:00:00+00:00"}}}}}}}}"#))
+        };
+        assert_eq!(row("INSERT", r#""\\xc30d""#), Incoming::Sealed { id: "m1".to_owned(), new: true });
+        assert_eq!(row("UPDATE", r#""\\xc30d""#), Incoming::Sealed { id: "m1".to_owned(), new: false });
+        // Taken back, or a file without words: all of it is there.
+        assert!(matches!(row("UPDATE", "null"), Incoming::Updated(_)));
     }
 
     #[test]

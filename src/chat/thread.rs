@@ -1,8 +1,10 @@
 //! The messages of one conversation, in order and each once.
 
+use std::collections::BTreeMap;
+
 use nsh_core::prelude::SharedString;
 
-use crate::supabase::db::Row;
+use crate::supabase::db::{Attachment, Row};
 
 /// How far before the cursor a sync starts: two messages stored at the same
 /// moment can become visible in the other order than their numbers.
@@ -31,6 +33,11 @@ pub(crate) struct Message {
     pub(crate) recalled: bool,
     /// The message this one answers.
     pub(crate) reply_to: Option<String>,
+    /// Emoji by user id.
+    pub(crate) reactions: BTreeMap<String, String>,
+    pub(crate) attachment: Option<Attachment>,
+    /// A line about the group: its sender did what the body says.
+    pub(crate) is_event: bool,
 }
 
 impl Message {
@@ -44,6 +51,9 @@ impl Message {
             delivery: Delivery::Sending,
             recalled: false,
             reply_to,
+            reactions: BTreeMap::new(),
+            attachment: None,
+            is_event: false,
         }
     }
 }
@@ -59,6 +69,9 @@ impl From<Row> for Message {
             delivery: Delivery::Sent,
             recalled: row.deleted_at.is_some(),
             reply_to: row.reply_to,
+            reactions: row.reactions,
+            attachment: row.attachment,
+            is_event: row.is_event,
         }
     }
 }
@@ -161,6 +174,9 @@ mod tests {
             created_at: String::new(),
             deleted_at: None,
             reply_to: None,
+            reactions: BTreeMap::new(),
+            attachment: None,
+            is_event: false,
             sender: None,
         }
     }

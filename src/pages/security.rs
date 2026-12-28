@@ -6,9 +6,32 @@ use nsh_core::{element::NavPage, prelude::*};
 use crate::{
     pages::auth::MIN_PASSWORD,
     session,
-    supabase::{auth, db},
+    supabase::{
+        ApiError, auth, db,
+        storage::{self, Bucket},
+    },
     ui,
 };
+
+/// Deletes what the user uploaded: the database cannot, when the account goes.
+async fn delete_files(token: &str) -> Result<(), ApiError> {
+    // As many times as there are pages; one that stays must not be a loop
+    // without end.
+    for _ in 0..200 {
+        let files = db::my_files(token).await?;
+        if files.is_empty() {
+            return Ok(());
+        }
+        for bucket in [Bucket::Media, Bucket::Avatars] {
+            let paths: Vec<String> =
+                files.iter().filter(|f| f.bucket == bucket.id()).map(|f| f.path.clone()).collect();
+            if !paths.is_empty() {
+                storage::delete(token, bucket, &paths).await?;
+            }
+        }
+    }
+    Err(ApiError::Unexpected)
+}
 
 pub(crate) fn security() -> NavPage {
     let current = signal(String::new());
@@ -16,6 +39,15 @@ pub(crate) fn security() -> NavPage {
     let busy = signal(false);
     let error = signal(None::<&'static str>);
     let saved = signal(false);
+    let email = signal(String::new());
+    // Only to show it: without a network it is left out.
+    spawn(async move {
+        if let Ok(token) = session::token().await
+            && let Ok(address) = auth::email(&token).await
+        {
+            let _ = email.try_set(address);
+        }
+    });
 
     let ready = move || !busy.get() && current.with(|text| !text.is_empty());
     let change = move || {
@@ -42,6 +74,7 @@ pub(crate) fn security() -> NavPage {
             let password = current.get_untracked();
             if ui::confirm("Xóa tài khoản và mọi tin nhắn của bạn? Không thể khôi phục.", "Xóa tài khoản").await {
                 let token = session::confirm_password(&password).await?;
+                delete_files(&token).await?;
                 db::delete_account(&token).await?;
                 session::forget();
             }
@@ -49,8 +82,12 @@ pub(crate) fn security() -> NavPage {
         });
     };
 
-    ui::page().title("Bảo mật").header(ui::header("Bảo mật", true)).child(ui::scroll_body(
+    ui::page().title("Tài khoản").header(ui::header("Tài khoản", true)).child(ui::scroll_body(
         view()
+            .child(when(
+                move || email.with(|email| !email.is_empty()),
+                move || view().child(ui::section("Email")).child(text(move || email.get()).text_size(px(16.0))),
+            ))
             .child(ui::section("Mật khẩu hiện tại"))
             .child(ui::field("Mật khẩu hiện tại", current).masked(true))
             .child(ui::error_line(error))

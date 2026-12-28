@@ -5,23 +5,29 @@ mod cache;
 mod thread;
 
 use std::{
+    cell::RefCell,
     collections::{HashMap, VecDeque},
     time::Duration,
 };
 
 use async_channel::Sender;
-use nsh_core::prelude::*;
+use nsh_core::{
+    picker::{PickedFile, PickedStatus},
+    prelude::*,
+    time::unix_ms,
+};
 
 use cache::Unsent;
 pub(crate) use thread::{Delivery, Message};
 use thread::Thread;
 
 use crate::{
-    nav, people, session,
+    call, media, nav, people, session,
     supabase::{
         ApiError,
-        db::{self, Conversation, Member, Row, Sender as SenderName},
+        db::{self, Conversation, Kind, Member, Row, Sender as SenderName},
         realtime::{self, Event},
+        storage::{self, Bucket},
     },
     ui,
 };
@@ -29,6 +35,8 @@ use crate::{
 /// What a reply shows of the message it answers.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Quote {
+    /// The message's number, once it is stored.
+    pub(crate) seq: Option<i64>,
     pub(crate) sender_id: String,
     pub(crate) body: String,
     pub(crate) recalled: bool,
@@ -36,6 +44,18 @@ pub(crate) struct Quote {
 
 /// Between two attempts to send a message.
 const RETRY: Duration = Duration::from_secs(5);
+/// "Is typing" is told this often while the user writes, and shown a little
+/// longer after the last time.
+const TYPING_EVERY_MS: f64 = 4_000.0;
+const TYPING_SHOWN: Duration = Duration::from_secs(6);
+
+/// A message found by a search, for its room to show.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Jump {
+    pub(crate) conversation: String,
+    pub(crate) id: String,
+    pub(crate) seq: i64,
+}
 
 #[derive(Clone, Default)]
 struct Chats {
@@ -48,6 +68,12 @@ struct Chats {
     /// Answered messages that are not loaded in their thread; `None`: gone.
     quotes: HashMap<String, Option<Quote>>,
     online: bool,
+    /// Who is writing: conversation, user, and the last time it was told.
+    typing: Vec<(String, String, u64)>,
+    typed: u64,
+    /// When the user's own writing was told last, and where.
+    told_typing: Option<(String, f64)>,
+    jump: Option<Jump>,
     /// Messages to send, in order. One worker takes them, so that leaving
     /// the page does not stop a message halfway.
     outbox: Option<Sender<(String, String)>>,
@@ -60,6 +86,7 @@ fn chats() -> Signal<Chats> {
 pub(crate) fn reset() {
     chats().set(Chats::default());
     cache::clear();
+    media::clear();
 }
 
 // --- Reading ----------------------------------------------------------------
@@ -91,6 +118,26 @@ pub(crate) fn conversation(id: &str) -> Option<Conversation> {
     chats().with(|chats| chats.conversations.iter().flatten().find(|c| c.id == id).cloned())
 }
 
+/// "Lan đang nhập…"; empty when nobody is.
+pub(crate) fn typing(conversation: &str) -> String {
+    let writing: Vec<String> = chats().with(|chats| {
+        chats.typing.iter().filter(|(c, ..)| c == conversation).map(|(_, user, _)| user.clone()).collect()
+    });
+    let names: Vec<String> =
+        writing.iter().map(|user| who(conversation, user)).filter(|name| !name.is_empty()).collect();
+    match names.as_slice() {
+        [] => String::new(),
+        [one] => format!("{one} đang nhập…"),
+        [one, two] => format!("{one} và {two} đang nhập…"),
+        _ => format!("{} người đang nhập…", names.len()),
+    }
+}
+
+/// The message a search asks the room of `conversation` to show.
+pub(crate) fn jump(conversation: &str) -> Option<Jump> {
+    chats().with(|chats| chats.jump.clone().filter(|jump| jump.conversation == conversation))
+}
+
 pub(crate) fn members(conversation: &str) -> Vec<Member> {
     chats().with(|chats| chats.members.get(conversation).cloned().unwrap_or_default())
 }
@@ -120,6 +167,14 @@ pub(crate) fn read_by_peer(conversation: &str, index: usize) -> bool {
     })
 }
 
+/// The last message, if it is being sent for the first time.
+pub(crate) fn sending(conversation: &str) -> Option<String> {
+    chats().with(|chats| {
+        let last = chats.threads.get(conversation)?.messages.last()?;
+        (last.delivery == Delivery::Sending).then(|| last.id.clone())
+    })
+}
+
 pub(crate) fn message_count(conversation: &str) -> usize {
     chats().with(|chats| chats.threads.get(conversation).map_or(0, |t| t.messages.len()))
 }
@@ -134,6 +189,13 @@ pub(crate) fn message_ids(conversation: &str) -> Vec<String> {
 
 pub(crate) fn message_at(conversation: &str, index: usize) -> Option<Message> {
     chats().with(|chats| chats.threads.get(conversation)?.messages.get(index).cloned())
+}
+
+pub(crate) fn reaction_of(conversation: &str, id: &str, user_id: &str) -> Option<String> {
+    chats().with(|chats| {
+        let message = chats.threads.get(conversation)?.messages.iter().find(|m| m.id == id)?;
+        message.reactions.get(user_id).cloned()
+    })
 }
 
 /// The time of the message at `index` if it is the first of its day.
@@ -152,8 +214,9 @@ pub(crate) fn quote(conversation: &str, id: &str) -> Option<Quote> {
         let loaded = chats.threads.get(conversation).and_then(|t| t.messages.iter().find(|m| m.id == id));
         match loaded {
             Some(m) => Some(Quote {
+                seq: m.seq,
                 sender_id: m.sender_id.clone(),
-                body: m.body.to_string(),
+                body: db::summary(&m.body, m.attachment.as_ref()),
                 recalled: m.recalled,
             }),
             None => chats.quotes.get(id).cloned().flatten(),
@@ -178,6 +241,7 @@ pub(crate) async fn refresh_conversations() -> Result<(), ApiError> {
     let token = session::token().await?;
     let list = db::conversations(&token).await?;
     if session::signed_in() {
+        people::learn_pictures(list.iter().filter_map(|c| Some((c.peer_id.clone()?, c.peer_avatar.clone()))));
         let ids: Vec<String> = list.iter().map(|c| c.id.clone()).collect();
         batch(|| {
             // Out of a group: nothing of it stays, nor its pages.
@@ -196,6 +260,7 @@ pub(crate) async fn refresh_conversations() -> Result<(), ApiError> {
 
 pub(crate) async fn refresh_members(conversation: &str) -> Result<(), ApiError> {
     let list = db::members(&session::token().await?, conversation).await?;
+    people::learn_pictures(list.iter().map(|m| (m.profile.id.clone(), m.profile.avatar_path.clone())));
     chats().update(|chats| {
         for member in &list {
             chats.names.insert(member.profile.id.clone(), member.profile.display_name.clone());
@@ -226,11 +291,103 @@ pub(crate) async fn mark_read(conversation: &str, seq: i64) -> Result<(), ApiErr
 pub(crate) async fn recall(conversation: &str, id: &str) -> Result<(), ApiError> {
     let token = session::token().await?;
     db::recall_message(&token, id).await?;
-    let rows = db::recalled(&token, conversation).await?;
+    // Nobody can read the file any more; the server need not keep it.
+    let file = with_thread(conversation, |thread| {
+        thread.messages.iter().find(|m| m.id == id).and_then(|m| m.attachment.clone())
+    });
+    if let Some(file) = file
+        && let Err(error) = storage::delete(&token, Bucket::Media, &[file.path]).await
+    {
+        log::warn!("the file of a message taken back stays: {error:?}");
+    }
+    let rows = db::changed(&token, conversation).await?;
     learn_names(&rows);
-    with_thread(conversation, |thread| thread.update(rows));
+    take_changes(conversation, rows);
     save_thread(conversation);
     refresh_conversations().await
+}
+
+/// Takes over changed messages; the files of those taken back go.
+fn take_changes(conversation: &str, rows: Vec<Row>) {
+    for row in rows.iter().filter(|row| row.deleted_at.is_some()) {
+        media::forget(&row.id);
+    }
+    with_thread(conversation, |thread| thread.update(rows));
+}
+
+/// Reacts to a message; the reaction it has already is taken back.
+pub(crate) async fn react(conversation: &str, id: &str, emoji: &str) -> Result<(), ApiError> {
+    let me = session::user_id();
+    let has = chats().with_untracked(|chats| {
+        let message = chats.threads.get(conversation)?.messages.iter().find(|m| m.id == id)?;
+        message.reactions.get(&me).cloned()
+    });
+    let emoji = (has.as_deref() != Some(emoji)).then_some(emoji);
+    db::react(&session::token().await?, id, emoji).await?;
+    with_thread(conversation, |thread| {
+        if let Some(message) = thread.messages.iter_mut().find(|m| m.id == id) {
+            match emoji {
+                Some(emoji) => message.reactions.insert(me, emoji.to_owned()),
+                None => message.reactions.remove(&me),
+            };
+        }
+    });
+    save_thread(conversation);
+    Ok(())
+}
+
+/// The user is writing here: tells the others, now and then.
+pub(crate) fn write(conversation: &str) {
+    let now = unix_ms();
+    let told = chats().with_untracked(|chats| {
+        chats.told_typing.as_ref().is_some_and(|(c, at)| c == conversation && now - at < TYPING_EVERY_MS)
+    });
+    if told {
+        return;
+    }
+    let conversation = conversation.to_owned();
+    chats().update(|chats| chats.told_typing = Some((conversation.clone(), now)));
+    spawn(async move {
+        if let Ok(token) = session::token().await {
+            let _ = db::typing(&token, &conversation).await;
+        }
+    });
+}
+
+pub(crate) async fn set_muted(conversation: &str, muted: bool) -> Result<(), ApiError> {
+    db::set_muted(&session::token().await?, conversation, muted).await?;
+    refresh_conversations().await
+}
+
+/// Keeps a message on top of its conversation, or no longer.
+pub(crate) async fn pin(conversation: &str, id: &str, pinned: bool) -> Result<(), ApiError> {
+    db::pin_message(&session::token().await?, id, pinned).await?;
+    refresh_conversations().await?;
+    load_quotes(conversation).await
+}
+
+/// Asks a message's room to show it.
+pub(crate) fn show(jump: Option<Jump>) {
+    chats().update(|chats| chats.jump = jump);
+}
+
+/// Loads a conversation back to message `seq` and a little before.
+pub(crate) async fn load_back_to(conversation: &str, seq: i64) -> Result<(), ApiError> {
+    let from = (seq - i64::try_from(db::PAGE).unwrap_or(0) / 2).max(0);
+    while let Some(oldest) = with_thread(conversation, |t| t.oldest()).filter(|oldest| *oldest > seq) {
+        let token = session::token().await?;
+        let rows = db::messages_between(&token, conversation, from, oldest).await?;
+        if rows.is_empty() {
+            break;
+        }
+        learn_names(&rows);
+        with_thread(conversation, |thread| {
+            // Whether there are more is known when they are asked for.
+            thread.has_older = true;
+            thread.merge(rows);
+        });
+    }
+    load_quotes(conversation).await
 }
 
 /// Loads what is missing at the end of a conversation: its newest page the
@@ -278,13 +435,17 @@ pub(crate) async fn load_older(conversation: &str) -> Result<(), ApiError> {
     load_quotes(conversation).await
 }
 
-/// Fetches the answered messages that are not in the thread.
-async fn load_quotes(conversation: &str) -> Result<(), ApiError> {
+/// Fetches the answered messages, and the pinned one, that are not in the
+/// thread.
+pub(crate) async fn load_quotes(conversation: &str) -> Result<(), ApiError> {
     let missing: Vec<String> = chats().with_untracked(|chats| {
         let Some(thread) = chats.threads.get(conversation) else {
             return Vec::new();
         };
-        let mut ids: Vec<String> = thread.messages.iter().filter_map(|m| m.reply_to.clone())
+        let pinned = chats.conversations.iter().flatten()
+            .find(|c| c.id == conversation)
+            .and_then(|c| c.pinned_id.clone());
+        let mut ids: Vec<String> = thread.messages.iter().filter_map(|m| m.reply_to.clone()).chain(pinned)
             .filter(|id| !chats.quotes.contains_key(id) && !thread.messages.iter().any(|m| m.id == *id))
             .collect();
         ids.sort_unstable();
@@ -308,7 +469,8 @@ async fn load_quotes(conversation: &str) -> Result<(), ApiError> {
 }
 
 fn quote_of(row: Row) -> Quote {
-    Quote { sender_id: row.sender_id, body: row.body, recalled: row.deleted_at.is_some() }
+    let body = db::summary(&row.body, row.attachment.as_ref());
+    Quote { seq: Some(row.seq), sender_id: row.sender_id, body, recalled: row.deleted_at.is_some() }
 }
 
 /// Shows a message at once and queues it to be sent.
@@ -317,16 +479,60 @@ pub(crate) fn send(conversation: &str, body: &str, reply_to: Option<String>) {
     if body.is_empty() {
         return;
     }
-    let message = Message::draft(session::user_id(), body, reply_to);
+    post(conversation, Message::draft(session::user_id(), body, reply_to));
+}
+
+fn post(conversation: &str, message: Message) {
     let id = message.id.clone();
     with_thread(conversation, |thread| thread.messages.push(message));
     save_unsent();
     enqueue(conversation, id);
 }
 
+/// Sends files the user picked, each a message; the first answers
+/// `reply_to`. Whether all could be taken.
+pub(crate) fn send_files(
+    conversation: &str,
+    files: Vec<PickedFile>,
+    kind: Kind,
+    mut reply_to: Option<String>,
+) -> bool {
+    let mut all = true;
+    for file in files {
+        let bytes = file.data.bytes();
+        let draft = Message::draft(session::user_id(), "", None);
+        if file.status != PickedStatus::Read || bytes.is_empty() || !media::keep(&draft.id, bytes) {
+            all = false;
+            continue;
+        }
+        let mut attachment =
+            media::describe(conversation, &draft.id, kind, &file.name, &file.mime, bytes.len() as u64);
+        if kind == Kind::Image {
+            attachment.width = Some(f64::from(file.size.width.0));
+            attachment.height = Some(f64::from(file.size.height.0));
+        }
+        post(conversation, Message { attachment: Some(attachment), reply_to: reply_to.take(), ..draft });
+    }
+    all
+}
+
+/// Sends the recording kept under `id`. Whether there was one.
+pub(crate) fn send_voice(conversation: &str, id: &str, seconds: f64, reply_to: Option<String>) -> bool {
+    let size = media::place(id).and_then(|path| std::fs::metadata(path).ok()).map_or(0, |about| about.len());
+    if size == 0 {
+        return false;
+    }
+    let mut attachment = media::describe(conversation, id, Kind::Voice, "tin-thoai.m4a", "audio/mp4", size);
+    attachment.duration = Some(seconds);
+    let draft = Message::draft(session::user_id(), "", reply_to);
+    post(conversation, Message { id: id.to_owned(), attachment: Some(attachment), ..draft });
+    true
+}
+
 /// Gives up a message that was not sent.
 pub(crate) fn discard(conversation: &str, id: &str) {
     with_thread(conversation, |thread| thread.messages.retain(|m| m.id != id || m.seq.is_some()));
+    media::forget(id);
     save_unsent();
 }
 
@@ -391,6 +597,9 @@ fn save_thread(conversation: &str) {
                 created_at: m.created_at.clone(),
                 deleted_at: m.recalled.then(|| m.created_at.clone()),
                 reply_to: m.reply_to.clone(),
+                reactions: m.reactions.clone(),
+                attachment: m.attachment.clone(),
+                is_event: m.is_event,
                 sender: chats.names.get(&m.sender_id).map(|name| SenderName { display_name: name.clone() }),
             })
         }).collect();
@@ -406,6 +615,7 @@ fn save_unsent() {
                 conversation: conversation.clone(),
                 body: m.body.to_string(),
                 reply_to: m.reply_to.clone(),
+                attachment: m.attachment.clone(),
                 created_at: m.created_at.clone(),
                 refused: m.delivery == Delivery::Failed,
             })
@@ -425,6 +635,7 @@ fn restore() {
         let message = Message {
             id: unsent.id.clone(),
             created_at: unsent.created_at,
+            attachment: unsent.attachment,
             delivery: if unsent.refused { Delivery::Failed } else { Delivery::Sending },
             ..Message::draft(session::user_id(), &unsent.body, unsent.reply_to)
         };
@@ -455,19 +666,22 @@ fn receive(row: Row) -> bool {
             && let Some(at) = list.iter().position(|c| c.id == row.conversation_id)
         {
             let mut conversation = list.remove(at);
-            conversation.last_body = Some(row.body.clone());
+            conversation.last_body = Some(db::summary(&row.body, row.attachment.as_ref()));
             // Unknown until somebody asks: a new member of the group.
             let name = chats.names.get(&row.sender_id).cloned();
             known = !conversation.is_group || row.sender_id == me || name.is_some();
             conversation.last_sender_name = name;
             conversation.last_deleted = false;
-            if row.sender_id != me {
+            conversation.last_event = row.is_event;
+            if row.sender_id != me && !row.is_event {
                 conversation.unread += 1;
             }
             conversation.last_sender_id = Some(row.sender_id.clone());
             conversation.last_at.clone_from(&row.created_at);
             list.insert(0, conversation);
         }
+        // What they were writing is here.
+        chats.typing.retain(|(c, user, _)| *c != row.conversation_id || *user != row.sender_id);
         if let Some(thread) = chats.threads.get_mut(&row.conversation_id) {
             thread.merge(vec![row]);
         }
@@ -483,6 +697,7 @@ fn receive(row: Row) -> bool {
 pub(crate) fn run() {
     let (outbox, queued) = async_channel::unbounded::<(String, String)>();
     chats().update(|chats| chats.outbox = Some(outbox));
+    media::run(&cache::unsent().into_iter().map(|unsent| unsent.id).collect::<Vec<_>>());
     restore();
     spawn(async move {
         while let Ok((conversation, id)) = queued.recv().await {
@@ -505,7 +720,17 @@ pub(crate) fn run() {
             let _ = token_sender.try_send(token);
         }
     });
-    realtime::start(tokens, event_sender);
+    realtime::start(&session::user_id(), tokens, event_sender);
+    // Each is shown for the same time, so they end in the order they came.
+    let (typing_sender, typed) = async_channel::unbounded::<(u64, f64)>();
+    spawn(async move {
+        while let Ok((number, until)) = typed.recv().await {
+            timer(Duration::from_secs_f64((until - unix_ms()).max(0.0) / 1000.0)).await;
+            if chats().with_untracked(|chats| chats.typing.iter().any(|(.., n)| *n == number)) {
+                chats().update(|chats| chats.typing.retain(|(.., n)| *n != number));
+            }
+        }
+    });
     spawn(async move {
         // The list shows without waiting for the socket.
         let _ = refresh_all().await;
@@ -519,11 +744,23 @@ pub(crate) fn run() {
                 },
             };
             match event {
+                Event::Call(id) => call::told(&id),
                 Event::Subscribed => {
+                    call::check();
                     catch_up().await;
                     chats().update(|chats| chats.online = true);
                 }
                 Event::Lost => chats().update(|chats| chats.online = false),
+                Event::Typing { conversation, user } => {
+                    chats().update(|chats| {
+                        chats.typed += 1;
+                        chats.typing.retain(|(c, u, _)| *c != conversation || *u != user);
+                        chats.typing.push((conversation, user, chats.typed));
+                    });
+                    let number = chats().with_untracked(|chats| chats.typed);
+                    let until = unix_ms() + TYPING_SHOWN.as_secs_f64() * 1000.0;
+                    let _ = typing_sender.try_send((number, until));
+                }
                 // A new conversation, or a sender whose name is not known.
                 Event::Inserted(row) => {
                     let conversation = row.conversation_id.clone();
@@ -536,8 +773,26 @@ pub(crate) fn run() {
                         }
                     }
                 }
+                // Realtime does not know the text: the server is asked for it. A
+                // message that cannot be had now comes with the next sync.
+                Event::Sealed { id, new } => {
+                    let found = RefCell::new(None);
+                    until_reached(|| async {
+                        let token = session::token().await?;
+                        *found.borrow_mut() = db::messages_by_id(&token, std::slice::from_ref(&id)).await?.pop();
+                        Ok(())
+                    })
+                    .await;
+                    if let Some(row) = found.into_inner() {
+                        pending.push_front(if new { Event::Inserted(row) } else { Event::Updated(row) });
+                    }
+                }
                 Event::Updated(row) => {
                     let id = row.conversation_id.clone();
+                    let recalled = row.deleted_at.is_some();
+                    if recalled {
+                        media::forget(&row.id);
+                    }
                     chats().update(|chats| {
                         if let Some(quote) = chats.quotes.get_mut(&row.id) {
                             *quote = Some(quote_of(row.clone()));
@@ -547,7 +802,9 @@ pub(crate) fn run() {
                         }
                     });
                     save_thread(&id);
-                    let _ = refresh_conversations().await;
+                    if recalled {
+                        let _ = refresh_conversations().await;
+                    }
                 }
                 Event::Changed => {
                     // Several changes in a row are one fetch.
@@ -574,7 +831,7 @@ async fn catch_up() {
         chats().with_untracked(|chats| chats.threads.keys().cloned().collect());
     for conversation in open {
         until_reached(|| sync_thread(&conversation)).await;
-        until_reached(|| sync_recalled(&conversation)).await;
+        until_reached(|| sync_changed(&conversation)).await;
     }
 }
 
@@ -591,9 +848,9 @@ async fn refresh_open_members() {
     }
 }
 
-async fn sync_recalled(conversation: &str) -> Result<(), ApiError> {
-    let rows = db::recalled(&session::token().await?, conversation).await?;
-    with_thread(conversation, |thread| thread.update(rows));
+async fn sync_changed(conversation: &str) -> Result<(), ApiError> {
+    let rows = db::changed(&session::token().await?, conversation).await?;
+    take_changes(conversation, rows);
     Ok(())
 }
 
@@ -611,6 +868,7 @@ async fn until_reached<F: Future<Output = Result<(), ApiError>>>(request: impl F
 /// ones after it wait, so that they arrive in the order they were written.
 async fn deliver(conversation: &str, id: &str) {
     let mut faults = 0;
+    let mut uploaded = false;
     loop {
         let unsent = chats().with_untracked(|chats| {
             let messages = &chats.threads.get(conversation)?.messages;
@@ -622,11 +880,21 @@ async fn deliver(conversation: &str, id: &str) {
         };
         let sent = async {
             let token = session::token().await?;
-            db::send_message(&token, id, conversation, &message.body, message.reply_to.as_deref()).await
+            let attachment = message.attachment.as_ref();
+            if let Some(attachment) = attachment.filter(|_| !uploaded) {
+                media::upload(&token, attachment).await?;
+                uploaded = true;
+            }
+            let answered = message.reply_to.as_deref();
+            db::send_message(&token, id, conversation, &message.body, answered, attachment).await
         }
         .await;
         let error = match sent {
             Ok(row) => {
+                // Pictures and voices show from the device; files do not.
+                if row.attachment.as_ref().is_some_and(|a| a.kind == Kind::File) {
+                    media::forget(id);
+                }
                 receive(row);
                 save_unsent();
                 return;

@@ -2,6 +2,11 @@
 
 use std::{sync::Arc, time::Duration};
 
+use nsh_core::{
+    image::ImageData,
+    picker::{FilePickRequest, PickFuture, PickRequest, PickedFile, PickerBackend},
+    platform::Os,
+};
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::{DialogAnswer, Headless, MemoryStorage, StubNetwork, StubResponse};
 
@@ -28,20 +33,77 @@ fn start(session: bool, routes: &[(&str, u16, &str)]) -> Headless {
 
 /// Starts the app over what an earlier run left in `storage`.
 fn launch(storage: Arc<MemoryStorage>, routes: &[(&str, u16, &str)]) -> Headless {
+    launch_with(storage, routes, None)
+}
+
+/// A folder of its own for the app's files, removed at the end.
+struct Folder(std::path::PathBuf);
+
+impl Folder {
+    fn new() -> Self {
+        let folder = std::env::temp_dir().join(format!("chatwave-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&folder).unwrap();
+        Self(folder)
+    }
+
+    fn files(&self) -> usize {
+        std::fs::read_dir(self.0.join("media")).map_or(0, Iterator::count)
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// The user always picks the same file.
+struct Picks;
+
+impl PickerBackend for Picks {
+    fn pick_images(&self, _: PickRequest) -> PickFuture {
+        let file = PickedFile::new("a.jpg", "image/jpeg", ImageData::new(b"picture".to_vec()));
+        Box::pin(std::future::ready(vec![file]))
+    }
+
+    fn pick_files(&self, _: FilePickRequest) -> PickFuture {
+        let file = PickedFile::new("cv.pdf", "application/pdf", ImageData::new(b"document".to_vec()));
+        Box::pin(std::future::ready(vec![file]))
+    }
+}
+
+/// As [`launch`], with files kept in `folder`.
+fn launch_with(storage: Arc<MemoryStorage>, routes: &[(&str, u16, &str)], folder: Option<&Folder>) -> Headless {
+    launch_on(Os::Android, storage, routes, folder)
+}
+
+fn launch_on(os: Os, storage: Arc<MemoryStorage>, routes: &[(&str, u16, &str)], folder: Option<&Folder>) -> Headless {
     let session = storage.entries().contains_key("session");
     let routes = routes.iter().map(|(route, status, body)| {
         let (method, path) = route.split_once(' ').unwrap();
         (format!("{method} {SERVER}{path}"), answer(*status, body))
     });
-    let mut app = Headless::start(EngineConfig {
+    let mut config = EngineConfig {
         network: Some(Arc::new(StubNetwork::new(routes))),
         storage: Some(storage),
+        data_dir: folder.map(|folder| folder.0.clone()),
+        picker: Some(Arc::new(Picks)),
         ..EngineConfig::new(Root::of::<crate::App>())
-    })
-    .unwrap();
+    };
+    config.environment.os = os;
+    let mut app = Headless::start(config).unwrap();
     // The first frame.
     app.wait_for(if session { "Tạo nhóm" } else { "ChatWave" }).unwrap();
     app
+}
+
+const CHATS: u32 = 0;
+const FRIENDS_TAB: u32 = 1;
+const ACCOUNT: u32 = 2;
+
+/// Chooses a tab of the system's bar.
+fn open_tab(app: &mut Headless, index: u32) -> Result<(), String> {
+    app.native_event("id:tabs", "change", index.into())
 }
 
 const LIST: (&str, u16, &str) = ("POST /rest/v1/rpc/list_conversations", 200, CONVERSATIONS);
@@ -78,10 +140,26 @@ fn a_bad_username_is_not_sent() -> Result<(), String> {
     let mut app = start(false, &[]);
     app.press("Chưa có tài khoản")?;
     app.type_text("text:Email", "a@b.vn")?;
-    app.type_text("text:Tên người dùng", "x y")?;
+    app.type_text("text:Tên hiển thị (ví dụ: Nguyễn Văn A)", "Nguyễn Văn A")?;
+    app.type_text("text:Tên người dùng (để bạn bè tìm)", "x y")?;
     app.type_text("text:Mật khẩu", "matkhau123")?;
     app.press("role:button[Tạo tài khoản]")?;
     app.wait_for("text:Tên người dùng: 3-20 ký tự, chỉ gồm a-z, 0-9 và _.")
+}
+
+#[test]
+fn a_new_account_needs_a_name_to_show() -> Result<(), String> {
+    let token = r#"{"access_token":"t","refresh_token":"r","expires_in":3600,"user":{"id":"me"}}"#;
+    let mut app = start(false, &[("POST /auth/v1/signup", 200, token), LIST, FRIENDS]);
+    app.press("Chưa có tài khoản")?;
+    app.type_text("text:Email", "a@b.vn")?;
+    app.type_text("text:Tên người dùng (để bạn bè tìm)", "nguyenvana")?;
+    app.type_text("text:Mật khẩu", "matkhau123")?;
+    app.press("role:button[Tạo tài khoản]")?;
+    app.wait_for("Nhập tên hiển thị, ví dụ Nguyễn Văn A.")?;
+    app.type_text("text:Tên hiển thị (ví dụ: Nguyễn Văn A)", "Nguyễn Văn A")?;
+    app.press("role:button[Tạo tài khoản]")?;
+    app.wait_for("Lan")
 }
 
 #[test]
@@ -132,8 +210,7 @@ fn a_request_is_answered_and_a_friend_opens_a_chat() -> Result<(), String> {
         ("POST /rest/v1/rpc/add_friend", 204, ""),
         ("POST /rest/v1/rpc/start_direct_chat", 200, "\"c1\""),
     ]);
-    app.wait_for("Bạn bè (1)")?;
-    app.press("Bạn bè (1)")?;
+    open_tab(&mut app, FRIENDS_TAB)?;
     app.wait_for("Minh")?;
     app.press("role:button[Đồng ý]")?;
     app.press("role:button[Nhắn tin]")?;
@@ -149,9 +226,8 @@ fn asking_a_stranger_who_blocked_is_explained() -> Result<(), String> {
         ("GET /rest/v1/profiles*", 200, found),
         ("POST /rest/v1/rpc/add_friend", 400, r#"{"code":"CW002"}"#),
     ]);
-    app.wait_for("Bạn bè (1)")?;
-    app.press("Bạn bè (1)")?;
-    app.type_text("text:Tìm theo tên người dùng", "hoa")?;
+    open_tab(&mut app, FRIENDS_TAB)?;
+    app.type_text("text:Tên người dùng hoặc số điện thoại", "hoa")?;
     app.wait_for("@hoa")?;
     app.press("role:button[Kết bạn]")?;
     app.wait_for("Không thể kết bạn với người này.")
@@ -166,7 +242,7 @@ fn a_group_is_made_from_friends() -> Result<(), String> {
         IN_GROUP,
         ("POST /rest/v1/rpc/create_group", 200, "\"g1\""),
     ]);
-    app.wait_for("Bạn bè (1)")?;
+    app.wait_for("Lan")?;
     app.press("role:button[Tạo nhóm]")?;
     app.type_text("text:Tên nhóm", "Nhóm Hè")?;
     // A request is not a friend yet.
@@ -186,8 +262,122 @@ fn the_owner_sees_members_and_can_remove_them() -> Result<(), String> {
     app.press("role:button[Chi tiết]")?;
     app.wait_for("text:Thành viên (2)")?;
     app.wait_for("text:@toi · trưởng nhóm")?;
-    assert_eq!(app.screen().count("role:button[Xóa]")?, 1);
+    assert_eq!(app.screen().count("role:button[Quản lý]")?, 1);
     Ok(())
+}
+
+/// The group with `more` said of it, the user not being its owner.
+fn as_member(more: &str) -> String {
+    CONVERSATIONS.replace(r#""title":"Nhóm Hè","is_owner":true"#, &format!(r#""title":"Nhóm Hè","is_owner":false,{more}"#))
+}
+
+fn open_group(app: &mut Headless) -> Result<(), String> {
+    app.wait_for("Nhóm Hè")?;
+    app.press("Nhóm Hè")?;
+    app.wait_for("Khỏe không?")
+}
+
+#[test]
+fn a_member_sees_the_group_but_cannot_change_it() -> Result<(), String> {
+    let list = as_member(r#""description":"Đi biển tháng 7","members_add":false,"members_write":false,"members_edit":false"#);
+    let mut app = start(true, &[("POST /rest/v1/rpc/list_conversations", 200, &list), FRIENDS, HISTORY, IN_GROUP]);
+    open_group(&mut app)?;
+    app.wait_for("Chỉ trưởng nhóm và phó nhóm được nhắn tin.")?;
+    app.press("role:button[Chi tiết]")?;
+    app.wait_for("Đi biển tháng 7")?;
+    app.wait_for("text:Thành viên (2)")?;
+    for hidden in ["Lưu", "Quản lý", "Thêm người", "Giải tán nhóm", "Chọn ảnh nhóm", "Nhắn tin"] {
+        assert!(!app.shows(hidden), "{hidden}");
+    }
+    app.wait_for("role:button[Rời nhóm]")
+}
+
+#[test]
+fn an_admin_manages_only_ordinary_members() -> Result<(), String> {
+    let list = as_member(r#""is_admin":true,"members_write":false"#);
+    let members = r#"[{"is_owner":false,"is_admin":true,"profile":{"id":"me","username":"toi","display_name":"Tôi"}},{"is_owner":false,"is_admin":true,"profile":{"id":"u4","username":"hoa","display_name":"Hoa"}},{"is_owner":true,"profile":{"id":"u2","username":"lan","display_name":"Lan"}},{"is_owner":false,"profile":{"id":"u3","username":"minh","display_name":"Minh"}}]"#;
+    let mut app = start(true, &[
+        ("POST /rest/v1/rpc/list_conversations", 200, &list),
+        FRIENDS,
+        HISTORY,
+        ("GET /rest/v1/conversation_members*", 200, members),
+    ]);
+    open_group(&mut app)?;
+    app.wait_for("text:Nhắn tin")?;
+    app.press("role:button[Chi tiết]")?;
+    app.wait_for("text:@hoa · phó nhóm")?;
+    app.wait_for("text:@lan · trưởng nhóm")?;
+    assert_eq!(app.screen().count("role:button[Quản lý]")?, 1);
+    assert!(app.shows("Lưu") && !app.shows("Giải tán nhóm") && !app.shows("Thành viên được phép"));
+    Ok(())
+}
+
+#[test]
+fn the_owner_changes_the_rules_and_a_refusal_is_explained() -> Result<(), String> {
+    let mut app = start(true, &[
+        LIST,
+        FRIENDS,
+        HISTORY,
+        IN_GROUP,
+        ("POST /rest/v1/rpc/set_group_admin", 400, r#"{"code":"CW003"}"#),
+        ("POST /rest/v1/rpc/set_group_rules", 400, r#"{"code":"CW009"}"#),
+    ]);
+    open_group(&mut app)?;
+    app.press("role:button[Chi tiết]")?;
+    app.wait_for("Thành viên được phép")?;
+    choose(&mut app, "Chọn làm phó nhóm");
+    app.press("role:button[Quản lý]")?;
+    app.wait_for("Chỉ trưởng nhóm làm được việc này.")?;
+    app.press("role:switch[Thêm người]")?;
+    app.wait_for("Trưởng nhóm chưa cho thành viên làm việc này.")
+}
+
+#[test]
+fn dissolving_a_group_asks_first() -> Result<(), String> {
+    let mut app = start(true, &[LIST, FRIENDS, HISTORY, IN_GROUP, ("POST /rest/v1/rpc/dissolve_group", 400, r#"{"code":"CW005"}"#)]);
+    open_group(&mut app)?;
+    app.press("role:button[Chi tiết]")?;
+    app.wait_for("text:Thành viên (2)")?;
+    choose(&mut app, "Hủy");
+    app.press("role:button[Giải tán nhóm]")?;
+    app.settle();
+    assert!(!app.shows("Không tìm thấy, hoặc bạn không còn quyền."));
+    choose(&mut app, "Giải tán");
+    app.press("role:button[Giải tán nhóm]")?;
+    app.wait_for("Không tìm thấy, hoặc bạn không còn quyền.")
+}
+
+#[test]
+fn lines_about_the_group_and_its_pinned_message_show() -> Result<(), String> {
+    let list = CONVERSATIONS
+        .replace(r#""last_body":"Đi đâu?""#, r#""last_event":true,"pinned_id":"m1","last_body":"đã ghim một tin nhắn""#);
+    let messages = r#"[{"id":"m2","seq":2,"conversation_id":"g1","sender_id":"u2","body":"đã ghim một tin nhắn","is_event":true,"created_at":"2026-12-28T10:01:00+00:00","sender":{"display_name":"Lan"}},{"id":"m1","seq":1,"conversation_id":"g1","sender_id":"u2","body":"Khỏe không?","created_at":"2026-12-28T10:00:00+00:00","sender":{"display_name":"Lan"}}]"#;
+    let mut app = start(true, &[
+        ("POST /rest/v1/rpc/list_conversations", 200, &list),
+        FRIENDS,
+        IN_GROUP,
+        ("GET /rest/v1/messages*", 200, messages),
+    ]);
+    app.wait_for("text:Lan đã ghim một tin nhắn")?;
+    open_group(&mut app)?;
+    app.wait_for("text:Lan đã ghim một tin nhắn")?;
+    app.wait_for("text:📌 Lan: Khỏe không?")
+}
+
+#[test]
+fn the_files_of_a_conversation_are_listed() -> Result<(), String> {
+    let file = r#"[{"id":"m5","seq":5,"conversation_id":"c1","sender_id":"u2","body":"","created_at":"2026-12-28T10:00:00+00:00","attachment":{"kind":"file","path":"c1/m5","name":"cv.pdf","size":2048,"mime":"application/pdf"},"sender":{"display_name":"Lan"}}]"#;
+    let mut app = start(true, &[LIST, FRIENDS, READ, ("GET /rest/v1/messages*eq.file*", 200, file), ("GET /rest/v1/messages*eq.image*", 200, "[]"), ("GET /rest/v1/messages*eq.voice*", 200, "[]"), HISTORY, ("POST /rest/v1/rpc/files_summary", 200, r#"[{"kind":"file","files":12,"bytes":2097152}]"#)]);
+    open_lan(&mut app)?;
+    app.press("role:button[Chi tiết]")?;
+    app.wait_for("text:12 · 2,0 MB")?;
+    assert_eq!(app.screen().count("text:0")?, 2);
+    app.press("text:12 · 2,0 MB")?;
+    app.wait_for("text:📎 cv.pdf")?;
+    app.press("role:button[Ảnh]")?;
+    app.wait_for("Chưa có ảnh nào.")?;
+    app.press("role:button[Tin thoại]")?;
+    app.wait_for("Chưa có tin thoại nào.")
 }
 
 /// Answers every dialog with the button that says `label`.
@@ -247,7 +437,7 @@ fn what_was_read_shows_without_a_server_until_signing_out() -> Result<(), String
     open_lan(&mut app)?;
     app.back()?;
     choose(&mut app, "Đăng xuất");
-    app.press("role:button[Tài khoản]")?;
+    open_tab(&mut app, ACCOUNT)?;
     app.press("role:button[Đăng xuất]")?;
     app.wait_for("role:button[Đăng nhập]")?;
     assert!(storage.entries().is_empty(), "{:?}", storage.entries().keys());
@@ -259,8 +449,8 @@ fn a_reply_shows_what_it_answers() -> Result<(), String> {
     let stored = r#"{"id":"m2","seq":2,"conversation_id":"c1","sender_id":"me","body":"Mình khỏe","created_at":"2026-12-28T10:01:00+00:00","reply_to":"m1"}"#;
     let mut app = start(true, &[LIST, FRIENDS, READ, HISTORY, ("POST /rest/v1/rpc/send_message", 200, stored)]);
     open_lan(&mut app)?;
-    choose(&mut app, "Trả lời");
     app.long_press("Khỏe không?")?;
+    app.press("role:button[Trả lời]")?;
     app.wait_for("text:Trả lời Lan: Khỏe không?")?;
     write(&mut app, "Mình khỏe")?;
     app.wait_for("text:Lan: Khỏe không?")?;
@@ -271,8 +461,8 @@ fn a_reply_shows_what_it_answers() -> Result<(), String> {
 fn a_message_is_copied() -> Result<(), String> {
     let mut app = start(true, &[LIST, FRIENDS, READ, HISTORY]);
     open_lan(&mut app)?;
-    choose(&mut app, "Sao chép");
     app.long_press("Khỏe không?")?;
+    app.press("role:button[Sao chép]")?;
     assert_eq!(app.screen().clipboard(), Some("Khỏe không?"));
     Ok(())
 }
@@ -284,8 +474,8 @@ fn a_refused_message_can_be_discarded() -> Result<(), String> {
     open_lan(&mut app)?;
     write(&mut app, "Alo")?;
     app.wait_for("Chưa gửi được. Chạm để gửi lại.")?;
-    choose(&mut app, "Xóa tin chưa gửi");
     app.long_press("Alo")?;
+    app.press("role:button[Xóa tin chưa gửi]")?;
     app.wait_for_gone("Alo", SOON)?;
     assert!(!storage.entries().contains_key("chat:unsent"));
     Ok(())
@@ -301,8 +491,8 @@ const CONFIRMED: (&str, u16, &str) = (
 );
 
 fn open_security(app: &mut Headless) -> Result<(), String> {
+    open_tab(app, ACCOUNT)?;
     app.press("role:button[Tài khoản]")?;
-    app.press("role:button[Đổi mật khẩu, xóa tài khoản]")?;
     app.type_text("text:Mật khẩu hiện tại", "matkhau123")
 }
 
@@ -321,6 +511,7 @@ fn a_deleted_account_leaves_nothing_on_the_device() -> Result<(), String> {
     let storage = signed_in();
     let mut app = launch(storage.clone(), &[
         LIST, FRIENDS, ME, EMAIL, LOGOUT, CONFIRMED,
+        ("POST /rest/v1/rpc/my_files", 200, "[]"),
         ("POST /rest/v1/rpc/delete_account", 204, ""),
     ]);
     open_security(&mut app)?;
@@ -338,4 +529,405 @@ fn the_password_is_changed() -> Result<(), String> {
     app.type_text("text:Mật khẩu mới", "matkhaumoi1")?;
     app.press("role:button[Đổi mật khẩu]")?;
     app.wait_for("Đã đổi mật khẩu.")
+}
+
+#[test]
+fn a_reaction_is_given_and_shown() -> Result<(), String> {
+    let mut app = start(true, &[LIST, FRIENDS, READ, HISTORY, ("POST /rest/v1/rpc/react", 204, "")]);
+    open_lan(&mut app)?;
+    app.long_press("Khỏe không?")?;
+    app.press("role:button[😂]")?;
+    app.wait_for_gone("text:👍", SOON)?;
+    app.wait_for("text:😂")?;
+    // The same again takes it back.
+    app.long_press("Khỏe không?")?;
+    app.wait_for("text:👍")?;
+    app.press("role:button[😂]")?;
+    app.wait_for_gone("text:😂", SOON)
+}
+
+#[test]
+fn back_closes_the_actions_of_a_message_only() -> Result<(), String> {
+    let mut app = start(true, &[LIST, FRIENDS, READ, HISTORY]);
+    open_lan(&mut app)?;
+    app.long_press("Khỏe không?")?;
+    app.wait_for("role:button[👍]")?;
+    app.back()?;
+    app.wait_for_gone("role:button[👍]", SOON)?;
+    app.wait_for("Khỏe không?")
+}
+
+#[test]
+fn a_found_message_opens_in_its_conversation() -> Result<(), String> {
+    let hits = r#"[{"id":"m1","seq":1,"conversation_id":"c1","sender_id":"u2","sender_name":"Lan","body":"Khỏe không?","created_at":"2026-12-28T10:00:00+00:00"}]"#;
+    let mut app = start(true, &[LIST, FRIENDS, READ, HISTORY, ("POST /rest/v1/rpc/search_messages", 200, hits)]);
+    app.press("role:button[Tìm]")?;
+    app.type_text("text:Nội dung tin nhắn", "khoe")?;
+    app.wait_for("Khỏe không?")?;
+    app.press("Khỏe không?")?;
+    app.wait_for("text:Nhắn tin")?;
+    app.wait_for("role:button[Gửi]")?;
+    // Back to the results.
+    app.back()?;
+    app.wait_for_gone("role:button[Gửi]", SOON)?;
+    app.wait_for("Khỏe không?")
+}
+
+#[test]
+fn a_conversation_is_muted() -> Result<(), String> {
+    let muted = CONVERSATIONS.replacen("\"unread\":3", "\"unread\":3,\"muted\":true", 1);
+    let mut app = start(true, &[("POST /rest/v1/rpc/list_conversations", 200, &muted), FRIENDS, READ, HISTORY, ("POST /rest/v1/rpc/set_muted", 400, r#"{"code":"CW005"}"#)]);
+    app.wait_for("text:🔕")?;
+    open_lan(&mut app)?;
+    app.press("role:button[Chi tiết]")?;
+    app.wait_for("text:Thiết lập tin nhắn")?;
+    app.press("role:switch[Thông báo tin nhắn]")?;
+    app.wait_for("Không tìm thấy, hoặc bạn không còn quyền.")
+}
+
+#[test]
+fn a_friend_who_is_here_is_shown_as_online() -> Result<(), String> {
+    let seen = r#"[{"user_id":"u2","seconds":5}]"#;
+    let mut app = start(true, &[LIST, FRIENDS, READ, HISTORY, ("POST /rest/v1/rpc/check_in", 200, seen)]);
+    open_lan(&mut app)?;
+    app.wait_for("text:Đang hoạt động")
+}
+
+const RECOVER: (&str, u16, &str) = ("POST /auth/v1/recover", 200, "{}");
+
+fn ask_for_a_code(app: &mut Headless) -> Result<(), String> {
+    app.press("role:button[Quên mật khẩu]")?;
+    app.type_text("text:Email", "a@b.vn")?;
+    app.press("role:button[Gửi mã]")?;
+    app.type_text("text:Mã trong email", "12345678")?;
+    app.type_text("text:Mật khẩu mới", "matkhaumoi1")?;
+    app.press("role:button[Đổi mật khẩu]")
+}
+
+#[test]
+fn a_forgotten_password_is_replaced_by_a_code() -> Result<(), String> {
+    let session = r#"{"access_token":"t","refresh_token":"r","expires_in":3600,"user":{"id":"me"}}"#;
+    let mut app = start(false, &[RECOVER, ("POST /auth/v1/verify", 200, session), ("PUT /auth/v1/user", 200, "{}"), LIST, FRIENDS]);
+    ask_for_a_code(&mut app)?;
+    app.wait_for("Chào bạn")
+}
+
+#[test]
+fn a_wrong_code_is_explained() -> Result<(), String> {
+    let mut app = start(false, &[RECOVER, ("POST /auth/v1/verify", 403, r#"{"error_code":"otp_expired"}"#)]);
+    ask_for_a_code(&mut app)?;
+    app.wait_for("Mã không đúng hoặc đã hết hạn.")
+}
+
+const WITH_FILES: &str = r#"[
+{"id":"10000000-0000-4000-8000-000000000003","seq":3,"conversation_id":"c1","sender_id":"u2","body":"","created_at":"2026-12-28T10:02:00+00:00","attachment":{"kind":"voice","path":"c1/10000000-0000-4000-8000-000000000003","name":"v.m4a","size":9,"mime":"audio/mp4","duration":65.4}},
+{"id":"10000000-0000-4000-8000-000000000002","seq":2,"conversation_id":"c1","sender_id":"u2","body":"","created_at":"2026-12-28T10:01:00+00:00","attachment":{"kind":"file","path":"c1/10000000-0000-4000-8000-000000000002","name":"cv.pdf","size":2048,"mime":"application/pdf"}},
+{"id":"m1","seq":1,"conversation_id":"c1","sender_id":"u2","body":"Khỏe không?","created_at":"2026-12-28T10:00:00+00:00"}]"#;
+
+#[test]
+fn files_of_others_show_and_signing_out_removes_them() -> Result<(), String> {
+    let folder = Folder::new();
+    let history = ("GET /rest/v1/messages*", 200, WITH_FILES);
+    let mut app = launch_with(signed_in(), &[
+        LIST, FRIENDS, READ, LOGOUT, history,
+        ("GET /storage/v1/object/authenticated/chat-media/*", 200, "sound"),
+    ], Some(&folder));
+    open_lan(&mut app)?;
+    app.wait_for("text:📎 cv.pdf")?;
+    app.wait_for("text:2 KB · Chạm để tải")?;
+    app.wait_for("text:▶  Tin thoại 1:05")?;
+    assert_eq!(folder.files(), 1);
+    app.back()?;
+    choose(&mut app, "Đăng xuất");
+    open_tab(&mut app, ACCOUNT)?;
+    app.press("role:button[Đăng xuất]")?;
+    app.wait_for("role:button[Đăng nhập]")?;
+    assert_eq!(folder.files(), 0);
+    Ok(())
+}
+
+fn pick(app: &mut Headless, what: &'static str) -> Result<(), String> {
+    choose(app, what);
+    app.press("text:＋")
+}
+
+#[test]
+fn a_file_waits_for_the_network_across_a_restart() -> Result<(), String> {
+    let (folder, storage) = (Folder::new(), signed_in());
+    let mut app = launch_with(storage.clone(), &[
+        LIST, FRIENDS, READ, HISTORY, ("POST /storage/v1/object/chat-media/*", 503, "{}"),
+    ], Some(&folder));
+    open_lan(&mut app)?;
+    pick(&mut app, "File")?;
+    app.wait_for("text:📎 cv.pdf")?;
+    app.wait_for("Chờ kết nối, sẽ tự gửi lại.")?;
+    drop(app);
+    assert_eq!(folder.files(), 1);
+
+    let unsent: serde_json::Value = serde_json::from_str(&storage.entries()["chat:unsent"]).unwrap();
+    let stored = serde_json::json!({
+        "id": unsent[0]["id"], "seq": 9, "conversation_id": "c1", "sender_id": "me", "body": "",
+        "created_at": "2026-12-28T10:05:00+00:00", "attachment": unsent[0]["attachment"],
+    }).to_string();
+    // An upload whose answer was lost is there already.
+    let mut app = launch_with(storage.clone(), &[
+        LIST, FRIENDS, READ, HISTORY,
+        ("POST /storage/v1/object/chat-media/*", 400, r#"{"statusCode":"409","error":"Duplicate","message":"exists"}"#),
+        ("POST /rest/v1/rpc/send_message", 200, &stored),
+    ], Some(&folder));
+    open_lan(&mut app)?;
+    app.wait_until("the file is sent", SOON, |_| !storage.entries().contains_key("chat:unsent"))?;
+    app.wait_for("text:📎 cv.pdf")?;
+    // A sent file is the server's to keep.
+    assert_eq!(folder.files(), 0);
+    app.back()?;
+    app.wait_for("text:Bạn: 📎 cv.pdf")
+}
+
+#[test]
+fn a_picture_is_refused_and_given_up() -> Result<(), String> {
+    let folder = Folder::new();
+    let mut app = launch_with(signed_in(), &[
+        LIST, FRIENDS, READ, HISTORY, ("POST /storage/v1/object/chat-media/*", 403, r#"{"error":"Unauthorized"}"#),
+    ], Some(&folder));
+    open_lan(&mut app)?;
+    pick(&mut app, "Ảnh")?;
+    app.wait_for("Chưa gửi được. Chạm để gửi lại.")?;
+    app.long_press("Chưa gửi được. Chạm để gửi lại.")?;
+    app.press("role:button[Xóa tin chưa gửi]")?;
+    app.wait_for_gone("Chưa gửi được. Chạm để gửi lại.", SOON)?;
+    assert_eq!(folder.files(), 0);
+    Ok(())
+}
+
+#[test]
+fn the_user_chooses_a_picture_of_themselves() -> Result<(), String> {
+    let mut app = start(true, &[
+        LIST, FRIENDS, ME,
+        ("POST /storage/v1/object/avatars/*", 200, "{}"),
+        ("PATCH /rest/v1/profiles*", 204, ""),
+    ]);
+    open_tab(&mut app, ACCOUNT)?;
+    app.press("role:button[Sửa hồ sơ]")?;
+    app.press("role:button[Chọn ảnh đại diện]")?;
+    app.wait_for("role:button[Đổi ảnh đại diện]")?;
+    app.press("role:button[Gỡ ảnh]")?;
+    app.wait_for("role:button[Chọn ảnh đại diện]")
+}
+
+const RINGING: &str = r#"[{"id":"k1","conversation_id":"c1","caller_id":"u2","caller_name":"Lan","video":true}]"#;
+const NO_CALL: (&str, u16, &str) = ("POST /rest/v1/rpc/incoming_call", 200, "[]");
+
+#[test]
+fn a_call_rings_and_is_declined() -> Result<(), String> {
+    let mut app = start(true, &[
+        LIST,
+        FRIENDS,
+        ("POST /rest/v1/rpc/incoming_call", 200, RINGING),
+        ("POST /rest/v1/rpc/follow_call", 200, r#"{"state":"ringing","signals":[]}"#),
+        ("POST /rest/v1/rpc/end_call", 204, ""),
+    ]);
+    app.wait_for("Gọi video cho bạn")?;
+    app.press("text:Từ chối")?;
+    app.wait_for_gone("Gọi video cho bạn", SOON)
+}
+
+#[test]
+fn an_answered_call_connects() -> Result<(), String> {
+    let mut app = start(true, &[
+        LIST,
+        FRIENDS,
+        ("POST /rest/v1/rpc/incoming_call", 200, RINGING),
+        ("POST /rest/v1/rpc/follow_call", 200, r#"{"state":"ringing","signals":[]}"#),
+        ("POST /rest/v1/rpc/answer_call", 204, ""),
+    ]);
+    app.wait_for("Gọi video cho bạn")?;
+    app.press("text:Nghe")?;
+    app.wait_for("Đang kết nối…")?;
+    app.wait_for("text:Đổi camera")
+}
+
+#[test]
+fn a_call_answered_on_another_device_stops_ringing() -> Result<(), String> {
+    let mut app = start(true, &[
+        LIST,
+        FRIENDS,
+        ("POST /rest/v1/rpc/incoming_call", 200, RINGING),
+        ("POST /rest/v1/rpc/follow_call", 200, r#"{"state":"accepted","signals":[]}"#),
+    ]);
+    app.wait_for("Đã nghe trên máy khác.")?;
+    app.wait_for_gone("Đã nghe trên máy khác.", SOON)
+}
+
+#[test]
+fn a_call_to_somebody_busy_says_so_and_goes() -> Result<(), String> {
+    let busy = r#"{"code":"CW008","message":"busy"}"#;
+    let mut app = start(true, &[LIST, FRIENDS, READ, HISTORY, NO_CALL, ("POST /rest/v1/rpc/start_call", 400, busy)]);
+    open_lan(&mut app)?;
+    app.press("text:📞")?;
+    app.wait_for("Người này đang có cuộc gọi khác.")?;
+    app.wait_for_gone("Người này đang có cuộc gọi khác.", SOON)
+}
+
+#[test]
+fn an_unanswered_call_ends() -> Result<(), String> {
+    let mut app = start(true, &[
+        LIST,
+        FRIENDS,
+        READ,
+        HISTORY,
+        NO_CALL,
+        ("POST /rest/v1/rpc/start_call", 204, ""),
+        ("POST /rest/v1/rpc/follow_call", 200, r#"{"state":"ended","signals":[]}"#),
+        ("POST /rest/v1/rpc/end_call", 204, ""),
+    ]);
+    open_lan(&mut app)?;
+    app.press("text:📞")?;
+    app.wait_for("Không trả lời.")?;
+    app.wait_for_gone("Không trả lời.", SOON)
+}
+
+#[test]
+fn the_tabs_switch_and_back_returns_to_the_conversations() -> Result<(), String> {
+    let mut app = start(true, &[LIST, FRIENDS, READ, HISTORY, ME]);
+    app.wait_for("Chào bạn")?;
+    open_tab(&mut app, FRIENDS_TAB)?;
+    app.wait_for("Minh")?;
+    assert!(!app.shows("Chào bạn") && !app.shows("role:button[Tạo nhóm]"));
+    open_tab(&mut app, ACCOUNT)?;
+    app.wait_for("role:button[Đăng xuất]")?;
+    assert!(!app.shows("Minh"));
+    // From a page over the tab, back returns to the tab.
+    app.press("role:button[Tài khoản]")?;
+    app.wait_for("text:Mật khẩu hiện tại")?;
+    app.back()?;
+    app.wait_for("role:button[Đăng xuất]")?;
+    open_tab(&mut app, CHATS)?;
+    app.wait_for("Chào bạn")?;
+    assert!(!app.shows("role:button[Đăng xuất]"));
+    Ok(())
+}
+
+#[test]
+fn the_desktop_has_tabs_of_its_own() -> Result<(), String> {
+    let mut app = launch_on(Os::Windows, signed_in(), &[LIST, FRIENDS, READ, HISTORY, ME], None);
+    app.wait_for("Chào bạn")?;
+    app.wait_for("role:tab[Bạn bè, 1]")?;
+    app.press("role:tab[Bạn bè, 1]")?;
+    app.wait_for("Minh")?;
+    app.press("role:tab[Tài khoản]")?;
+    app.wait_for("role:button[Đăng xuất]")?;
+    app.press("role:tab[Trò chuyện, 3]")?;
+    open_lan(&mut app)
+}
+
+const DEVICES: &str = r#"[
+{"id":"s1","name":"Google Pixel 9","created_at":"2026-12-20T10:00:00+00:00","last_at":"2026-12-28T10:00:00+00:00","current":true},
+{"id":"s2","name":"Samsung S24","created_at":"2026-12-21T10:00:00+00:00","last_at":"2026-12-27T10:00:00+00:00","current":false},
+{"id":"s3","name":null,"created_at":"2026-12-22T10:00:00+00:00","last_at":"2026-12-26T10:00:00+00:00","current":false}]"#;
+
+#[test]
+fn the_devices_signed_in_are_listed_and_signed_out() -> Result<(), String> {
+    let mut app = start(true, &[
+        LIST, FRIENDS, ME, EMAIL,
+        ("POST /rest/v1/rpc/list_sessions", 200, DEVICES),
+        ("POST /rest/v1/rpc/end_sessions", 204, ""),
+    ]);
+    open_tab(&mut app, ACCOUNT)?;
+    app.press("role:button[Thiết bị đăng nhập]")?;
+    app.wait_for("text:Google Pixel 9")?;
+    app.wait_for("text:Đang dùng")?;
+    app.wait_for("text:Samsung S24")?;
+    app.wait_for("text:Thiết bị không rõ")?;
+    // Not for this device.
+    assert_eq!(app.screen().count("role:button[Đăng xuất]")?, 2);
+    choose(&mut app, "Đăng xuất");
+    app.press("role:button[Đăng xuất mọi thiết bị khác]")?;
+    app.wait_for("text:Đã đăng xuất. Nếu app đang mở ở đó, nó sẽ thoát trong khoảng một phút.")
+}
+
+#[test]
+fn a_device_signed_out_from_another_leaves_nothing() -> Result<(), String> {
+    let storage = signed_in();
+    let gone = ("GET /auth/v1/user", 403, r#"{"error_code":"session_not_found"}"#);
+    let mut app = launch(storage.clone(), &[LIST, FRIENDS, gone]);
+    app.wait_for("role:button[Đăng nhập]")?;
+    assert!(storage.entries().is_empty());
+    Ok(())
+}
+
+#[test]
+fn the_appearance_is_kept_across_a_restart() -> Result<(), String> {
+    let storage = signed_in();
+    let mut app = launch(storage.clone(), &[LIST, FRIENDS, ME, EMAIL]);
+    open_tab(&mut app, ACCOUNT)?;
+    app.press("role:button[Giao diện]")?;
+    app.press("role:radio[Tối]")?;
+    app.wait_for("role:radio[Tối] >> text:✓")?;
+    assert_eq!(storage.entries()["appearance"], "dark");
+    drop(app);
+
+    let mut app = launch(storage, &[LIST, FRIENDS, ME, EMAIL]);
+    open_tab(&mut app, ACCOUNT)?;
+    app.wait_for("text:Tối")
+}
+
+#[test]
+fn a_blocked_person_is_unblocked_from_the_account() -> Result<(), String> {
+    let people = r#"[{"id":"u4","username":"tam","display_name":"Tâm","state":"blocked"}]"#;
+    let mut app = start(true, &[LIST, ("POST /rest/v1/rpc/list_people", 200, people), ME, ("POST /rest/v1/rpc/set_blocked", 204, "")]);
+    open_tab(&mut app, ACCOUNT)?;
+    app.press("role:button[Quyền riêng tư]")?;
+    app.wait_for("text:Tâm")?;
+    app.press("role:button[Bỏ chặn]")
+}
+
+#[test]
+fn a_new_name_shows_on_the_account() -> Result<(), String> {
+    let mut app = start(true, &[LIST, FRIENDS, ME, EMAIL, ("PATCH /rest/v1/profiles*", 204, "")]);
+    open_tab(&mut app, ACCOUNT)?;
+    app.wait_for("text:Tôi")?;
+    app.wait_for("text:@toi")?;
+    app.press("role:button[Sửa hồ sơ]")?;
+    app.press("role:button[Lưu]")?;
+    app.wait_for("Đã lưu.")?;
+    app.back()?;
+    app.press("role:button[Tài khoản]")?;
+    app.wait_for("text:a@b.vn")
+}
+
+const HOA: (&str, u16, &str) = (
+    "POST /rest/v1/rpc/find_by_phone",
+    200,
+    r#"[{"phone":"+84912345678","id":"u9","username":"hoa","display_name":"Hoa Trần","avatar_path":null}]"#,
+);
+
+#[test]
+fn a_friend_is_found_by_phone_number() -> Result<(), String> {
+    let mut app = start(true, &[LIST, FRIENDS, HOA, ("GET /rest/v1/profiles*", 200, "[]")]);
+    open_tab(&mut app, FRIENDS_TAB)?;
+    app.type_text("text:Tên người dùng hoặc số điện thoại", "0912 345 678")?;
+    app.wait_for("text:@hoa · số chưa xác minh")
+}
+
+#[test]
+fn friends_are_found_in_the_address_book() -> Result<(), String> {
+    let mut app = start(true, &[LIST, FRIENDS, HOA, ("POST /rest/v1/rpc/add_friend", 204, "")]);
+    open_tab(&mut app, FRIENDS_TAB)?;
+    app.press("role:button[Tìm bạn từ danh bạ]")?;
+    app.press("role:button[Tìm trong danh bạ]")?;
+    app.wait_for("text:Hoa Trần")?;
+    app.wait_for("text:@hoa · danh bạ: Chị Hoa")?;
+    app.press("role:button[Kết bạn]")
+}
+
+#[test]
+fn a_wrong_phone_number_is_not_saved() -> Result<(), String> {
+    let mut app = start(true, &[LIST, FRIENDS, ME, ("POST /rest/v1/rpc/my_phone", 200, "null")]);
+    open_tab(&mut app, ACCOUNT)?;
+    app.wait_for("text:Tôi")?;
+    app.press("role:button[Sửa hồ sơ]")?;
+    app.type_text("text:Số điện thoại", "12")?;
+    app.press("role:button[Lưu]")?;
+    app.wait_for("text:Số điện thoại không đúng. Ví dụ: 0912 345 678.")
 }

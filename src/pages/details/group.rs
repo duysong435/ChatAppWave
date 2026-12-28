@@ -1,0 +1,320 @@
+//! A group: its picture, name and description, its people and its rules.
+
+use nsh_base::{alert_dialog, theme};
+use nsh_core::{
+    geometry::DevicePixels,
+    picker::{PickRequest, PickedFile},
+    prelude::*,
+};
+
+use super::Status;
+use crate::{
+    chat,
+    nav::{self, Route},
+    session,
+    supabase::{
+        ApiError,
+        db::{self, Conversation, Member, Rules},
+        storage::{self, Bucket},
+    },
+    ui,
+};
+
+/// The longer side of a group's picture.
+const PICTURE_SIZE: i32 = 512;
+
+/// `settings` come before the people, who may be many.
+pub(super) fn group(conversation: Conversation, settings: View, status: Status) -> View {
+    let Status { busy, error } = status;
+    let id = SharedString::from(conversation.id.clone());
+    // Follows what others change.
+    let of = {
+        let id = id.clone();
+        computed(move || chat::conversation(&id))
+    };
+    let is_owner = computed(move || of.with(|of| of.as_ref().is_some_and(|of| of.is_owner)));
+    let can_add = computed(move || of.with(|of| of.as_ref().is_some_and(Conversation::can_add)));
+    {
+        let id = id.clone();
+        ui::attempt(busy, error, async move { chat::refresh_members(&id).await });
+    }
+    let add = {
+        let id = id.clone();
+        move || nav::push(Route::PickFriends(Some(id.to_string())))
+    };
+    let leave = {
+        let id = id.clone();
+        move || remove(id.clone(), session::user_id(), "Rời nhóm này?", "Rời nhóm", status)
+    };
+    let (count, list, row, rules, end) = (id.clone(), id.clone(), id.clone(), id.clone(), id.clone());
+    view()
+        .child(ui::error_line(error))
+        .child(about(id, &conversation, of, status))
+        .child(settings)
+        .child(ui::section(move || format!("Thành viên ({})", chat::members(&count).len())))
+        .child(each(
+            move || {
+                let mut members = chat::members(&list);
+                members.sort_by_key(|member| (!member.is_owner, !member.is_admin));
+                members
+            },
+            |member: &Member| (member.profile.id.clone(), member.is_owner, member.is_admin),
+            move |member, _| member_row(row.clone(), member.get_untracked(), of, status),
+        ))
+        .child(when(can_add, move || {
+            view().items_center().pt_4().child(ui::text_button("Thêm người", add.clone()))
+        }))
+        .child(when(is_owner, move || rule_switches(rules.clone(), of, status)))
+        .child(view().items_center().child(ui::text_button("Rời nhóm", leave)))
+        .child(when(is_owner, move || {
+            let id = end.clone();
+            ui::danger_button("Giải tán nhóm", move || !busy.get(), move || dissolve(id.clone(), of, status))
+        }))
+}
+
+/// The picture, name and description, to change for those who may.
+fn about(
+    id: SharedString,
+    conversation: &Conversation,
+    of: Memo<Option<Conversation>>,
+    status: Status,
+) -> impl IntoElement {
+    let Status { busy, error } = status;
+    let name = signal(conversation.title.clone());
+    let description = signal(conversation.description.clone());
+    let can_edit = computed(move || of.with(|of| of.as_ref().is_some_and(Conversation::can_edit)));
+    let picture = computed(move || of.with(|of| of.as_ref().and_then(|of| of.avatar_path.clone())));
+    let title = move || of.with(|of| of.as_ref().map(|of| of.title.clone()).unwrap_or_default());
+    let told = move || of.with(|of| of.as_ref().map(|of| of.description.clone()).unwrap_or_default());
+    let changed = move || name.with(|name| name.trim() != title()) || description.with(|text| text.trim() != told());
+    let save = {
+        let id = id.clone();
+        move || {
+            let id = id.clone();
+            dismiss_keyboard();
+            ui::attempt(busy, error, async move {
+                let (new_name, new_text) =
+                    (name.get_untracked().trim().to_owned(), description.get_untracked().trim().to_owned());
+                // Only what the user changed: the rest may be newer there.
+                let new_name = Some(new_name).filter(|new| *new != untracked(title));
+                let new_text = Some(new_text).filter(|new| *new != untracked(told));
+                let token = session::token().await?;
+                db::update_group(&token, &id, new_name.as_deref(), new_text.as_deref()).await?;
+                chat::refresh_conversations().await
+            });
+        }
+    };
+    let change_picture = move || {
+        let (choose, clear) = (id.clone(), id.clone());
+        view()
+            .items_center()
+            .child(ui::text_button(
+                move || if picture.with(Option::is_some) { "Đổi ảnh nhóm" } else { "Chọn ảnh nhóm" },
+                move || ui::attempt(busy, error, choose_picture(choose.clone(), picture)),
+            ))
+            .child(when(
+                move || picture.with(Option::is_some),
+                move || {
+                    let id = clear.clone();
+                    ui::text_button("Gỡ ảnh", move || {
+                        let id = id.clone();
+                        ui::attempt(busy, error, async move { set_picture(&id, picture, None).await });
+                    })
+                },
+            ))
+    };
+    view()
+        .gap_3()
+        .child(view().items_center().child(ui::disc(title, picture, 96.0)).child(when(can_edit, change_picture)))
+        .child(
+            when(can_edit, move || {
+                view()
+                    .gap_3()
+                    .child(ui::field("Tên nhóm", name).max_length(60_u32))
+                    .child(ui::field("Mô tả nhóm", description).max_length(300_u32))
+                    .child(ui::primary_button(
+                        "Lưu",
+                        move || !busy.get() && changed() && name.with(|name| !name.trim().is_empty()),
+                        save.clone(),
+                    ))
+            })
+            .otherwise(move || {
+                view()
+                    .gap_1()
+                    .items_center()
+                    .child(
+                        text(title)
+                            .text_size(px(20.0))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_center()
+                            .text_color(move || theme().foreground),
+                    )
+                    .child(when(move || !told().is_empty(), move || ui::hint(told).text_center()))
+            }),
+        )
+}
+
+async fn choose_picture(id: SharedString, old: Memo<Option<String>>) -> Result<(), ApiError> {
+    let mut request = PickRequest::new(false, 1);
+    request.max_dimension = Some(DevicePixels(PICTURE_SIZE));
+    request.quality = Some(percentage(0.8));
+    match pick_images(request).await.into_iter().next() {
+        Some(file) => set_picture(&id, old, Some(file)).await,
+        None => Ok(()),
+    }
+}
+
+/// Shows a new picture of the group, or none, and deletes the old one.
+async fn set_picture(
+    id: &str,
+    shown: Memo<Option<String>>,
+    file: Option<PickedFile>,
+) -> Result<(), ApiError> {
+    let token = session::token().await?;
+    let old = shown.get_untracked();
+    let new = match file {
+        Some(file) => {
+            let path = format!("{id}/{}", uuid::Uuid::new_v4());
+            let bytes = file.data.bytes().to_vec();
+            storage::upload(&token, Bucket::Avatars, &path, &file.mime, bytes).await?;
+            Some(path)
+        }
+        None => None,
+    };
+    db::set_group_picture(&token, id, new.as_deref()).await?;
+    delete_picture(&token, old).await;
+    chat::refresh_conversations().await
+}
+
+async fn delete_picture(token: &str, path: Option<String>) {
+    if let Some(path) = path
+        && let Err(error) = storage::delete(token, Bucket::Avatars, &[path]).await
+    {
+        log::warn!("the old picture of a group stays: {error:?}");
+    }
+}
+
+fn rule_switches(id: SharedString, of: Memo<Option<Conversation>>, status: Status) -> impl IntoElement {
+    let rule = |label: &'static str, has: fn(&Rules) -> bool, set: fn(&mut Rules, bool)| {
+        let id = id.clone();
+        ui::switch_row(
+            label,
+            move || of.with(|of| of.as_ref().is_some_and(|of| has(&of.rules))),
+            move |on| {
+                let Some(mut rules) = of.with_untracked(|of| of.as_ref().map(|of| of.rules)) else {
+                    return;
+                };
+                set(&mut rules, on);
+                let id = id.clone();
+                ui::attempt(status.busy, status.error, async move {
+                    db::set_group_rules(&session::token().await?, &id, rules).await?;
+                    chat::refresh_conversations().await
+                });
+            },
+        )
+    };
+    view()
+        .child(ui::section("Thành viên được phép"))
+        .child(rule("Thêm người", |rules| rules.members_add, |rules, on| rules.members_add = on))
+        .child(rule("Nhắn tin", |rules| rules.members_write, |rules, on| rules.members_write = on))
+        .child(rule("Sửa thông tin, ghim tin", |rules| rules.members_edit, |rules, on| rules.members_edit = on))
+}
+
+fn member_row(
+    group: SharedString,
+    member: Member,
+    of: Memo<Option<Conversation>>,
+    status: Status,
+) -> impl IntoElement {
+    let me = member.profile.id == session::user_id();
+    let note = match (member.is_owner, member.is_admin, me) {
+        (true, ..) => Some("trưởng nhóm"),
+        (_, true, _) => Some("phó nhóm"),
+        (.., true) => Some("bạn"),
+        _ => None,
+    };
+    let row = ui::person_row(&member.profile, note);
+    let ordinary = !member.is_owner && !member.is_admin;
+    row.child(when(
+        move || {
+            let (owner, admin) = of.with(|of| of.as_ref().map_or((false, false), |of| (of.is_owner, of.is_admin)));
+            !me && (owner || admin && ordinary)
+        },
+        move || {
+            let (group, member) = (group.clone(), member.clone());
+            ui::text_button("Quản lý", move || {
+                let owner = of.with_untracked(|of| of.as_ref().is_some_and(|of| of.is_owner));
+                spawn(manage(group.clone(), member.clone(), owner, status));
+            })
+        },
+    ))
+}
+
+/// What the user can do about a member.
+async fn manage(group: SharedString, member: Member, owner: bool, status: Status) {
+    let Status { busy, error } = status;
+    let name = member.profile.display_name;
+    let user = member.profile.id;
+    let admin = member.is_admin;
+    let mut menu = alert_dialog().title(name.clone()).action_sheet();
+    if owner {
+        menu = menu
+            .action("admin", if admin { "Thôi làm phó nhóm" } else { "Chọn làm phó nhóm" })
+            .action("transfer", "Chuyển quyền trưởng nhóm");
+    }
+    let Ok(answer) = menu.destructive("remove", "Xóa khỏi nhóm").cancel("cancel", "Hủy").show().await else {
+        return;
+    };
+    match answer.action.as_deref() {
+        Some("admin") => ui::attempt(busy, error, async move {
+            db::set_group_admin(&session::token().await?, &group, &user, !admin).await?;
+            chat::refresh_members(&group).await
+        }),
+        Some("transfer") => ui::attempt(busy, error, async move {
+            if !ui::confirm(&format!("Chuyển quyền trưởng nhóm cho {name}? Bạn sẽ là phó nhóm."), "Chuyển").await {
+                return Ok(());
+            }
+            db::transfer_group(&session::token().await?, &group, &user).await?;
+            chat::refresh_members(&group).await?;
+            chat::refresh_conversations().await
+        }),
+        Some("remove") => remove(group, user, "Xóa người này khỏi nhóm?", "Xóa", status),
+        _ => {}
+    }
+}
+
+/// Takes a member out, or the user themselves; asks first.
+fn remove(
+    group: SharedString,
+    user_id: String,
+    question: &'static str,
+    action: &'static str,
+    Status { busy, error }: Status,
+) {
+    ui::attempt(busy, error, async move {
+        if !ui::confirm(question, action).await {
+            return Ok(());
+        }
+        db::remove_member(&session::token().await?, &group, &user_id).await?;
+        if user_id != session::user_id() {
+            chat::refresh_members(&group).await?;
+        }
+        // Last: having left, it closes this page.
+        chat::refresh_conversations().await
+    });
+}
+
+fn dissolve(id: SharedString, of: Memo<Option<Conversation>>, Status { busy, error }: Status) {
+    ui::attempt(busy, error, async move {
+        let question = "Giải tán nhóm? Mọi tin nhắn sẽ bị xóa với tất cả mọi người, không lấy lại được.";
+        if !ui::confirm(question, "Giải tán").await {
+            return Ok(());
+        }
+        let token = session::token().await?;
+        // First: afterwards nobody may delete it.
+        delete_picture(&token, of.with_untracked(|of| of.as_ref().and_then(|of| of.avatar_path.clone()))).await;
+        db::dissolve_group(&token, &id).await?;
+        // Closes this page.
+        chat::refresh_conversations().await
+    });
+}

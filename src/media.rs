@@ -1,0 +1,245 @@
+//! The files of messages: kept on the device under their message's id, both
+//! those to be sent and those fetched. Signing out removes them.
+
+mod player;
+#[cfg_attr(target_os = "android", path = "media/recorder_android.rs")]
+#[cfg_attr(not(target_os = "android"), path = "media/recorder_none.rs")]
+pub(crate) mod recorder;
+
+use std::{collections::HashMap, fs, path::PathBuf, time::SystemTime};
+
+use async_channel::Sender;
+use nsh_core::prelude::*;
+
+pub(crate) use player::{played, toggle};
+
+use crate::{
+    session,
+    supabase::{
+        ApiError,
+        db::{Attachment, Kind},
+        storage::{self, Bucket},
+    },
+};
+
+/// What the server takes.
+pub(crate) const MAX_BYTES: u64 = 25 * 1024 * 1024;
+/// What is kept on the device; the files used longest ago go first.
+const KEPT_BYTES: u64 = 200 * 1024 * 1024;
+/// Files fetched at the same time.
+const FETCHERS: usize = 3;
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum File {
+    Loading,
+    /// At this path.
+    Here(String),
+    Failed,
+}
+
+#[derive(Clone, Default)]
+struct Files {
+    /// By message id.
+    known: HashMap<String, File>,
+    wanted: Option<Sender<Attachment>>,
+}
+
+fn files() -> Signal<Files> {
+    global::<Files>()
+}
+
+fn folder() -> Option<PathBuf> {
+    data_dir().map(|dir| dir.join("media"))
+}
+
+fn path(id: &str) -> Option<PathBuf> {
+    // An id from the server names a file only if it is an id.
+    uuid::Uuid::parse_str(id).ok()?;
+    folder().map(|folder| folder.join(id))
+}
+
+/// The state of a message's file (tracked where it is read).
+pub(crate) fn file(attachment: &Attachment) -> File {
+    let id = attachment.message_id();
+    files().with(|files| files.known.get(id).cloned()).unwrap_or(File::Loading)
+}
+
+/// Has a message's file fetched, if it is not here.
+pub(crate) fn want(attachment: &Attachment) {
+    let id = attachment.message_id();
+    if files().with_untracked(|files| matches!(files.known.get(id), Some(File::Loading | File::Here(_)))) {
+        return;
+    }
+    if let Some(path) = path(id).filter(|path| path.exists()) {
+        set(id, File::Here(path.to_string_lossy().into_owned()));
+        return;
+    }
+    let wanted = files().with_untracked(|files| files.wanted.clone());
+    if let Some(wanted) = wanted {
+        set(id, File::Loading);
+        let _ = wanted.try_send(attachment.clone());
+    }
+}
+
+fn set(id: &str, file: File) {
+    files().update(|files| {
+        files.known.insert(id.to_owned(), file);
+    });
+}
+
+/// Where the file of a message about to be written goes.
+pub(crate) fn place(id: &str) -> Option<PathBuf> {
+    let path = path(id)?;
+    fs::create_dir_all(path.parent()?).ok()?;
+    Some(path)
+}
+
+/// Keeps a file; whole or not at all.
+pub(crate) fn keep(id: &str, bytes: &[u8]) -> bool {
+    let Some(path) = place(id) else {
+        return false;
+    };
+    let part = path.with_extension("part");
+    let kept = fs::write(&part, bytes).and_then(|()| fs::rename(&part, &path));
+    if let Err(error) = kept {
+        log::error!("a file could not be kept: {error}");
+        let _ = fs::remove_file(part);
+        return false;
+    }
+    set(id, File::Here(path.to_string_lossy().into_owned()));
+    true
+}
+
+/// The message is taken back, given up, or needs its file no more.
+pub(crate) fn forget(id: &str) {
+    files().update(|files| {
+        files.known.remove(id);
+    });
+    if let Some(path) = path(id) {
+        let _ = fs::remove_file(path);
+    }
+}
+
+/// Removes a file that no message has.
+pub(crate) fn discard(id: &str) {
+    if let Some(path) = path(id) {
+        let _ = fs::remove_file(path);
+    }
+}
+
+/// Everything goes: the user signed out.
+pub(crate) fn clear() {
+    files().set(Files::default());
+    if let Some(folder) = folder().filter(|folder| folder.exists())
+        && let Err(error) = fs::remove_dir_all(folder)
+    {
+        log::error!("files were left on the device: {error}");
+    }
+}
+
+/// Uploads the file of a message about to be sent. Again is fine: the server
+/// says that it has it.
+pub(crate) async fn upload(token: &str, attachment: &Attachment) -> Result<(), ApiError> {
+    let bytes = path(attachment.message_id()).and_then(|path| fs::read(path).ok());
+    let Some(bytes) = bytes else {
+        return Err(ApiError::Missing);
+    };
+    storage::upload(token, Bucket::Media, &attachment.path, &attachment.mime, bytes).await
+}
+
+/// Opens a file with the app the system has for it: the browser fetches it
+/// from an address that ends in minutes.
+pub(crate) async fn open(attachment: &Attachment) -> Result<(), ApiError> {
+    let url = storage::sign(&session::token().await?, &attachment.path, &attachment.name).await?;
+    drop(open_url(&url));
+    Ok(())
+}
+
+/// Fetches files and plays voice messages while its owner lives. `unsent`
+/// are the messages whose files are nowhere else.
+pub(crate) fn run(unsent: &[String]) {
+    trim(unsent);
+    let (sender, wanted) = async_channel::unbounded::<Attachment>();
+    files().update(|files| files.wanted = Some(sender));
+    for _ in 0..FETCHERS {
+        let wanted = wanted.clone();
+        spawn(async move {
+            while let Ok(attachment) = wanted.recv().await {
+                fetch_one(&attachment).await;
+            }
+        });
+    }
+    player::run();
+}
+
+async fn fetch_one(attachment: &Attachment) {
+    let id = attachment.message_id();
+    let fetched = async {
+        storage::download(&session::token().await?, &attachment.path).await
+    }
+    .await;
+    if !session::signed_in() {
+        return;
+    }
+    let kept = match fetched {
+        Ok(bytes) => keep(id, &bytes),
+        Err(error) => {
+            log::warn!("a file was not fetched: {error:?}");
+            false
+        }
+    };
+    if !kept {
+        set(id, File::Failed);
+    }
+}
+
+/// Removes the oldest files over the limit, and what a stop left halfway.
+fn trim(unsent: &[String]) {
+    let Some(entries) = folder().and_then(|folder| fs::read_dir(folder).ok()) else {
+        return;
+    };
+    let mut kept: Vec<(SystemTime, u64, PathBuf)> = Vec::new();
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if unsent.contains(&name) {
+            continue;
+        }
+        let Ok(about) = entry.metadata() else {
+            continue;
+        };
+        if name.ends_with(".part") {
+            let _ = fs::remove_file(entry.path());
+        } else {
+            kept.push((about.modified().unwrap_or(SystemTime::UNIX_EPOCH), about.len(), entry.path()));
+        }
+    }
+    kept.sort_unstable_by_key(|(at, ..)| std::cmp::Reverse(*at));
+    let mut total = 0;
+    for (_, bytes, path) in kept {
+        total += bytes;
+        if total > KEPT_BYTES {
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
+/// A new file for a message: what the server is told of it.
+pub(crate) fn describe(conversation: &str, id: &str, kind: Kind, name: &str, mime: &str, size: u64) -> Attachment {
+    #[allow(clippy::cast_precision_loss)]
+    let size = size as f64;
+    let name = match name.trim() {
+        "" => "file",
+        name => name,
+    };
+    Attachment {
+        kind,
+        path: format!("{conversation}/{id}"),
+        // The end holds the extension.
+        name: name.chars().rev().take(200).collect::<Vec<_>>().into_iter().rev().collect(),
+        size,
+        mime: if mime.is_empty() { "application/octet-stream".to_owned() } else { mime.to_owned() },
+        width: None,
+        height: None,
+        duration: None,
+    }
+}

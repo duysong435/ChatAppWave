@@ -1,10 +1,16 @@
 //! ChatWave: a chat app in Rust on Native Shell, with Supabase as its server.
 
+mod appearance;
+mod call;
 mod chat;
 mod config;
+mod contacts;
+mod devices;
+mod media;
 mod nav;
 mod pages;
 mod people;
+mod phone;
 mod push;
 mod session;
 mod supabase;
@@ -25,6 +31,7 @@ fn native(registry: &mut Registry) {
 /// The root: the sign-in page, or the signed-in app.
 #[component]
 pub fn App() -> impl IntoElement {
+    appearance::restore();
     session::restore();
     session::run_farewells();
     let content = || {
@@ -49,18 +56,31 @@ pub fn App() -> impl IntoElement {
 fn SignedIn() -> impl IntoElement {
     session::keep_fresh();
     chat::run();
+    people::follow();
     push::run();
-    nav_stack().flex_1().child(pages::chats()).child(each(
+    devices::run();
+    call::run();
+    view().flex_1().child(pages_stack()).child(call::screen())
+}
+
+fn pages_stack() -> impl IntoElement {
+    nav_stack().flex_1().child(pages::home()).child(each(
         nav::routes,
         Route::key,
         |route, depth| {
             let page = match route.get_untracked() {
-                Route::Friends => pages::friends(),
-                Route::Account => pages::account(),
+                Route::Profile => pages::profile(),
                 Route::Security => pages::security(),
+                Route::Blocked => pages::blocked(),
+                Route::Contacts => pages::from_contacts(),
+                Route::Theme => pages::theme_choice(),
+                Route::Devices => pages::devices(),
+                Route::Search(conversation) => pages::search(conversation),
+                Route::Picture(message) => pages::picture(message),
                 Route::PickFriends(group) => pages::pick_friends(group),
                 Route::Room(conversation) => pages::room(conversation),
                 Route::Details(conversation) => pages::details(conversation),
+                Route::Files(conversation, kind) => pages::files(conversation, kind),
             };
             page.on_dismiss(move || nav::truncate(depth.get_untracked()))
         },

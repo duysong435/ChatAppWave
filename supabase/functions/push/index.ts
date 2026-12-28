@@ -1,5 +1,5 @@
-// Notifies the devices of a new message's readers through Firebase Cloud
-// Messaging. The database calls it (see the migration `push_notifications`),
+// Notifies the devices of a new message's readers, or of somebody who is
+// called, through Firebase Cloud Messaging. The database calls it (see the migration `push_notifications`),
 // so it checks a secret of theirs, not a user's token.
 //
 // Secrets: PUSH_HOOK_SECRET, and FIREBASE_SERVICE_ACCOUNT, the service
@@ -74,7 +74,7 @@ async function accessToken(): Promise<string> {
 }
 
 /** Notifies one device: "sent", "gone" when the token is no more, or "failed". */
-async function notify(target: Target, token: string): Promise<"sent" | "gone" | "failed"> {
+async function notify(target: Target, token: string, call: boolean): Promise<"sent" | "gone" | "failed"> {
   const response = await fetch(`https://fcm.googleapis.com/v1/projects/${account.project_id}/messages:send`, {
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
@@ -85,8 +85,10 @@ async function notify(target: Target, token: string): Promise<"sent" | "gone" | 
         data: { conversation_id: target.conversation_id },
         android: {
           priority: "HIGH",
+          // A call nobody could answer any more is not worth showing.
+          ...(call && { ttl: "45s" }),
           // One notification per conversation: a newer message replaces it.
-          notification: { channel_id: "messages", tag: target.conversation_id },
+          notification: { channel_id: call ? "calls" : "messages", tag: target.conversation_id },
         },
       },
     }),
@@ -104,14 +106,17 @@ Deno.serve(async (request) => {
     return new Response("forbidden", { status: 403 });
   }
   try {
-    const { message_id } = await request.json();
-    const targets = (await rpc<Target[]>("push_targets", { p_message_id: message_id })) ?? [];
+    const { message_id, call_id } = await request.json();
+    const call = call_id !== undefined;
+    const targets = (call
+      ? await rpc<Target[]>("call_push_targets", { p_call_id: call_id })
+      : await rpc<Target[]>("push_targets", { p_message_id: message_id })) ?? [];
     if (targets.length === 0) return Response.json({ sent: 0 });
     const token = await accessToken();
     const results: string[] = [];
     // Twenty at a time: a large group must not open hundreds of connections.
     for (let i = 0; i < targets.length; i += 20) {
-      results.push(...await Promise.all(targets.slice(i, i + 20).map((t) => notify(t, token).catch((error) => {
+      results.push(...await Promise.all(targets.slice(i, i + 20).map((t) => notify(t, token, call).catch((error) => {
         console.error("FCM:", error);
         return "failed";
       }))));

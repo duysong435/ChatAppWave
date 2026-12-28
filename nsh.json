@@ -7,8 +7,21 @@
   "root": "App",
   "theme": "theme.json",
   "appearance": "system",
+  "capabilities": {
+    "network": { "hosts": ["*.supabase.co"] },
+    "webview": { "hosts": ["call.chatwave.invalid"], "media": ["microphone", "camera"] },
+    "fs": { "read": ["${dataDir}"], "write": ["${dataDir}"] },
+    "statusBar": true,
+    "clipboard": true,
+    "picker": true,
+    "audio": true,
+    "notifications": true,
+    "application": true,
+    "openUrl": { "schemes": ["https"] }
+  },
   "android": {
     "allowBackup": false,
+    "permissions": ["RECORD_AUDIO", "MODIFY_AUDIO_SETTINGS", "CAMERA", "READ_CONTACTS"],
     "libraries": [
       "android/libs/activity-1.0.0.aar",
       "android/libs/annotation-experimental-1.3.0.aar",

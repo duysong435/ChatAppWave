@@ -1,17 +1,28 @@
 //! Friends: find people, answer requests, open a chat.
 
+mod contacts;
+
+pub(crate) use contacts::from_contacts;
+
 use std::time::Duration;
 
 use nsh_core::{element::NavPage, prelude::*};
 
 use crate::{
-    chat,
+    chat, contacts as address_book,
     nav::{self, Route},
     people::{self, Change},
-    session,
-    supabase::db::{self, Person, Profile, Relation},
+    phone, session,
+    supabase::{
+        ApiError,
+        db::{self, Person, Profile, Relation},
+        phones,
+    },
     ui,
 };
+
+/// Somebody a search found, and a note on them.
+type Found = (Profile, Option<String>);
 
 /// What a page of people needs to act on them.
 #[derive(Clone, Copy)]
@@ -38,9 +49,31 @@ impl Actions {
     }
 }
 
-pub(crate) fn friends() -> NavPage {
+/// Whose name starts with `prefix`, after who gave `phone` as theirs, with a
+/// note on how they were found.
+async fn find(prefix: &str, phone: Option<String>) -> Result<Vec<Found>, ApiError> {
+    let token = session::token().await?;
+    let mut found: Vec<Found> = match phone {
+        Some(phone) => phones::find(&token, &[phone])
+            .await?
+            .into_iter()
+            .map(|found| (found.profile, Some("số chưa xác minh".to_owned())))
+            .collect(),
+        None => Vec::new(),
+    };
+    let me = session::user_id();
+    for person in db::find_users(&token, prefix).await? {
+        if person.id != me && found.iter().all(|(other, _)| other.id != person.id) {
+            found.push((person, None));
+        }
+    }
+    people::learn_pictures(found.iter().map(|(p, _)| (p.id.clone(), p.avatar_path.clone())));
+    Ok(found)
+}
+
+pub(crate) fn friends() -> impl IntoElement {
     let query = signal(String::new());
-    let found = signal(None::<Vec<Profile>>);
+    let found = signal(None::<Vec<Found>>);
     let error = signal(None::<&'static str>);
     let actions = Actions { busy: signal(false), error };
 
@@ -68,11 +101,10 @@ pub(crate) fn friends() -> NavPage {
         }
         spawn(async move {
             timer(Duration::from_millis(300)).await;
-            let result = async { db::find_users(&session::token().await?, &prefix).await }.await;
-            match result {
-                Ok(mut list) => {
-                    let me = session::user_id();
-                    list.retain(|person| person.id != me);
+            let phone = query.with_untracked(|query| phone::normalize(query));
+            match find(&prefix, phone).await {
+                Ok(list) => {
+                    error.set(None);
                     found.set(Some(list));
                 }
                 Err(problem) => error.set(Some(problem.message())),
@@ -81,10 +113,10 @@ pub(crate) fn friends() -> NavPage {
     });
     let searching = computed(move || prefix.with(|prefix| prefix.len() >= 2));
 
-    ui::page().title("Bạn bè").header(ui::header("Bạn bè", true)).child(ui::scroll_body(
+    ui::tab_body(
         view()
             .child(
-                ui::field("Tìm theo tên người dùng", query)
+                ui::field("Tên người dùng hoặc số điện thoại", query)
                     .auto_capitalize(AutoCapitalize::None)
                     .auto_correct(false),
             )
@@ -98,22 +130,46 @@ pub(crate) fn friends() -> NavPage {
                         ))
                         .child(each(
                             move || found.get().unwrap_or_default(),
-                            |person: &Profile| person.id.clone(),
-                            move |person, _| found_row(person.get_untracked(), actions),
+                            |(person, _): &Found| person.id.clone(),
+                            move |found, _| {
+                                let (person, note) = found.get_untracked();
+                                found_row(person, note, actions)
+                            },
                         ))
                 })
                 .otherwise(move || {
                     view()
+                        .child(when(
+                            || address_book::AVAILABLE,
+                            || ui::text_button("Tìm bạn từ danh bạ", || nav::push(Route::Contacts)),
+                        ))
                         .child(group("Lời mời kết bạn", Relation::Incoming, actions))
                         .child(group("Bạn bè", Relation::Friend, actions))
                         .child(group("Đã gửi lời mời", Relation::Outgoing, actions))
                         .child(group("Đã chặn", Relation::Blocked, actions))
                         .child(when(
                             || people::loaded() && people::all(Relation::Friend).is_empty(),
-                            || ui::hint("Chưa có bạn bè. Tìm bằng tên người dùng ở trên."),
+                            || ui::hint("Chưa có bạn bè. Tìm bằng tên người dùng hoặc số điện thoại ở trên."),
                         ))
                 }),
             ),
+    )
+}
+
+/// The people the user blocked, on a page of their own.
+pub(crate) fn blocked() -> NavPage {
+    let error = signal(None::<&'static str>);
+    let actions = Actions { busy: signal(false), error };
+    ui::attempt(actions.busy, error, people::refresh());
+    ui::page().title("Quyền riêng tư").header(ui::header("Quyền riêng tư", true)).child(ui::scroll_body(
+        view()
+            .child(ui::hint("Người bị chặn không nhắn tin hay kết bạn với bạn được."))
+            .child(ui::error_line(error))
+            .child(group("Đã chặn", Relation::Blocked, actions))
+            .child(when(
+                || people::loaded() && people::all(Relation::Blocked).is_empty(),
+                || ui::hint("Bạn chưa chặn ai."),
+            )),
     ))
 }
 
@@ -136,12 +192,15 @@ fn group(title: &'static str, relation: Relation, actions: Actions) -> impl Into
 }
 
 /// A search result: its buttons follow the relation as it changes.
-fn found_row(person: Profile, actions: Actions) -> impl IntoElement {
+fn found_row(person: Profile, note: Option<String>, actions: Actions) -> impl IntoElement {
     let id = person.id.clone();
     let relation = computed(move || people::relation(&id));
     view().child(dynamic(move || {
         let relation = relation.get();
-        let note = (relation == Some(Relation::Outgoing)).then_some("đã gửi lời mời");
+        let note = match relation {
+            Some(Relation::Outgoing) => Some("đã gửi lời mời"),
+            _ => note.as_deref(),
+        };
         buttons(ui::person_row(&person, note), person.id.clone(), relation, actions).into_element()
     }))
 }

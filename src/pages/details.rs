@@ -1,13 +1,17 @@
-//! About a conversation: a group's name and members, or the other person.
+//! About a conversation: a group, or the other person.
 
+mod group;
+
+use nsh_base::{button, theme};
 use nsh_core::{element::NavPage, prelude::*};
 
+use super::room::attachment::bytes;
 use crate::{
     chat,
     nav::{self, Route},
     people::{self, Change},
     session,
-    supabase::db::{self, Conversation, Member, Relation},
+    supabase::db::{self, Conversation, FilesOfKind, Kind, Relation},
     ui,
 };
 
@@ -23,116 +27,92 @@ pub(crate) fn details(conversation: String) -> NavPage {
     let Some(of) = untracked(|| chat::conversation(&conversation)) else {
         return page;
     };
-    let content = if of.is_group { group(of, status) } else { direct(of, status) };
-    page.child(ui::scroll_body(content))
+    let settings = settings(conversation, status);
+    page.child(ui::scroll_body(if of.is_group {
+        group::group(of, settings, status)
+    } else {
+        direct(of, settings, status)
+    }))
 }
 
-fn group(of: Conversation, status: Status) -> View {
-    let Status { busy, error } = status;
-    let id = SharedString::from(of.id);
-    let name = signal(of.title);
-    // Follows a handover of the group.
-    let is_owner = {
+/// What every conversation has.
+fn settings(id: String, Status { busy, error }: Status) -> View {
+    let muted = {
         let id = id.clone();
-        computed(move || chat::conversation(&id).is_some_and(|c| c.is_owner))
+        computed(move || chat::conversation(&id).is_some_and(|c| c.muted))
     };
+    let search = {
+        let id = id.clone();
+        move || nav::push(Route::Search(Some(id.clone())))
+    };
+    let files = sent_files(id.clone());
+    view()
+        .gap_1()
+        .child(ui::section("Thiết lập tin nhắn"))
+        .child(ui::switch_row(
+            "Thông báo tin nhắn",
+            move || !muted.get(),
+            move |on| {
+                let id = id.clone();
+                ui::attempt(busy, error, async move { chat::set_muted(&id, !on).await });
+            },
+        ))
+        .child(view().items_start().child(ui::text_button("Tìm trong cuộc trò chuyện", search)))
+        .child(ui::section("File đã gửi"))
+        .child(files)
+}
+
+/// How many files of each kind there are; pressing one shows them.
+fn sent_files(id: String) -> impl IntoElement {
+    // `None` until known: the lists open without it.
+    let found = signal(None::<Vec<FilesOfKind>>);
     {
         let id = id.clone();
-        ui::attempt(busy, error, async move { chat::refresh_members(&id).await });
+        spawn(async move {
+            let summary = match session::token().await {
+                Ok(token) => db::files_summary(&token, &id).await,
+                Err(error) => Err(error),
+            };
+            match summary {
+                Ok(summary) => {
+                    let _ = found.try_set(Some(summary));
+                }
+                Err(error) => log::warn!("the files of a conversation were not counted: {error:?}"),
+            }
+        });
     }
-    let rename = {
+    let line = |label: &'static str, kind: Kind| {
         let id = id.clone();
-        move || {
-            let id = id.clone();
-            dismiss_keyboard();
-            ui::attempt(busy, error, async move {
-                let title = name.get_untracked().trim().to_owned();
-                db::rename_group(&session::token().await?, &id, &title).await?;
-                chat::refresh_conversations().await
-            });
-        }
-    };
-    let add = {
-        let id = id.clone();
-        move || nav::push(Route::PickFriends(Some(id.to_string())))
-    };
-    let leave = {
-        let id = id.clone();
-        move || remove(id.clone(), session::user_id(), "Rời nhóm này?", "Rời nhóm", status)
-    };
-    let (count, list, row) = (id.clone(), id.clone(), id);
-    view()
-        .child(ui::error_line(error))
-        .child(
-            when(is_owner, move || {
-                view()
-                    .gap_3()
-                    .child(ui::field("Tên nhóm", name).max_length(60_u32))
-                    .child(ui::primary_button(
-                        "Đổi tên nhóm",
-                        move || !busy.get() && name.with(|name| !name.trim().is_empty()),
-                        rename.clone(),
-                    ))
-            }),
-        )
-        .child(ui::section(move || format!("Thành viên ({})", chat::members(&count).len())))
-        .child(each(
-            move || chat::members(&list),
-            |member: &Member| (member.profile.id.clone(), member.is_owner),
-            move |member, _| member_row(row.clone(), member.get_untracked(), is_owner, status),
-        ))
-        .child(view().items_center().pt_4().child(ui::text_button("Thêm người", add)))
-        .child(view().items_center().child(ui::text_button("Rời nhóm", leave)))
-}
-
-fn member_row(
-    group: SharedString,
-    member: Member,
-    is_owner: Memo<bool>,
-    status: Status,
-) -> impl IntoElement {
-    let me = member.profile.id == session::user_id();
-    let note = match (member.is_owner, me) {
-        (true, _) => Some("trưởng nhóm"),
-        (_, true) => Some("bạn"),
-        _ => None,
-    };
-    let row = ui::person_row(&member.profile, note);
-    let id = member.profile.id;
-    row.child(when(
-        move || is_owner.get() && !me,
-        move || {
-            let (group, id) = (group.clone(), id.clone());
-            ui::text_button("Xóa", move || {
-                remove(group.clone(), id.clone(), "Xóa người này khỏi nhóm?", "Xóa", status);
+        let count = move || {
+            found.with(|found| {
+                let found = found.as_ref()?;
+                Some(match found.iter().find(|of| of.kind == kind) {
+                    Some(of) => format!("{} · {}", of.files, bytes(of.bytes)),
+                    None => "0".to_owned(),
+                })
             })
-        },
-    ))
+        };
+        button()
+            .on_press(move || nav::push(Route::Files(id.clone(), kind)))
+            .flex_row()
+            .items_center()
+            .gap_3()
+            .px_2()
+            .py_3()
+            .rounded(move || theme().radius)
+            .active(|s| s.bg(move || theme().muted))
+            .child(text(label).flex_1().text_size(px(16.0)).text_color(move || theme().foreground))
+            .child(ui::hint(move || count().unwrap_or_default()))
+            .child(ui::hint("›"))
+    };
+    view()
+        .child(line("Ảnh", Kind::Image))
+        .child(line("File", Kind::File))
+        .child(line("Tin thoại", Kind::Voice))
 }
 
-/// Takes a member out, or the user themselves; asks first.
-fn remove(
-    group: SharedString,
-    user_id: String,
-    question: &'static str,
-    action: &'static str,
-    Status { busy, error }: Status,
-) {
-    ui::attempt(busy, error, async move {
-        if !ui::confirm(question, action).await {
-            return Ok(());
-        }
-        db::remove_member(&session::token().await?, &group, &user_id).await?;
-        if user_id != session::user_id() {
-            chat::refresh_members(&group).await?;
-        }
-        // Last: having left, it closes this page.
-        chat::refresh_conversations().await
-    });
-}
-
-fn direct(of: Conversation, Status { busy, error }: Status) -> View {
-    let content = view().child(ui::error_line(error)).child(ui::section(of.title));
+fn direct(of: Conversation, settings: View, Status { busy, error }: Status) -> View {
+    let content = view().child(ui::error_line(error)).child(ui::section(of.title)).child(settings);
     // Their account may be gone.
     let Some(peer) = of.peer_id else {
         return content;
@@ -141,7 +121,7 @@ fn direct(of: Conversation, Status { busy, error }: Status) -> View {
         let peer = peer.clone();
         computed(move || people::relation(&peer))
     };
-    content.child(view().items_start().child(dynamic(move || {
+    content.child(ui::section("Bạn bè")).child(view().items_start().child(dynamic(move || {
         let change = |label: &'static str, question: Option<&'static str>, change: Change| {
             let peer = peer.clone();
             ui::text_button(label, move || {

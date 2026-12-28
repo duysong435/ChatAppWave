@@ -1,16 +1,32 @@
-//! The pages open over the conversation list, bottom to top.
+//! The pages open over the tabs, bottom to top.
 
 use nsh_core::prelude::*;
 
+use crate::supabase::db::{Attachment, Kind};
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Route {
-    Friends,
-    Account,
+    /// The user's own name and picture.
+    Profile,
     Security,
+    /// People the user blocked.
+    Blocked,
+    /// Friends among the phone's contacts.
+    Contacts,
+    /// Light or dark.
+    Theme,
+    /// Where the account is signed in.
+    Devices,
     /// Choosing friends: for a new group, or to add to this one.
     PickFriends(Option<String>),
+    /// Messages of this conversation, or of all.
+    Search(Option<String>),
+    /// The picture of this message.
+    Picture(Attachment),
     Room(String),
     Details(String),
+    /// The files of this conversation, those of one kind first.
+    Files(String, Kind),
 }
 
 impl Route {
@@ -20,9 +36,15 @@ impl Route {
 
     fn conversation(&self) -> Option<&String> {
         match self {
-            Self::Friends | Self::Account | Self::Security => None,
-            Self::PickFriends(id) => id.as_ref(),
-            Self::Room(id) | Self::Details(id) => Some(id),
+            Self::Profile
+            | Self::Security
+            | Self::Blocked
+            | Self::Contacts
+            | Self::Theme
+            | Self::Devices
+            | Self::Picture(_) => None,
+            Self::PickFriends(id) | Self::Search(id) => id.as_ref(),
+            Self::Room(id) | Self::Details(id) | Self::Files(id, _) => Some(id),
         }
     }
 }
@@ -47,7 +69,17 @@ pub(crate) fn push(route: Route) {
     });
 }
 
-/// Shows `route` directly over the conversation list.
+/// Goes to a conversation: back to its page if that is open, or to a new one.
+pub(crate) fn open_room(conversation: &str) {
+    let route = Route::Room(conversation.to_owned());
+    let open = state().with_untracked(|routes| routes.0.iter().position(|r| *r == route));
+    match open {
+        Some(at) => truncate(at + 1),
+        None => push(route),
+    }
+}
+
+/// Shows `route` directly over the tabs.
 pub(crate) fn replace_all(route: Route) {
     state().update(|routes| routes.0 = vec![route]);
 }

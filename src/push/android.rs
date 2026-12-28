@@ -16,8 +16,9 @@ use nsh_core::prelude::*;
 
 pub(super) const AVAILABLE: bool = true;
 
-/// The channel the server names in each notification.
-const CHANNEL: &str = "messages";
+/// The channels the server names in its notifications, and what the system's
+/// settings call them.
+const CHANNELS: [(&str, &str); 2] = [("messages", "Tin nhắn"), ("calls", "Cuộc gọi")];
 /// `NotificationManager.IMPORTANCE_HIGH`: they show over other apps.
 const IMPORTANCE_HIGH: i32 = 4;
 const TIMEOUT_SECONDS: i64 = 30;
@@ -25,7 +26,7 @@ const TIMEOUT_SECONDS: i64 = 30;
 /// This device's token; `None` when Firebase cannot be reached.
 pub(super) async fn token() -> Option<String> {
     on_thread(|env| {
-        create_channel(env)?;
+        create_channels(env)?;
         let token = messaging(env, "getToken")?;
         let token = JString::from(token);
         Ok(String::from(env.get_string(&token)?))
@@ -168,20 +169,21 @@ fn manager<'a>(env: &mut JNIEnv<'a>) -> JniResult<JObject<'a>> {
 }
 
 /// Making a channel that exists changes nothing the user set.
-fn create_channel(env: &mut JNIEnv<'_>) -> JniResult<()> {
-    let id = env.new_string(CHANNEL)?;
-    let name = env.new_string("Tin nhắn")?;
-    let channel = env.new_object(
-        "android/app/NotificationChannel",
-        "(Ljava/lang/String;Ljava/lang/CharSequence;I)V",
-        &[JValue::Object(&id), JValue::Object(&name), JValue::Int(IMPORTANCE_HIGH)],
-    )?;
+fn create_channels(env: &mut JNIEnv<'_>) -> JniResult<()> {
     let manager = manager(env)?;
-    env.call_method(
-        &manager,
-        "createNotificationChannel",
-        "(Landroid/app/NotificationChannel;)V",
-        &[JValue::Object(&channel)],
-    )
-    .map(drop)
+    for (id, name) in CHANNELS {
+        let (id, name) = (env.new_string(id)?, env.new_string(name)?);
+        let channel = env.new_object(
+            "android/app/NotificationChannel",
+            "(Ljava/lang/String;Ljava/lang/CharSequence;I)V",
+            &[JValue::Object(&id), JValue::Object(&name), JValue::Int(IMPORTANCE_HIGH)],
+        )?;
+        env.call_method(
+            &manager,
+            "createNotificationChannel",
+            "(Landroid/app/NotificationChannel;)V",
+            &[JValue::Object(&channel)],
+        )?;
+    }
+    Ok(())
 }

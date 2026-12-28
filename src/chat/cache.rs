@@ -4,7 +4,7 @@
 use nsh_core::storage::Storage;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-use crate::supabase::db::{Conversation, Row};
+use crate::supabase::db::{Attachment, Conversation, Row};
 
 const LIST: &str = "chat:list";
 const UNSENT: &str = "chat:unsent";
@@ -21,6 +21,8 @@ pub(super) struct Unsent {
     pub(super) conversation: String,
     pub(super) body: String,
     pub(super) reply_to: Option<String>,
+    #[serde(default)]
+    pub(super) attachment: Option<Attachment>,
     pub(super) created_at: String,
     /// The server said no: only the user sends it again.
     pub(super) refused: bool,

@@ -3,7 +3,8 @@
 
 use std::{env, fs, path::Path};
 
-const NAMES: [&str; 2] = ["SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY"];
+const NAMES: [&str; 5] =
+    ["SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY", "TURN_URL", "TURN_USERNAME", "TURN_PASSWORD"];
 
 fn main() {
     let path = Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap()).join(".env");

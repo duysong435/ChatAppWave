@@ -14,6 +14,8 @@ pub(crate) enum ApiError {
     Refused { status: u16, code: String },
     /// A response of another shape than expected.
     Unexpected,
+    /// A file to send is not on this device any more.
+    Missing,
 }
 
 impl ApiError {
@@ -22,8 +24,12 @@ impl ApiError {
         match self {
             Self::Network => true,
             Self::Refused { status, .. } => *status >= 500 || matches!(status, 408 | 429),
-            Self::Unexpected => false,
+            Self::Unexpected | Self::Missing => false,
         }
+    }
+
+    pub(crate) fn is(&self, expected: &str) -> bool {
+        matches!(self, Self::Refused { code, .. } if code == expected)
     }
 
     /// What to tell the user.
@@ -37,6 +43,10 @@ impl ApiError {
                 ("wrong_password", _) => "Mật khẩu hiện tại không đúng.",
                 ("same_password", _) => "Mật khẩu mới phải khác mật khẩu cũ.",
                 ("CW007", _) => "Nhập lại mật khẩu rồi thử lại.",
+                ("otp_expired", _) => "Mã không đúng hoặc đã hết hạn.",
+                // Without an SMTP server of its own, Supabase sends e-mail
+                // only to the project's team.
+                ("email_address_not_authorized", _) => "Máy chủ chưa gửi được email cho địa chỉ này.",
                 ("weak_password", _) => "Mật khẩu quá yếu.",
                 ("email_address_invalid" | "validation_failed", _) => "Email không hợp lệ.",
                 ("signup_disabled", _) => "Máy chủ đang tắt đăng ký.",
@@ -48,12 +58,18 @@ impl ApiError {
                 ("CW004", _) => "Nhóm đã đủ 200 người.",
                 ("CW005", _) => "Không tìm thấy, hoặc bạn không còn quyền.",
                 ("CW006", _) => "Bạn có quá nhiều lời mời đang chờ.",
+                ("CW008", _) => "Người này đang có cuộc gọi khác.",
+                ("CW009", _) => "Trưởng nhóm chưa cho thành viên làm việc này.",
+                ("CW010", _) => "Bạn đã tìm quá nhiều số hôm nay. Thử lại vào ngày mai.",
                 ("PGRST202" | "PGRST205", _) => "Máy chủ chưa chạy migration của ChatWave.",
+                ("InvalidMimeType" | "invalid_mime_type", _) => "Loại ảnh này không dùng được. Chọn ảnh JPEG hoặc PNG.",
+                ("EntityTooLarge" | "Payload too large", _) | (_, 413) => "File quá lớn.",
                 (_, 429) => "Thao tác quá nhanh. Đợi một lát rồi thử lại.",
                 (_, 401) => "Phiên đăng nhập đã hết hạn.",
                 _ => "Máy chủ từ chối yêu cầu.",
             },
             Self::Unexpected => "Máy chủ trả về dữ liệu lạ.",
+            Self::Missing => "File không còn trên máy.",
         }
     }
 }
@@ -70,7 +86,7 @@ pub(super) async fn post<T: DeserializeOwned>(
     decode(&post_text(path, token, body).await?)
 }
 
-/// A PATCH or PUT whose answer is not needed.
+/// A PATCH, PUT or DELETE whose answer is not needed.
 pub(super) async fn change(
     method: &str,
     path: &str,
@@ -97,25 +113,39 @@ async fn send(
     token: Option<&str>,
     body: Option<Vec<u8>>,
 ) -> Result<String, ApiError> {
-    let mut request = HttpRequest::new(method, format!("{}{path}", config::base_url()))
-        .header("apikey", config::SUPABASE_KEY)
-        .header("Accept", "application/json");
-    if let Some(token) = token {
-        request = request.header("Authorization", format!("Bearer {token}"));
-    }
+    let mut request = HttpRequest::new(method, url(path)).header("Accept", "application/json");
     if let Some(body) = body {
         request = request.header("Content-Type", "application/json").body(body);
     }
+    let answer = transfer(request, token).await?;
+    Ok(String::from_utf8_lossy(&answer).into_owned())
+}
+
+pub(super) fn url(path: &str) -> String {
+    format!("{}{path}", config::base_url())
+}
+
+/// Sends a request of any content; the body of the answer.
+pub(super) async fn transfer(
+    request: HttpRequest,
+    token: Option<&str>,
+) -> Result<Vec<u8>, ApiError> {
+    let mut request = request.header("apikey", config::SUPABASE_KEY);
+    if let Some(token) = token {
+        request = request.header("Authorization", format!("Bearer {token}"));
+    }
+    let method = request.method.clone();
     let response = fetch(request).await.map_err(|error| {
         log::warn!("{method} request failed: {error}");
         ApiError::Network
     })?;
     if response.ok() {
-        return Ok(response.text());
+        return Ok(response.body);
     }
     let status = response.status();
     let error: Value = serde_json::from_str(&response.text()).unwrap_or_default();
-    let code = ["error_code", "code"]
+    // Storage names it `error`, in older versions.
+    let code = ["error_code", "code", "error"]
         .iter()
         .find_map(|key| error[*key].as_str())
         .unwrap_or_default()

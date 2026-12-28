@@ -1,24 +1,50 @@
 //! One conversation: its messages and the composer.
 
-use nsh_base::{alert_dialog, theme};
+mod actions;
+pub(super) mod attachment;
+mod compose;
+
+use std::{collections::BTreeMap, time::Duration};
+
+use nsh_base::{button, theme};
 use nsh_core::{
+    element::{ElementRef, NavPage, Position},
     platform::Lifecycle,
-    element::{NavPage, Position},
     prelude::*,
 };
 
+use compose::{Composer, composer};
+
 use crate::{
+    call,
     chat::{self, Delivery, Message},
     nav::{self, Route},
-    push, session, ui,
+    people, push, session,
+    supabase::db::Kind,
+    ui,
 };
 
-const MAX_LENGTH: u32 = 4000;
+/// The reactions the server takes.
+const REACTIONS: [&str; 6] = ["👍", "❤️", "😂", "😮", "😢", "😡"];
+
+/// What the cells of a room share with its page.
+#[derive(Clone, Copy)]
+struct Shared {
+    is_group: Memo<bool>,
+    error: Signal<Option<&'static str>>,
+    /// The message the next one answers.
+    reply: Signal<Option<String>>,
+    menu: Signal<Option<actions::Menu>>,
+    /// The message a search led to, for a moment.
+    found: Signal<Option<String>>,
+}
 
 pub(crate) fn room(conversation: String) -> NavPage {
     let id: SharedString = conversation.into();
     let draft = signal(String::new());
     let reply = signal(None::<String>);
+    let menu = signal(None::<actions::Menu>);
+    let found = signal(None::<String>);
     let error = signal(None::<&'static str>);
     let loading = signal(false);
     let loading_older = signal(false);
@@ -86,11 +112,74 @@ pub(crate) fn room(conversation: String) -> NavPage {
             }
         });
     }
+    // The others are told while the user writes.
+    {
+        let id = id.clone();
+        effect(move || {
+            if draft.with(|draft| !draft.trim().is_empty()) {
+                chat::write(&id);
+            }
+        });
+    }
+    let rows = element_ref();
+    follow_jumps(id.clone(), rows, found, error);
+    // What the user sends shows, wherever they were reading.
+    {
+        let id = id.clone();
+        let sending = computed(move || chat::sending(&id));
+        effect(move || {
+            if sending.with(Option::is_some) {
+                spawn(async move {
+                    timer(Duration::from_millis(50)).await;
+                    rows.scroll_to_end(true);
+                });
+            }
+        });
+    }
+    let peer = {
+        let id = id.clone();
+        computed(move || chat::conversation(&id).and_then(|c| c.peer_id))
+    };
+    let seen = computed(move || peer.get().map(|peer| people::last_seen(&peer)).unwrap_or_default());
+    let typing = {
+        let id = id.clone();
+        computed(move || chat::typing(&id))
+    };
+    // The pinned message shows once it is loaded; one that is gone does not.
+    let pinned = {
+        let id = id.clone();
+        computed(move || chat::conversation(&id).and_then(|c| c.pinned_id))
+    };
+    {
+        let id = id.clone();
+        effect(move || {
+            if pinned.with(Option::is_some) {
+                let id = id.clone();
+                spawn(async move {
+                    let _ = chat::load_quotes(&id).await;
+                });
+            }
+        });
+    }
+    let can_write = {
+        let id = id.clone();
+        computed(move || chat::conversation(&id).is_none_or(|c| c.can_write()))
+    };
+    let shared = Shared { is_group, error, reply, menu, found };
     let details = {
         let id = id.clone();
         move || {
-            let id = id.to_string();
-            ui::text_button("Chi tiết", move || nav::push(Route::Details(id.clone())))
+            let (id, call) = (id.to_string(), id.clone());
+            view()
+                .flex_row()
+                .items_center()
+                .child(when(move || peer.get().is_some(), move || {
+                    view()
+                        .flex_row()
+                        .child(call_button("📞", "Gọi thoại", call.clone(), false))
+                        .child(call_button("🎥", "Gọi video", call.clone(), true))
+                }))
+                .child(ui::text_button("Chi tiết", move || nav::push(Route::Details(id.clone()))))
         }
     };
 
@@ -111,18 +200,10 @@ pub(crate) fn room(conversation: String) -> NavPage {
         }
     };
 
-    let submit = {
-        let id = id.clone();
-        move || {
-            chat::send(&id, &draft.get_untracked(), reply.get_untracked());
-            draft.set(String::new());
-            reply.set(None);
-        }
-    };
-
     let messages = {
         let (count, keys, row) = (id.clone(), id.clone(), id.clone());
-        list(move || chat::message_count(&count), move |at| bubble(row.clone(), is_group, error, reply, at))
+        list(move || chat::message_count(&count), move |at| bubble(row.clone(), shared, at))
+            .element_ref(&rows)
             .keys(move || chat::message_ids(&keys))
             .alignment(ListAlignment::Bottom)
             .estimated_item_size(px(56.0))
@@ -151,6 +232,11 @@ pub(crate) fn room(conversation: String) -> NavPage {
                     || view().items_center().py_1().bg(move || theme().muted).child(ui::hint("Đang kết nối…")),
                 ))
                 .child(when(
+                    move || seen.with(|seen| !seen.is_empty()),
+                    move || view().items_center().py_1().child(ui::hint(move || seen.get())),
+                ))
+                .child(pinned_bar(id.clone(), pinned))
+                .child(when(
                     move || error.get().is_some(),
                     move || {
                         view()
@@ -170,12 +256,122 @@ pub(crate) fn room(conversation: String) -> NavPage {
                     },
                 ))
                 .child(messages)
+                .child(actions::actions(id.clone(), shared))
                 .child(when(
-                    move || reply.get().is_some(),
-                    move || reply_bar(id.clone(), reply),
+                    move || typing.with(|typing| !typing.is_empty()),
+                    move || view().px_4().py_1().child(ui::hint(move || typing.get()).number_of_lines(1)),
                 ))
-                .child(composer(draft, submit)),
+                .child({
+                    let id = id.clone();
+                    when(move || reply.get().is_some(), move || reply_bar(id.clone(), reply))
+                })
+                .child({
+                    let state = Composer { draft, reply, error, recording: signal(None) };
+                    when(can_write, move || composer(id.clone(), state)).otherwise(|| {
+                        view()
+                            .items_center()
+                            .px_4()
+                            .pt_3()
+                            .pb_safe_area_plus(px(12.0))
+                            .border_t_1()
+                            .border_color(move || theme().border)
+                            .child(ui::hint("Chỉ trưởng nhóm và phó nhóm được nhắn tin."))
+                    })
+                }),
         )
+}
+
+/// On top: the pinned message, which a press leads to.
+fn pinned_bar(conversation: SharedString, pinned: Memo<Option<String>>) -> impl IntoElement {
+    let asked = conversation.clone();
+    let shown = computed(move || pinned.get().filter(|id| chat::quote(&asked, id).is_some()));
+    when(
+        move || shown.with(Option::is_some),
+        move || {
+            let (line, target) = (conversation.clone(), conversation.clone());
+            button()
+                .px_4()
+                .py_2()
+                .border_b_1()
+                .border_color(move || theme().border)
+                .active(|s| s.opacity(0.6))
+                .on_press(move || {
+                    let Some(id) = shown.get_untracked() else {
+                        return;
+                    };
+                    if let Some(seq) = untracked(|| chat::quote(&target, &id)).and_then(|quote| quote.seq) {
+                        chat::show(Some(chat::Jump { conversation: target.to_string(), id, seq }));
+                    }
+                })
+                .child(
+                    ui::hint(move || format!("📌 {}", quoted(&line, &shown.get().unwrap_or_default())))
+                        .number_of_lines(1),
+                )
+        },
+    )
+}
+
+fn call_button(
+    sign: &'static str,
+    label: &'static str,
+    conversation: SharedString,
+    video: bool,
+) -> impl IntoElement {
+    button()
+        .p_2()
+        .active(|s| s.opacity(0.6))
+        .on_press(move || {
+            if let Some(with) = untracked(|| chat::conversation(&conversation)) {
+                dismiss_keyboard();
+                call::start(&conversation, &with.title, with.peer_id, video);
+            }
+        })
+        .child(view().label(label).child(text(sign).text_size(px(20.0))))
+}
+
+/// Shows the messages a search leads to: loads back to them, scrolls there
+/// and marks them for a moment.
+fn follow_jumps(
+    id: SharedString,
+    rows: ElementRef,
+    found: Signal<Option<String>>,
+    error: Signal<Option<&'static str>>,
+) {
+    let target = signal(None::<chat::Jump>);
+    let asked = id.clone();
+    effect(move || {
+        if let Some(jump) = chat::jump(&asked) {
+            target.set(Some(jump));
+            chat::show(None);
+        }
+    });
+    effect(move || {
+        let Some(jump) = target.get() else {
+            return;
+        };
+        let id = id.clone();
+        spawn(async move {
+            let loaded = async {
+                chat::sync_thread(&id).await?;
+                chat::load_back_to(&id, jump.seq).await
+            };
+            if let Err(problem) = loaded.await {
+                error.set(Some(problem.message()));
+                return;
+            }
+            // The list takes up its new rows first.
+            timer(Duration::from_millis(100)).await;
+            let at = untracked(|| chat::message_ids(&id)).iter().position(|m| *m == jump.id);
+            let Some(at) = at.and_then(|at| u32::try_from(at).ok()) else {
+                error.set(Some("Không tìm thấy tin nhắn này nữa."));
+                return;
+            };
+            rows.scroll_to_index(at, percentage(0.4), px(0.0), false);
+            found.set(Some(jump.id));
+            timer(Duration::from_secs(2)).await;
+            found.set(None);
+        });
+    });
 }
 
 /// Over the composer: what the next message answers.
@@ -209,89 +405,38 @@ fn quoted(conversation: &str, id: &str) -> String {
     }
 }
 
-/// What can be done with a message, on a long press.
-async fn actions(
-    conversation: SharedString,
-    message: Message,
-    mine: bool,
-    error: Signal<Option<&'static str>>,
-    reply: Signal<Option<String>>,
-) {
-    let stored = message.seq.is_some();
-    let mut menu = alert_dialog().title("Tin nhắn").action_sheet();
-    if stored {
-        menu = menu.action("reply", "Trả lời");
-    }
-    menu = menu.action("copy", "Sao chép");
-    if message.delivery == Delivery::Failed {
-        menu = menu.action("retry", "Gửi lại");
-    }
-    menu = match (stored, mine) {
-        (true, true) => menu.destructive("recall", "Thu hồi"),
-        (true, false) => menu,
-        (false, _) => menu.destructive("discard", "Xóa tin chưa gửi"),
-    };
-    let Ok(answer) = menu.cancel("cancel", "Hủy").show().await else {
-        return;
-    };
-    match answer.action.as_deref() {
-        Some("reply") => {
-            let _ = reply.try_set(Some(message.id));
+/// "👍 2  😂": each reaction, with how many gave it if several did.
+fn counted(reactions: &BTreeMap<String, String>) -> String {
+    let counts = REACTIONS.iter().filter_map(|emoji| {
+        match reactions.values().filter(|given| given == emoji).count() {
+            0 => None,
+            1 => Some((*emoji).to_owned()),
+            count => Some(format!("{emoji} {count}")),
         }
-        Some("copy") => drop(set_clipboard_text(message.body.to_string())),
-        Some("retry") => chat::retry(&conversation, &message.id),
-        Some("discard") => chat::discard(&conversation, &message.id),
-        Some("recall") => {
-            if ui::confirm("Thu hồi tin nhắn này với mọi người?", "Thu hồi").await
-                && let Err(problem) = chat::recall(&conversation, &message.id).await
-            {
-                let _ = error.try_set(Some(problem.message()));
-            }
-        }
-        _ => {}
-    }
-}
-
-fn composer(draft: Signal<String>, submit: impl Fn() + 'static) -> impl IntoElement {
-    view()
-        .flex_row()
-        .items_end()
-        .gap_2()
-        .px_3()
-        .pt_2()
-        .pb_safe_area_plus(px(8.0))
-        .border_t_1()
-        .border_color(move || theme().border)
-        .child(
-            ui::field("Nhắn tin", draft)
-                .multiline(true)
-                .max_length(MAX_LENGTH)
-                .max_h(px(132.0))
-                .flex_1(),
-        )
-        .child(ui::primary_button(
-            "Gửi",
-            move || draft.with(|draft| !draft.trim().is_empty()),
-            submit,
-        ))
+    });
+    counts.collect::<Vec<_>>().join("  ")
 }
 
 /// A recycled cell: everything it shows is bound to the row it is at.
 fn bubble(
     conversation: SharedString,
-    is_group: Memo<bool>,
-    error: Signal<Option<&'static str>>,
-    reply: Signal<Option<String>>,
+    shared: Shared,
     at: Position,
 ) -> impl IntoElement {
-    let (of, read_in, menu_in) = (conversation.clone(), conversation.clone(), conversation.clone());
+    let is_group = shared.is_group;
+    let (of, read_in) = (conversation.clone(), conversation.clone());
     let (day_in, quote_in) = (conversation.clone(), conversation.clone());
     let message = computed(move || chat::message_at(&of, at.index()));
     let mine = computed(move || message.with(|m| m.as_ref().is_some_and(|m| m.sender_id == session::user_id())));
+    let event = computed(move || message.with(|m| m.as_ref().is_some_and(|m| m.is_event)));
+    let event_in = conversation.clone();
     let recalled = move || message.with(|m| m.as_ref().is_some_and(|m| m.recalled));
+    let file = computed(move || message.with(|m| m.as_ref().and_then(|m| m.attachment.clone())));
+    // A file without words is not under an empty line.
+    let wordy = move || message.with(|m| m.as_ref().is_none_or(|m| m.recalled || !m.body.is_empty()));
     let read = computed(move || chat::read_by_peer(&read_in, at.index()));
     let sender = computed(move || {
-        let other = is_group.get() && !mine.get();
+        let other = is_group.get() && !mine.get() && !event.get();
         message.with(|m| m.as_ref().filter(|_| other).map(|m| chat::name_of(&m.sender_id)))
     });
     let day = computed(move || chat::starts_day(&day_in, at.index()));
@@ -299,19 +444,44 @@ fn bubble(
         let answered = message.with(|m| m.as_ref().filter(|m| !m.recalled).and_then(|m| m.reply_to.clone()));
         answered.map(|id| quoted(&quote_in, &id))
     });
+    // A picture alone fills its bubble.
+    let framed = move || {
+        file.with(|f| f.as_ref().is_some_and(|f| f.kind == Kind::Image)) && !wordy() && quote.with(Option::is_none)
+    };
+    let reactions = computed(move || {
+        message.with(|m| m.as_ref().map(|m| counted(&m.reactions)).unwrap_or_default())
+    });
+    let found = computed(move || {
+        let found = shared.found.get();
+        found.is_some() && message.with(|m| m.as_ref().map(|m| &m.id) == found.as_ref())
+    });
+    let frame = element_ref();
     let failed = move || message.with(|m| m.as_ref().is_some_and(|m| m.delivery == Delivery::Failed));
     view()
         .px_3()
         .py_1()
-        .style_with(move |s| if mine.get() { s.items_end() } else { s.items_start() })
+        .bg(move || if found.get() { theme().accent } else { theme().background })
+        .style_with(move |s| match (event.get(), mine.get()) {
+            (true, _) => s.items_center(),
+            (_, true) => s.items_end(),
+            _ => s.items_start(),
+        })
         .on_press(move || {
-            if let Some(Message { id, delivery: Delivery::Failed, .. }) = message.get_untracked() {
-                chat::retry(&conversation, &id);
+            match message.get_untracked() {
+                Some(Message { id, delivery: Delivery::Failed, .. }) => chat::retry(&conversation, &id),
+                Some(Message { attachment: Some(file), .. }) => attachment::press(&file, shared.error),
+                _ => {}
             }
         })
         .on_long_press(move || {
-            if let Some(message) = message.get_untracked().filter(|m| !m.recalled) {
-                spawn(actions(menu_in.clone(), message, mine.get_untracked(), error, reply));
+            if let Some(message) = message.get_untracked().filter(|m| !m.recalled && !m.is_event) {
+                spawn(async move {
+                    let Some(at) = frame.measure().await else {
+                        return;
+                    };
+                    let bubble = Bounds { origin: at.page, size: at.frame.size };
+                    let _ = shared.menu.try_set(Some(actions::Menu { message, bubble }));
+                });
             }
         })
         .child(when(
@@ -328,11 +498,24 @@ fn bubble(
             move || sender.with(|name| name.as_ref().is_some_and(|name| !name.is_empty())),
             move || ui::hint(move || sender.get().unwrap_or_default()).px_2(),
         ))
-        .child(
+        .child(when(event, move || {
+            let conversation = event_in.clone();
+            ui::hint(move || {
+                message.with(|m| {
+                    m.as_ref()
+                        .map(|m| format!("{} {}", chat::who(&conversation, &m.sender_id), m.body))
+                        .unwrap_or_default()
+                })
+            })
+            .text_center()
+            .px_4()
+        }))
+        .child(when(move || !event.get(), move || {
             view()
+                .element_ref(&frame)
                 .max_w(percentage(0.8))
-                .px_4()
-                .py_2()
+                .px(move || if framed() { px(4.0) } else { px(16.0) })
+                .py(move || if framed() { px(4.0) } else { px(8.0) })
                 .rounded(px(18.0))
                 .bg(move || if mine.get() && !recalled() { theme().primary } else { theme().muted })
                 .child(when(
@@ -348,7 +531,8 @@ fn bubble(
                             })
                     },
                 ))
-                .child(
+                .child(attachment::content(file, mine))
+                .child(when(wordy, move || {
                     text(move || {
                         if recalled() {
                             return "Tin nhắn đã thu hồi".into();
@@ -364,12 +548,25 @@ fn bubble(
                             } else {
                                 theme().foreground
                             }
-                        }),
-                ),
-        )
+                        })
+                }))
+        }))
+        .child(when(
+            move || reactions.with(|reactions| !reactions.is_empty()),
+            move || {
+                view()
+                    .px_2()
+                    .rounded(px(12.0))
+                    .border_1()
+                    .border_color(move || theme().border)
+                    .bg(move || theme().background)
+                    .child(ui::hint(move || reactions.get()))
+            },
+        ))
         .child(
             text(move || {
                 message.with(|m| match m {
+                    Some(m) if m.is_event => String::new(),
                     Some(m) => match m.delivery {
                         Delivery::Sending => "Đang gửi…".to_owned(),
                         Delivery::Waiting => "Chờ kết nối, sẽ tự gửi lại.".to_owned(),

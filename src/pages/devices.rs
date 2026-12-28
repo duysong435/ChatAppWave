@@ -1,0 +1,155 @@
+//! The devices the account is signed in on, and signing them out.
+
+use nsh_base::theme;
+use nsh_core::{element::NavPage, prelude::*};
+
+use crate::{
+    session,
+    supabase::{
+        ApiError,
+        sessions::{self, Device},
+    },
+    ui,
+};
+
+#[derive(Clone, Copy)]
+struct Page {
+    /// `None` until loaded.
+    devices: Signal<Option<Vec<Device>>>,
+    busy: Signal<bool>,
+    error: Signal<Option<&'static str>>,
+    done: Signal<bool>,
+}
+
+impl Page {
+    async fn refresh(self) -> Result<(), ApiError> {
+        let devices = sessions::list(&session::token().await?).await?;
+        let _ = self.devices.try_set(Some(devices));
+        Ok(())
+    }
+
+    fn load(self) {
+        ui::attempt(self.busy, self.error, self.refresh());
+    }
+
+    /// Signs out one device, or all others.
+    fn end(self, id: Option<String>, question: String) {
+        self.done.set(false);
+        ui::attempt(self.busy, self.error, async move {
+            if !ui::confirm(&question, "Đăng xuất").await {
+                return Ok(());
+            }
+            sessions::end(&session::token().await?, id.as_deref()).await?;
+            let _ = self.done.try_set(true);
+            self.refresh().await
+        });
+    }
+
+    fn others(self) -> Vec<Device> {
+        self.devices
+            .with(|devices| devices.iter().flatten().filter(|device| !device.current).cloned().collect())
+    }
+}
+
+pub(crate) fn devices() -> NavPage {
+    let page = Page {
+        devices: signal(None),
+        busy: signal(false),
+        error: signal(None),
+        done: signal(false),
+    };
+    page.load();
+    let this = move || {
+        page.devices.with(|devices| devices.iter().flatten().find(|device| device.current).cloned())
+    };
+    let loaded = move || page.devices.with(Option::is_some);
+
+    ui::page().title("Thiết bị đăng nhập").header(ui::header("Thiết bị đăng nhập", true)).child(
+        ui::scroll_body(
+            view()
+                .child(ui::error_line(page.error))
+                .child(when(
+                    move || !loaded() && page.error.get().is_some(),
+                    move || ui::text_button("Thử lại", move || page.load()),
+                ))
+                .child(when(
+                    move || !loaded() && page.error.get().is_none(),
+                    || ui::hint("Đang tải…"),
+                ))
+                .child(each(
+                    move || this().into_iter().collect::<Vec<_>>(),
+                    |device: &Device| device.id.clone(),
+                    |device, _| {
+                        view()
+                            .child(ui::section("Thiết bị này"))
+                            .child(row(&device.get_untracked()))
+                    },
+                ))
+                .child(when(
+                    move || !page.others().is_empty(),
+                    move || {
+                        view()
+                            .child(ui::section("Thiết bị khác"))
+                            .child(each(
+                                move || page.others(),
+                                |device: &Device| device.id.clone(),
+                                move |device, _| other(&device.get_untracked(), page),
+                            ))
+                            .child(view().pt_4().child(ui::danger_button(
+                                "Đăng xuất mọi thiết bị khác",
+                                move || !page.busy.get(),
+                                move || {
+                                    page.end(None, "Đăng xuất ChatWave trên mọi thiết bị khác?".to_owned());
+                                },
+                            )))
+                    },
+                ))
+                .child(when(
+                    move || loaded() && page.others().is_empty(),
+                    || ui::hint("Tài khoản không đăng nhập ở thiết bị nào khác."),
+                ))
+                .child(when(page.done, || {
+                    ui::hint(
+                        "Đã đăng xuất. Nếu app đang mở ở đó, nó sẽ thoát trong khoảng một phút.",
+                    )
+                }))
+                .child(when(
+                    move || !page.others().is_empty(),
+                    || ui::hint("Thấy thiết bị lạ? Đăng xuất nó, rồi đổi mật khẩu."),
+                )),
+        ),
+    )
+}
+
+fn name(device: &Device) -> String {
+    device.name.clone().unwrap_or_else(|| "Thiết bị không rõ".to_owned())
+}
+
+fn row(device: &Device) -> View {
+    let used = if device.current {
+        "Đang dùng".to_owned()
+    } else {
+        format!("Dùng gần nhất: {}", ui::moment(&device.last_at))
+    };
+    view().flex_row().items_center().gap_3().py_2().child(
+        view()
+            .flex_1()
+            .min_w(px(0.0))
+            .child(
+                text(name(device))
+                    .number_of_lines(1)
+                    .text_size(px(16.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(move || theme().foreground),
+            )
+            .child(ui::hint(used))
+            .child(ui::hint(format!("Đăng nhập: {}", ui::moment(&device.created_at)))),
+    )
+}
+
+fn other(device: &Device, page: Page) -> View {
+    let (id, name) = (device.id.clone(), name(device));
+    row(device).child(ui::text_button("Đăng xuất", move || {
+        page.end(Some(id.clone()), format!("Đăng xuất ChatWave trên {name}?"));
+    }))
+}

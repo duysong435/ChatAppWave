@@ -1,0 +1,95 @@
+//! Finding messages, in one conversation or all.
+
+use std::time::Duration;
+
+use nsh_base::{button, theme};
+use nsh_core::{element::NavPage, prelude::*};
+
+use crate::{
+    chat::{self, Jump},
+    nav, session,
+    supabase::db::{self, Hit},
+    ui,
+};
+
+pub(crate) fn search(conversation: Option<String>) -> NavPage {
+    let query = signal(String::new());
+    let found = signal(None::<Vec<Hit>>);
+    let error = signal(None::<&'static str>);
+    let everywhere = conversation.is_none();
+
+    let wanted = computed(move || query.with(|q| q.trim().to_owned()));
+    // A rerun cancels the search before it.
+    effect(move || {
+        let wanted = wanted.get();
+        found.set(None);
+        error.set(None);
+        if wanted.chars().count() < 2 {
+            return;
+        }
+        let conversation = conversation.clone();
+        spawn(async move {
+            timer(Duration::from_millis(300)).await;
+            let result = async {
+                db::search_messages(&session::token().await?, &wanted, conversation.as_deref()).await
+            }
+            .await;
+            match result {
+                Ok(hits) => found.set(Some(hits)),
+                Err(problem) => error.set(Some(problem.message())),
+            }
+        });
+    });
+
+    ui::page().title("Tìm tin nhắn").header(ui::header("Tìm tin nhắn", true)).child(ui::scroll_body(
+        view()
+            .child(ui::field("Nội dung tin nhắn", query).max_length(100_u32).auto_correct(false))
+            .child(ui::error_line(error))
+            .child(when(
+                move || found.with(|f| f.as_ref().is_some_and(Vec::is_empty)),
+                || ui::hint("Không tìm thấy tin nhắn nào."),
+            ))
+            .child(each(
+                move || found.get().unwrap_or_default(),
+                |hit: &Hit| hit.id.clone(),
+                move |hit, _| result(hit.get_untracked(), everywhere),
+            )),
+    ))
+}
+
+fn result(hit: Hit, everywhere: bool) -> impl IntoElement {
+    let sender = if hit.sender_id == session::user_id() { "Bạn" } else { &hit.sender_name };
+    let place = everywhere
+        .then(|| untracked(|| chat::conversation(&hit.conversation_id)))
+        .flatten()
+        .filter(|c| c.is_group || hit.sender_id == session::user_id())
+        .map(|c| format!("{sender} · {}", c.title));
+    let title = place.unwrap_or_else(|| sender.to_owned());
+    let when = ui::short_time(&hit.created_at);
+    let body = hit.body.replace('\n', " ");
+    let jump = Jump { conversation: hit.conversation_id, id: hit.id, seq: hit.seq };
+    button()
+        .py_2()
+        .gap_1()
+        .active(|s| s.opacity(0.6))
+        .on_press(move || {
+            dismiss_keyboard();
+            chat::show(Some(jump.clone()));
+            nav::open_room(&jump.conversation);
+        })
+        .child(
+            view()
+                .flex_row()
+                .gap_2()
+                .child(
+                    text(title)
+                        .flex_1()
+                        .number_of_lines(1)
+                        .text_size(px(16.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(move || theme().foreground),
+                )
+                .child(ui::hint(when)),
+        )
+        .child(ui::hint(body).number_of_lines(2))
+}

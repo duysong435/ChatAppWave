@@ -27,7 +27,7 @@ use std::time::Duration;
 use nsh_core::{notifications::NotificationPermission, prelude::*, storage::Storage};
 
 use crate::{
-    chat,
+    call, chat,
     nav::{self, Route},
     session,
     supabase::{ApiError, db},
@@ -50,17 +50,34 @@ pub(crate) fn run() {
             open(platform::next_pressed().await).await;
         }
     });
-    spawn(async {
-        if request_notification_permission().await != NotificationPermission::Granted {
-            return;
-        }
-        while let Err(error) = register().await {
-            log::warn!("push: not registered: {error:?}");
-            if !error.is_temporary() {
+    let allowed = signal(false);
+    spawn(async move {
+        let mut permission = request_notification_permission().await;
+        // The user may still allow them in the system's settings.
+        while permission != NotificationPermission::Granted {
+            if permission == NotificationPermission::Unavailable {
                 return;
             }
-            timer(Duration::from_secs(30)).await;
+            timer(Duration::from_secs(10)).await;
+            permission = notification_permission().await;
         }
+        allowed.set(true);
+    });
+    // Again for each session: a registration ends with the one it was made in.
+    effect(move || {
+        session::generation();
+        if !allowed.get() {
+            return;
+        }
+        spawn(async {
+            while let Err(error) = register().await {
+                log::warn!("push: not registered: {error:?}");
+                if !error.is_temporary() {
+                    return;
+                }
+                timer(Duration::from_secs(30)).await;
+            }
+        });
     });
 }
 
@@ -79,6 +96,8 @@ async fn register() -> Result<(), ApiError> {
 
 /// Opens a conversation, unless the user is no longer in it.
 async fn open(conversation: String) {
+    // It may have been about a call.
+    call::check();
     if chat::conversation(&conversation).is_none() {
         let _ = chat::refresh_conversations().await;
     }

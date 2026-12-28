@@ -1,5 +1,7 @@
 //! The tables and functions of `supabase/migrations`.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -7,15 +9,67 @@ use super::http::{self, ApiError};
 
 /// How many messages one page of history has.
 pub(crate) const PAGE: usize = 50;
+pub(crate) const LONG_PAGE: usize = 500;
+const CHANGES: usize = 200;
 
 /// A message with its sender's name, for people no longer in the group.
-const MESSAGE: &str = "select=*,sender:profiles!sender_id(display_name)";
+/// The text is stored encrypted: `message_text` opens it for who may read it.
+const MESSAGE: &str = "select=id,seq,conversation_id,sender_id,body:message_text,created_at,deleted_at,reply_to,reactions,attachment,is_event,sender:profiles!sender_id(display_name)";
+
+const PROFILE: &str = "id,username,display_name,avatar_path";
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub(crate) struct Profile {
     pub(crate) id: String,
     pub(crate) username: String,
     pub(crate) display_name: String,
+    #[serde(default)]
+    pub(crate) avatar_path: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Kind {
+    Image,
+    File,
+    Voice,
+}
+
+/// The file of a message.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Attachment {
+    pub(crate) kind: Kind,
+    /// "<conversation>/<message>".
+    pub(crate) path: String,
+    pub(crate) name: String,
+    /// In bytes.
+    pub(crate) size: f64,
+    pub(crate) mime: String,
+    /// Of a picture, in pixels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) width: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) height: Option<f64>,
+    /// Of a voice message, in seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) duration: Option<f64>,
+}
+
+impl Attachment {
+    pub(crate) fn message_id(&self) -> &str {
+        self.path.rsplit('/').next().unwrap_or_default()
+    }
+}
+
+/// A message in one line, as the server's lists say it.
+pub(crate) fn summary(body: &str, attachment: Option<&Attachment>) -> String {
+    match attachment {
+        None => body.to_owned(),
+        Some(Attachment { kind: Kind::Image, .. }) if body.is_empty() => "📷 Ảnh".to_owned(),
+        Some(Attachment { kind: Kind::Image, .. }) => format!("📷 {body}"),
+        Some(Attachment { kind: Kind::Voice, .. }) => "🎤 Tin thoại".to_owned(),
+        Some(Attachment { kind: Kind::File, name, .. }) => format!("📎 {name}"),
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -46,6 +100,8 @@ pub(crate) struct Conversation {
     /// The other person, in a chat of two.
     pub(crate) peer_id: Option<String>,
     pub(crate) peer_read_seq: Option<i64>,
+    #[serde(default)]
+    pub(crate) peer_avatar: Option<String>,
     pub(crate) last_body: Option<String>,
     pub(crate) last_deleted: bool,
     pub(crate) last_sender_id: Option<String>,
@@ -53,11 +109,68 @@ pub(crate) struct Conversation {
     pub(crate) last_at: String,
     /// Up to 100.
     pub(crate) unread: i64,
+    #[serde(default)]
+    pub(crate) muted: bool,
+    /// Whether the last message is a line about the group.
+    #[serde(default)]
+    pub(crate) last_event: bool,
+    /// Whether the user helps the owner of the group.
+    #[serde(default)]
+    pub(crate) is_admin: bool,
+    /// The group's picture.
+    #[serde(default)]
+    pub(crate) avatar_path: Option<String>,
+    #[serde(default)]
+    pub(crate) description: String,
+    #[serde(flatten)]
+    pub(crate) rules: Rules,
+    #[serde(default)]
+    pub(crate) pinned_id: Option<String>,
+}
+
+/// What a group lets its ordinary members do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Rules {
+    #[serde(default = "yes")]
+    pub(crate) members_add: bool,
+    #[serde(default = "yes")]
+    pub(crate) members_write: bool,
+    /// Its name, picture, description and pinned message.
+    #[serde(default)]
+    pub(crate) members_edit: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+impl Conversation {
+    fn leads(&self) -> bool {
+        self.is_owner || self.is_admin
+    }
+
+    pub(crate) fn can_add(&self) -> bool {
+        self.is_group && (self.leads() || self.rules.members_add)
+    }
+
+    pub(crate) fn can_write(&self) -> bool {
+        !self.is_group || self.leads() || self.rules.members_write
+    }
+
+    pub(crate) fn can_edit(&self) -> bool {
+        self.is_group && (self.leads() || self.rules.members_edit)
+    }
+
+    pub(crate) fn can_pin(&self) -> bool {
+        !self.is_group || self.can_edit()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub(crate) struct Member {
     pub(crate) is_owner: bool,
+    #[serde(default)]
+    pub(crate) is_admin: bool,
     pub(crate) profile: Profile,
 }
 
@@ -75,6 +188,14 @@ pub(crate) struct Row {
     /// The message this one answers.
     #[serde(default)]
     pub(crate) reply_to: Option<String>,
+    /// Emoji by user id.
+    #[serde(default)]
+    pub(crate) reactions: BTreeMap<String, String>,
+    #[serde(default)]
+    pub(crate) attachment: Option<Attachment>,
+    /// A line about the group: its sender did what the body says.
+    #[serde(default)]
+    pub(crate) is_event: bool,
     #[serde(default)]
     pub(crate) sender: Option<Sender>,
 }
@@ -82,6 +203,55 @@ pub(crate) struct Row {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Sender {
     pub(crate) display_name: String,
+}
+
+/// A friend, and how long ago they had the app open.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub(crate) struct Seen {
+    pub(crate) user_id: String,
+    pub(crate) seconds: i64,
+}
+
+/// A message a search found.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub(crate) struct Hit {
+    pub(crate) id: String,
+    pub(crate) seq: i64,
+    pub(crate) conversation_id: String,
+    pub(crate) sender_id: String,
+    pub(crate) sender_name: String,
+    pub(crate) body: String,
+    pub(crate) created_at: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub(crate) struct Upload {
+    pub(crate) bucket: String,
+    pub(crate) path: String,
+}
+
+/// Somebody calling the user.
+#[derive(Debug, Deserialize)]
+pub(crate) struct Incoming {
+    pub(crate) id: String,
+    pub(crate) conversation_id: String,
+    pub(crate) caller_id: String,
+    pub(crate) caller_name: String,
+    pub(crate) video: bool,
+}
+
+/// How a call is: "ringing", "accepted" or "ended".
+#[derive(Debug, Deserialize)]
+pub(crate) struct CallState {
+    pub(crate) state: String,
+    pub(crate) signals: Vec<CallSignal>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct CallSignal {
+    pub(crate) id: i64,
+    pub(crate) kind: String,
+    pub(crate) data: String,
 }
 
 /// Calls a function that answers nothing.
@@ -99,13 +269,13 @@ pub(crate) async fn people(token: &str) -> Result<Vec<Person>, ApiError> {
 /// Users whose name starts with `prefix`, which holds only `[a-z0-9_]`.
 pub(crate) async fn find_users(token: &str, prefix: &str) -> Result<Vec<Profile>, ApiError> {
     let path = format!(
-        "/rest/v1/profiles?select=id,username,display_name&username=like.{prefix}*&order=username&limit=20"
+        "/rest/v1/profiles?select={PROFILE}&username=like.{prefix}*&order=username&limit=20"
     );
     http::get(&path, token).await
 }
 
 pub(crate) async fn profile(token: &str, user_id: &str) -> Result<Option<Profile>, ApiError> {
-    let path = format!("/rest/v1/profiles?select=id,username,display_name&id=eq.{user_id}");
+    let path = format!("/rest/v1/profiles?select={PROFILE}&id=eq.{user_id}");
     let found: Vec<Profile> = http::get(&path, token).await?;
     Ok(found.into_iter().next())
 }
@@ -113,6 +283,17 @@ pub(crate) async fn profile(token: &str, user_id: &str) -> Result<Option<Profile
 pub(crate) async fn rename_self(token: &str, user_id: &str, name: &str) -> Result<(), ApiError> {
     let path = format!("/rest/v1/profiles?id=eq.{user_id}");
     http::change("PATCH", &path, token, &json!({ "display_name": name })).await
+}
+
+/// Shows the picture at `path` in `avatars`, or none.
+pub(crate) async fn set_picture(token: &str, user_id: &str, path: Option<&str>) -> Result<(), ApiError> {
+    let address = format!("/rest/v1/profiles?id=eq.{user_id}");
+    http::change("PATCH", &address, token, &json!({ "avatar_path": path })).await
+}
+
+/// Files the user uploaded; not all at once if there are many.
+pub(crate) async fn my_files(token: &str) -> Result<Vec<Upload>, ApiError> {
+    http::post("/rest/v1/rpc/my_files", Some(token), &json!({})).await
 }
 
 /// Deletes the account of a session begun by password minutes ago.
@@ -132,6 +313,11 @@ pub(crate) async fn remove_friend(token: &str, user_id: &str) -> Result<(), ApiE
 
 pub(crate) async fn set_blocked(token: &str, user_id: &str, blocked: bool) -> Result<(), ApiError> {
     call(token, "set_blocked", json!({ "p_user_id": user_id, "p_blocked": blocked })).await
+}
+
+/// Says that the user is here; when their friends last were.
+pub(crate) async fn check_in(token: &str) -> Result<Vec<Seen>, ApiError> {
+    http::post("/rest/v1/rpc/check_in", Some(token), &json!({})).await
 }
 
 // --- Devices ----------------------------------------------------------------
@@ -167,7 +353,7 @@ pub(crate) async fn create_group(
 
 pub(crate) async fn members(token: &str, conversation: &str) -> Result<Vec<Member>, ApiError> {
     let path = format!(
-        "/rest/v1/conversation_members?conversation_id=eq.{conversation}&select=is_owner,profile:profiles(id,username,display_name)&order=joined_at,user_id"
+        "/rest/v1/conversation_members?conversation_id=eq.{conversation}&select=is_owner,is_admin,profile:profiles({PROFILE})&order=joined_at,user_id"
     );
     http::get(&path, token).await
 }
@@ -191,17 +377,80 @@ pub(crate) async fn remove_member(
     call(token, "remove_group_member", body).await
 }
 
-pub(crate) async fn rename_group(
+/// Changes a group's name and description; `None` keeps what it has.
+pub(crate) async fn update_group(
     token: &str,
     conversation: &str,
-    title: &str,
+    title: Option<&str>,
+    description: Option<&str>,
 ) -> Result<(), ApiError> {
-    let body = json!({ "p_conversation_id": conversation, "p_title": title });
-    call(token, "rename_group", body).await
+    let body = json!({ "p_conversation_id": conversation, "p_title": title, "p_description": description });
+    call(token, "update_group", body).await
+}
+
+/// Shows the picture at `path` in `avatars` for a group, or none.
+pub(crate) async fn set_group_picture(
+    token: &str,
+    conversation: &str,
+    path: Option<&str>,
+) -> Result<(), ApiError> {
+    call(token, "set_group_picture", json!({ "p_conversation_id": conversation, "p_path": path })).await
+}
+
+pub(crate) async fn set_group_rules(token: &str, conversation: &str, rules: Rules) -> Result<(), ApiError> {
+    let body = json!({
+        "p_conversation_id": conversation, "p_members_add": rules.members_add,
+        "p_members_write": rules.members_write, "p_members_edit": rules.members_edit,
+    });
+    call(token, "set_group_rules", body).await
+}
+
+pub(crate) async fn set_group_admin(
+    token: &str,
+    conversation: &str,
+    user_id: &str,
+    admin: bool,
+) -> Result<(), ApiError> {
+    let body = json!({ "p_conversation_id": conversation, "p_user_id": user_id, "p_admin": admin });
+    call(token, "set_group_admin", body).await
+}
+
+/// Makes somebody else the owner.
+pub(crate) async fn transfer_group(token: &str, conversation: &str, user_id: &str) -> Result<(), ApiError> {
+    call(token, "transfer_group", json!({ "p_conversation_id": conversation, "p_user_id": user_id })).await
+}
+
+/// Ends a group with all its messages.
+pub(crate) async fn dissolve_group(token: &str, conversation: &str) -> Result<(), ApiError> {
+    call(token, "dissolve_group", json!({ "p_conversation_id": conversation })).await
+}
+
+/// Keeps a message on top of its conversation, or no longer.
+pub(crate) async fn pin_message(token: &str, id: &str, pinned: bool) -> Result<(), ApiError> {
+    call(token, "pin_message", json!({ "p_id": id, "p_pinned": pinned })).await
 }
 
 pub(crate) async fn mark_read(token: &str, conversation: &str, seq: i64) -> Result<(), ApiError> {
     call(token, "mark_read", json!({ "p_conversation_id": conversation, "p_seq": seq })).await
+}
+
+pub(crate) async fn set_muted(token: &str, conversation: &str, muted: bool) -> Result<(), ApiError> {
+    call(token, "set_muted", json!({ "p_conversation_id": conversation, "p_muted": muted })).await
+}
+
+/// Tells the others in a conversation that the user is writing.
+pub(crate) async fn typing(token: &str, conversation: &str) -> Result<(), ApiError> {
+    call(token, "typing", json!({ "p_conversation_id": conversation })).await
+}
+
+/// The newest messages holding `query`, in one conversation or all.
+pub(crate) async fn search_messages(
+    token: &str,
+    query: &str,
+    conversation: Option<&str>,
+) -> Result<Vec<Hit>, ApiError> {
+    let body = json!({ "p_query": query, "p_conversation_id": conversation });
+    http::post("/rest/v1/rpc/search_messages", Some(token), &body).await
 }
 
 // --- Messages ---------------------------------------------------------------
@@ -231,15 +480,62 @@ pub(crate) async fn messages_after(
     http::get(&path, token).await
 }
 
+/// How many files of a kind a conversation has, and their size.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub(crate) struct FilesOfKind {
+    pub(crate) kind: Kind,
+    pub(crate) files: u64,
+    pub(crate) bytes: f64,
+}
+
+/// The kinds without files are left out.
+pub(crate) async fn files_summary(token: &str, conversation: &str) -> Result<Vec<FilesOfKind>, ApiError> {
+    http::post("/rest/v1/rpc/files_summary", Some(token), &json!({ "p_conversation_id": conversation })).await
+}
+
+/// A page of the messages with a file of this kind, before message `before`.
+/// Newest first.
+pub(crate) async fn messages_with_files(
+    token: &str,
+    conversation: &str,
+    kind: Kind,
+    before: Option<i64>,
+) -> Result<Vec<Row>, ApiError> {
+    let kind = match kind {
+        Kind::Image => "image",
+        Kind::File => "file",
+        Kind::Voice => "voice",
+    };
+    let before = before.map(|seq| format!("&seq=lt.{seq}")).unwrap_or_default();
+    let path = format!(
+        "/rest/v1/messages?conversation_id=eq.{conversation}&attachment=not.is.null&attachment-%3E%3Ekind=eq.{kind}{before}&order=seq.desc&limit={PAGE}&{MESSAGE}"
+    );
+    http::get(&path, token).await
+}
+
 /// Messages by id; those gone or not readable are left out.
 pub(crate) async fn messages_by_id(token: &str, ids: &[String]) -> Result<Vec<Row>, ApiError> {
     http::get(&format!("/rest/v1/messages?id=in.({})&{MESSAGE}", ids.join(",")), token).await
 }
 
-/// The messages taken back last.
-pub(crate) async fn recalled(token: &str, conversation: &str) -> Result<Vec<Row>, ApiError> {
+/// The messages from `from` until before `before`, newest first; at most
+/// [`LONG_PAGE`].
+pub(crate) async fn messages_between(
+    token: &str,
+    conversation: &str,
+    from: i64,
+    before: i64,
+) -> Result<Vec<Row>, ApiError> {
     let path = format!(
-        "/rest/v1/messages?conversation_id=eq.{conversation}&deleted_at=not.is.null&order=deleted_at.desc&limit={PAGE}&{MESSAGE}"
+        "/rest/v1/messages?conversation_id=eq.{conversation}&seq=gte.{from}&seq=lt.{before}&order=seq.desc&limit={LONG_PAGE}&{MESSAGE}"
+    );
+    http::get(&path, token).await
+}
+
+/// The messages that changed last: taken back, or reacted to.
+pub(crate) async fn changed(token: &str, conversation: &str) -> Result<Vec<Row>, ApiError> {
+    let path = format!(
+        "/rest/v1/messages?conversation_id=eq.{conversation}&changed_at=not.is.null&order=changed_at.desc&limit={CHANGES}&{MESSAGE}"
     );
     http::get(&path, token).await
 }
@@ -251,13 +547,50 @@ pub(crate) async fn send_message(
     conversation: &str,
     body: &str,
     reply_to: Option<&str>,
+    attachment: Option<&Attachment>,
 ) -> Result<Row, ApiError> {
     let body = json!({
         "p_id": id, "p_conversation_id": conversation, "p_body": body, "p_reply_to": reply_to,
+        "p_attachment": attachment,
     });
     http::post("/rest/v1/rpc/send_message", Some(token), &body).await
 }
 
 pub(crate) async fn recall_message(token: &str, id: &str) -> Result<(), ApiError> {
     call(token, "recall_message", json!({ "p_id": id })).await
+}
+
+/// Sets the user's reaction to a message; `None` takes it back.
+pub(crate) async fn react(token: &str, id: &str, emoji: Option<&str>) -> Result<(), ApiError> {
+    call(token, "react", json!({ "p_id": id, "p_emoji": emoji })).await
+}
+
+// --- Calls ------------------------------------------------------------------
+
+pub(crate) async fn start_call(token: &str, id: &str, conversation: &str, video: bool) -> Result<(), ApiError> {
+    call(token, "start_call", json!({ "p_id": id, "p_conversation_id": conversation, "p_video": video })).await
+}
+
+pub(crate) async fn answer_call(token: &str, id: &str) -> Result<(), ApiError> {
+    call(token, "answer_call", json!({ "p_id": id })).await
+}
+
+/// Hangs up, declines or gives up; a call already over stays as it is.
+pub(crate) async fn end_call(token: &str, id: &str) -> Result<(), ApiError> {
+    call(token, "end_call", json!({ "p_id": id })).await
+}
+
+pub(crate) async fn send_call_signal(token: &str, id: &str, kind: &str, data: &str) -> Result<(), ApiError> {
+    call(token, "send_call_signal", json!({ "p_id": id, "p_kind": kind, "p_data": data })).await
+}
+
+/// How a call is, with the other side's signals after number `after`. Asking
+/// also keeps it alive.
+pub(crate) async fn follow_call(token: &str, id: &str, after: i64) -> Result<CallState, ApiError> {
+    http::post("/rest/v1/rpc/follow_call", Some(token), &json!({ "p_id": id, "p_after": after })).await
+}
+
+/// The call ringing for the user, if there is one.
+pub(crate) async fn incoming_call(token: &str) -> Result<Vec<Incoming>, ApiError> {
+    http::post("/rest/v1/rpc/incoming_call", Some(token), &json!({})).await
 }

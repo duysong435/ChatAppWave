@@ -39,13 +39,15 @@ impl From<TokenResponse> for Session {
     }
 }
 
-/// Makes an account. `None`: the user must confirm the e-mail first.
+/// Makes an account: `username` is unique, `display_name` any name. `None`: the user must confirm the e-mail first.
 pub(crate) async fn sign_up(
     email: &str,
     password: &str,
     username: &str,
+    display_name: &str,
 ) -> Result<Option<Session>, ApiError> {
-    let body = json!({ "email": email, "password": password, "data": { "username": username } });
+    let data = json!({ "username": username, "display_name": display_name });
+    let body = json!({ "email": email, "password": password, "data": data });
     let response: Value = http::post("/auth/v1/signup", None, &body).await?;
     if response.get("access_token").is_none() {
         return Ok(None);
@@ -77,6 +79,19 @@ pub(crate) async fn email(token: &str) -> Result<String, ApiError> {
 /// Changes the password. The server ends the user's other sessions.
 pub(crate) async fn change_password(token: &str, password: &str) -> Result<(), ApiError> {
     http::change("PUT", "/auth/v1/user", token, &json!({ "password": password })).await
+}
+
+/// Sends a code to reset the password. Whether the address has an account is
+/// not told.
+pub(crate) async fn recover(email: &str) -> Result<(), ApiError> {
+    http::post_text("/auth/v1/recover", None, &json!({ "email": email })).await.map(drop)
+}
+
+/// Signs in with the code of [`recover`], which works once.
+pub(crate) async fn verify_recovery(email: &str, code: &str) -> Result<Session, ApiError> {
+    let body = json!({ "type": "recovery", "email": email, "token": code });
+    let response: TokenResponse = http::post("/auth/v1/verify", None, &body).await?;
+    Ok(response.into())
 }
 
 /// Revokes this device's session on the server.

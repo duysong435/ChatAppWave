@@ -6,7 +6,7 @@ use std::time::Duration;
 use nsh_core::{prelude::*, storage::Storage, time::unix_ms};
 
 use crate::{
-    chat, nav, people, push,
+    call, chat, nav, people, push,
     supabase::{
         ApiError,
         auth::{self, Session},
@@ -30,6 +30,10 @@ struct Farewells(Option<async_channel::Sender<Farewell>>);
 #[derive(Clone, Default)]
 struct State(Option<Session>);
 
+/// Counts the sessions begun by entering the password again.
+#[derive(Clone, Default)]
+struct Generation(u32);
+
 fn state() -> Signal<State> {
     global::<State>()
 }
@@ -46,6 +50,12 @@ pub(crate) fn signed_in() -> bool {
 
 pub(crate) fn user_id() -> String {
     state().with(|state| state.0.as_ref().map(|s| s.user_id.clone()).unwrap_or_default())
+}
+
+/// Changes when another session takes the place of this one, not when its
+/// tokens are replaced (tracked where it is read).
+pub(crate) fn generation() -> u32 {
+    global::<Generation>().with(|generation| generation.0)
 }
 
 /// The access token, also when it has expired (tracked where it is read).
@@ -117,6 +127,7 @@ pub(crate) async fn confirm_password(password: &str) -> Result<String, ApiError>
     }
     let token = session.access_token.clone();
     begin(session);
+    global::<Generation>().update(|generation| generation.0 += 1);
     let _ = auth::sign_out(&old).await;
     Ok(token)
 }
@@ -124,6 +135,14 @@ pub(crate) async fn confirm_password(password: &str) -> Result<String, ApiError>
 /// Drops the session of an account that is no more.
 pub(crate) fn forget() {
     clear(None);
+}
+
+/// Another device ended the session of `token`, unless that is no longer the
+/// one in use.
+pub(crate) fn ended_elsewhere(token: &str) {
+    if untracked(current_token).as_deref() == Some(token) {
+        clear(None);
+    }
 }
 
 /// `token` is of a session the server is still to end.
@@ -138,6 +157,7 @@ fn clear(token: Option<String>) {
         nav::truncate(0);
         chat::reset();
         people::reset();
+        call::reset();
     });
 }
 

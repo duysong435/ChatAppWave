@@ -3,6 +3,7 @@
 use nsh_base::theme;
 use nsh_core::{element::AutoFill, prelude::*};
 
+use super::recover::recover;
 use crate::{session, supabase::auth as api, ui};
 
 pub(crate) const MIN_PASSWORD: usize = 8;
@@ -13,8 +14,42 @@ fn valid_username(name: &str) -> bool {
 }
 
 pub(crate) fn auth() -> impl IntoElement {
-    let signing_up = signal(false);
     let email = signal(String::new());
+    let recovering = signal(false);
+    when(recovering, move || recover(email, recovering))
+        .otherwise(move || sign_in(email, recovering))
+}
+
+/// The signed-out pages: the name of the app, what the page is for, and it.
+pub(super) fn frame(title: impl IntoReactive<SharedString>, content: View) -> impl IntoElement {
+    scroll()
+        .flex_1()
+        .bg(move || theme().background)
+        .keyboard_dismiss_mode(KeyboardDismissMode::OnDrag)
+        .keyboard_taps(KeyboardTaps::Handled)
+        .child(
+            view().p_safe_area().child(
+                view()
+                    .px_6()
+                    .pt(px(72.0))
+                    .pb_6()
+                    .gap_4()
+                    .child(
+                        text("ChatWave")
+                            .text_size(px(34.0))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(move || theme().primary),
+                    )
+                    .child(ui::hint(title))
+                    .child(content),
+            ),
+        )
+}
+
+fn sign_in(email: Signal<String>, recovering: Signal<bool>) -> impl IntoElement {
+    let signing_up = signal(false);
+    // What others see, as the user likes; the username is how they find them.
+    let shown = signal(String::new());
     let username = signal(String::new());
     let password = signal(String::new());
     let busy = signal(false);
@@ -27,10 +62,13 @@ pub(crate) fn auth() -> impl IntoElement {
         }
         let mail = email.get_untracked().trim().to_owned();
         let name = username.get_untracked().trim().to_lowercase();
+        let shown = shown.get_untracked().trim().to_owned();
         let secret = password.get_untracked();
         let new = signing_up.get_untracked();
         let problem = if !mail.contains('@') {
             Some("Nhập email hợp lệ.")
+        } else if new && shown.is_empty() {
+            Some("Nhập tên hiển thị, ví dụ Nguyễn Văn A.")
         } else if new && !valid_username(&name) {
             Some("Tên người dùng: 3-20 ký tự, chỉ gồm a-z, 0-9 và _.")
         } else if new && secret.chars().count() < MIN_PASSWORD {
@@ -49,7 +87,7 @@ pub(crate) fn auth() -> impl IntoElement {
         busy.set(true);
         spawn(async move {
             let result = if new {
-                api::sign_up(&mail, &secret, &name).await
+                api::sign_up(&mail, &secret, &name, &shown).await
             } else {
                 api::sign_in(&mail, &secret).await.map(Some)
             };
@@ -66,28 +104,10 @@ pub(crate) fn auth() -> impl IntoElement {
         });
     };
 
-    scroll()
-        .flex_1()
-        .keyboard_dismiss_mode(KeyboardDismissMode::OnDrag)
-        .keyboard_taps(KeyboardTaps::Handled)
-        .child(
-            view()
-                .p_safe_area()
-                .child(
-                    view()
-                        .px_6()
-                        .pt(px(72.0))
-                        .pb_6()
+    frame(
+        move || if signing_up.get() { "Tạo tài khoản mới" } else { "Đăng nhập để trò chuyện" },
+        view()
                         .gap_4()
-                        .child(
-                            text("ChatWave")
-                                .text_size(px(34.0))
-                                .font_weight(FontWeight::BOLD)
-                                .text_color(move || theme().primary),
-                        )
-                        .child(ui::hint(move || {
-                            if signing_up.get() { "Tạo tài khoản mới" } else { "Đăng nhập để trò chuyện" }
-                        }))
                         .child(
                             ui::field("Email", email)
                                 .keyboard_type(KeyboardType::Email)
@@ -96,9 +116,19 @@ pub(crate) fn auth() -> impl IntoElement {
                                 .auto_fill(AutoFill::Email),
                         )
                         .child(when(signing_up, move || {
-                            ui::field("Tên người dùng", username)
-                                .auto_capitalize(AutoCapitalize::None)
-                                .auto_correct(false)
+                            view()
+                                .gap_4()
+                                .child(
+                                    ui::field("Tên hiển thị (ví dụ: Nguyễn Văn A)", shown)
+                                        .auto_capitalize(AutoCapitalize::Words)
+                                        .auto_correct(false)
+                                        .max_length(50_u32),
+                                )
+                                .child(
+                                    ui::field("Tên người dùng (để bạn bè tìm)", username)
+                                        .auto_capitalize(AutoCapitalize::None)
+                                        .auto_correct(false),
+                                )
                         }))
                         .child(
                             ui::field("Mật khẩu", password)
@@ -120,16 +150,25 @@ pub(crate) fn auth() -> impl IntoElement {
                             move || !busy.get(),
                             submit,
                         ))
-                        .child(view().items_center().child(ui::text_button(
-                            move || {
-                                if signing_up.get() { "Đã có tài khoản" } else { "Chưa có tài khoản" }
-                            },
-                            move || {
-                                error.set(None);
-                                notice.set(None);
-                                signing_up.update(|new| *new = !*new);
-                            },
-                        ))),
-                ),
-        )
+                        .child(
+                            view()
+                                .items_center()
+                                .child(ui::text_button(
+                                    move || {
+                                        if signing_up.get() { "Đã có tài khoản" } else { "Chưa có tài khoản" }
+                                    },
+                                    move || {
+                                        error.set(None);
+                                        notice.set(None);
+                                        signing_up.update(|new| *new = !*new);
+                                    },
+                                ))
+                                .child(when(
+                                    move || !signing_up.get(),
+                                    move || {
+                                        ui::text_button("Quên mật khẩu", move || recovering.set(true))
+                                    },
+                                )),
+                        ),
+    )
 }

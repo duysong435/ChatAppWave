@@ -1,12 +1,16 @@
 //! The app's look: every control the pages use. Colors are theme tokens.
 
 use chrono::{DateTime, Local};
-use nsh_base::{alert_dialog, button, input, nav_page, theme};
+use nsh_base::{alert_dialog, button, input, nav_page, switch, theme};
 use nsh_core::{element::NavPage, prelude::*};
 
 use crate::{
-    nav,
-    supabase::{ApiError, db::Profile},
+    nav, people,
+    supabase::{
+        ApiError,
+        db::{Conversation, Profile},
+        storage,
+    },
 };
 
 /// A page whose system header has the app's colors.
@@ -102,21 +106,97 @@ pub(crate) fn text_button(
         )
 }
 
-/// A person's initial on a disc.
-pub(crate) fn avatar(name: impl Fn() -> String + 'static) -> impl IntoElement {
+/// A person's picture, or initial, on a disc, with a dot while they are online.
+pub(crate) fn avatar(
+    name: impl Fn() -> String + 'static,
+    user: impl Fn() -> Option<String> + 'static,
+) -> impl IntoElement {
+    let user = computed(user);
+    let online = computed(move || user.with(|user| user.as_ref().is_some_and(|user| people::is_online(user))));
+    let picture = computed(move || user.with(|user| user.as_ref().and_then(|user| people::picture(user))));
+    faced(name, picture, online)
+}
+
+/// The other person of a conversation, or its group.
+pub(crate) fn conversation_avatar(
+    name: impl Fn() -> String + 'static,
+    of: Memo<Option<Conversation>>,
+) -> impl IntoElement {
+    let peer = computed(move || of.with(|of| of.as_ref().and_then(|of| of.peer_id.clone())));
+    let online = computed(move || peer.with(|peer| peer.as_ref().is_some_and(|peer| people::is_online(peer))));
+    let picture = computed(move || match peer.get() {
+        Some(peer) => people::picture(&peer),
+        None => of.with(|of| of.as_ref().and_then(|of| of.avatar_path.clone())),
+    });
+    faced(name, picture, online)
+}
+
+fn faced(
+    name: impl Fn() -> String + 'static,
+    picture: Memo<Option<String>>,
+    online: Memo<bool>,
+) -> impl IntoElement {
+    view().size(px(46.0)).flex_shrink_0().child(disc(name, picture, 46.0)).child(when(online, || {
+        view()
+            .absolute()
+            .right(px(0.0))
+            .bottom(px(0.0))
+            .size(px(14.0))
+            .rounded(px(7.0))
+            .border_2()
+            .border_color(move || theme().background)
+            .bg(rgb(0x0022_c55e))
+            .label("Đang hoạt động")
+    }))
+}
+
+/// The initial, which shows until the picture over it is there.
+pub(crate) fn disc(
+    name: impl Fn() -> String + 'static,
+    picture: Memo<Option<String>>,
+    size: f32,
+) -> impl IntoElement {
     view()
-        .size(px(46.0))
-        .rounded(px(23.0))
-        .flex_shrink_0()
+        .size(px(size))
+        .rounded(px(size / 2.0))
         .items_center()
         .justify_center()
         .bg(move || theme().accent)
         .child(
             text(move || name().chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default())
-                .text_size(px(18.0))
+                .text_size(px(size * 0.4))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(move || theme().primary),
         )
+        .child(when(
+            move || picture.with(Option::is_some),
+            move || {
+                image(move || storage::picture_url(&picture.get().unwrap_or_default()))
+                    .absolute()
+                    .top(px(0.0))
+                    .left(px(0.0))
+                    .size(px(size))
+                    .rounded(px(size / 2.0))
+            },
+        ))
+}
+
+/// Something that is on or off.
+pub(crate) fn switch_row(
+    label: &'static str,
+    on: impl Fn() -> bool + 'static,
+    change: impl Fn(bool) + 'static,
+) -> impl IntoElement {
+    switch()
+        .checked(on)
+        .on_change(move |&on: &bool| change(on))
+        .flex_row()
+        .items_center()
+        .gap_3()
+        .py_2()
+        .track_class("w-11 rounded-full bg-input p-0.5 transition-colors checked:bg-primary")
+        .thumb_class("size-5 rounded-full bg-background transition-transform checked:translate-x-5")
+        .child(text(label).text_size(px(16.0)).text_color(move || theme().foreground))
 }
 
 /// Secondary text.
@@ -137,15 +217,16 @@ pub(crate) fn error_line(error: Signal<Option<&'static str>>) -> impl IntoElemen
 }
 
 /// A person: who they are, and what can be done about them.
-pub(crate) fn person_row(person: &Profile, note: Option<&'static str>) -> View {
+pub(crate) fn person_row(person: &Profile, note: Option<&str>) -> View {
     let name = person.display_name.clone();
     let handle = format!("@{}", person.username);
+    let id = person.id.clone();
     view()
         .flex_row()
         .items_center()
         .gap_3()
         .py_2()
-        .child(avatar(move || name.clone()))
+        .child(avatar(move || name.clone(), move || Some(id.clone())))
         .child(
             view()
                 .flex_1()
@@ -174,12 +255,21 @@ pub(crate) fn section(label: impl IntoReactive<SharedString>) -> impl IntoElemen
 
 /// A page's content that scrolls.
 pub(crate) fn scroll_body(content: View) -> impl IntoElement {
+    scrolling(content.pb_safe_area_plus(px(16.0)))
+}
+
+/// A tab's content that scrolls: the bar under it covers the safe area.
+pub(crate) fn tab_body(content: View) -> impl IntoElement {
+    scrolling(content.pb_4())
+}
+
+fn scrolling(content: View) -> impl IntoElement {
     scroll()
         .flex_1()
         .bg(move || theme().background)
         .keyboard_taps(KeyboardTaps::Handled)
         .keyboard_dismiss_mode(KeyboardDismissMode::OnDrag)
-        .child(content.p_4().gap_3().pb_safe_area_plus(px(16.0)))
+        .child(content.px_4().pt_4().gap_3())
 }
 
 /// Asks before something that others notice or that cannot be undone.
@@ -253,6 +343,18 @@ pub(crate) fn day(timestamp: &str) -> Option<String> {
         1 => "Hôm qua".to_owned(),
         _ => day.format("%d/%m/%Y").to_string(),
     })
+}
+
+/// "1:05".
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+pub(crate) fn clock(seconds: f64) -> String {
+    let seconds = seconds.clamp(0.0, 359_999.0) as u32;
+    format!("{}:{:02}", seconds / 60, seconds % 60)
+}
+
+/// A server time in full, by this device's clock.
+pub(crate) fn moment(timestamp: &str) -> String {
+    day(timestamp).map(|day| format!("{day}, {}", hour(timestamp))).unwrap_or_default()
 }
 
 pub(crate) fn hour(timestamp: &str) -> String {
