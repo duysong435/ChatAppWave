@@ -1,0 +1,8 @@
+//! The Supabase client: auth, database and realtime. Knows nothing of the UI.
+
+pub(crate) mod auth;
+pub(crate) mod db;
+mod http;
+pub(crate) mod realtime;
+
+pub(crate) use http::ApiError;

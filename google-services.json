@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "202462828196",
+    "project_id": "chatwave-d0907",
+    "storage_bucket": "chatwave-d0907.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:202462828196:android:977c05928ff30e8aeb3831",
+        "android_client_info": {
+          "package_name": "com.chatwave.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyARQz4hVbfzFwj6SX3XnPj5Cg2Iz0WeLtU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

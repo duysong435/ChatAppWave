@@ -1,0 +1,183 @@
+//! Who is signed in. Only [`keep_fresh`] refreshes tokens: a refresh token
+//! works once, so two refreshes at the same time would end the session.
+
+use std::time::Duration;
+
+use nsh_core::{prelude::*, storage::Storage, time::unix_ms};
+
+use crate::{
+    chat, nav, people, push,
+    supabase::{
+        ApiError,
+        auth::{self, Session},
+        db,
+    },
+};
+
+const KEY: &str = "session";
+/// How long before its end a token is replaced.
+const MARGIN_MS: f64 = 90_000.0;
+
+/// What is left to tell the servers after signing out.
+struct Farewell {
+    token: Option<String>,
+    device: Option<String>,
+}
+
+#[derive(Clone, Default)]
+struct Farewells(Option<async_channel::Sender<Farewell>>);
+
+#[derive(Clone, Default)]
+struct State(Option<Session>);
+
+fn state() -> Signal<State> {
+    global::<State>()
+}
+
+/// Takes up the session saved by an earlier run.
+pub(crate) fn restore() {
+    let saved = Storage::get_item(KEY).and_then(|text| serde_json::from_str(&text).ok());
+    state().set(State(saved));
+}
+
+pub(crate) fn signed_in() -> bool {
+    state().with(|state| state.0.is_some())
+}
+
+pub(crate) fn user_id() -> String {
+    state().with(|state| state.0.as_ref().map(|s| s.user_id.clone()).unwrap_or_default())
+}
+
+/// The access token, also when it has expired (tracked where it is read).
+pub(crate) fn current_token() -> Option<String> {
+    state().with(|state| state.0.as_ref().map(|s| s.access_token.clone()))
+}
+
+/// A token the server accepts. After the phone slept, waits for its refresh.
+pub(crate) async fn token() -> Result<String, ApiError> {
+    for _ in 0..50 {
+        let session = state().with_untracked(|state| state.0.clone());
+        match session {
+            None => break,
+            Some(session) if session.expires_at_ms > unix_ms() + 5_000.0 => {
+                return Ok(session.access_token);
+            }
+            Some(_) => timer(Duration::from_millis(200)).await,
+        }
+    }
+    Err(ApiError::Network)
+}
+
+pub(crate) fn begin(session: Session) {
+    save(&session);
+    state().set(State(Some(session)));
+}
+
+/// Signs out on this device at once; the server is told if it can be reached.
+pub(crate) fn end() {
+    let Some(token) = current_token() else {
+        return;
+    };
+    clear(Some(token));
+}
+
+/// Says goodbye to the servers. Owned by the app: a task of the page the user
+/// signed out on would end with that page.
+pub(crate) fn run_farewells() {
+    let (sender, farewells) = async_channel::unbounded::<Farewell>();
+    global::<Farewells>().set(Farewells(Some(sender)));
+    spawn(async move {
+        // From an earlier run that could not reach the push service.
+        push::settle().await;
+        while let Ok(Farewell { token, device }) = farewells.recv().await {
+            if let Some(token) = token {
+                if let Some(device) = device {
+                    let _ = db::unregister_device(&token, &device).await;
+                }
+                let _ = auth::sign_out(&token).await;
+            }
+            push::settle().await;
+        }
+    });
+}
+
+/// Signs in again with the user's password, for what a token alone must not
+/// do. The new session takes the place of the old one; its token.
+pub(crate) async fn confirm_password(password: &str) -> Result<String, ApiError> {
+    let old = token().await?;
+    let email = auth::email(&old).await?;
+    let session = auth::sign_in(&email, password).await.map_err(|error| match error {
+        ApiError::Refused { status, code } if code == "invalid_credentials" => {
+            ApiError::Refused { status, code: "wrong_password".to_owned() }
+        }
+        other => other,
+    })?;
+    if !signed_in() {
+        return Err(ApiError::Network);
+    }
+    let token = session.access_token.clone();
+    begin(session);
+    let _ = auth::sign_out(&old).await;
+    Ok(token)
+}
+
+/// Drops the session of an account that is no more.
+pub(crate) fn forget() {
+    clear(None);
+}
+
+/// `token` is of a session the server is still to end.
+fn clear(token: Option<String>) {
+    Storage::remove_item(KEY);
+    let farewell = Farewell { token, device: push::leave() };
+    if let Some(farewells) = global::<Farewells>().with_untracked(|farewells| farewells.0.clone()) {
+        let _ = farewells.try_send(farewell);
+    }
+    batch(|| {
+        state().set(State(None));
+        nav::truncate(0);
+        chat::reset();
+        people::reset();
+    });
+}
+
+fn save(session: &Session) {
+    match serde_json::to_string(session) {
+        Ok(text) => {
+            if Storage::set_item(KEY, text).is_err() {
+                log::error!("the session could not be saved");
+            }
+        }
+        Err(error) => log::error!("the session could not be saved: {error}"),
+    }
+}
+
+/// Replaces the tokens before they end, as long as its owner lives.
+pub(crate) fn keep_fresh() {
+    spawn(async move {
+        loop {
+            let session = state().with_untracked(|state| state.0.clone());
+            let Some(session) = session else {
+                return;
+            };
+            if session.expires_at_ms - MARGIN_MS <= unix_ms() {
+                let result = auth::refresh(&session.refresh_token).await;
+                // Replaced meanwhile, by entering the password again.
+                if state().with_untracked(|state| state.0.as_ref() != Some(&session)) {
+                    continue;
+                }
+                match result {
+                    Ok(newer) => begin(newer),
+                    Err(error) if error.is_temporary() => {
+                        log::warn!("token refresh will be retried");
+                    }
+                    Err(_) => {
+                        clear(None);
+                        return;
+                    }
+                }
+            }
+            timer(Duration::from_secs(5)).await;
+        }
+    });
+}

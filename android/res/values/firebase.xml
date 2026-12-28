@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Made by android/fetch-firebase.mjs from google-services.json. -->
+<resources>
+  <string name="google_app_id" translatable="false">1:202462828196:android:977c05928ff30e8aeb3831</string>
+  <string name="gcm_defaultSenderId" translatable="false">202462828196</string>
+  <string name="google_api_key" translatable="false">AIzaSyARQz4hVbfzFwj6SX3XnPj5Cg2Iz0WeLtU</string>
+  <string name="project_id" translatable="false">chatwave-d0907</string>
+</resources>

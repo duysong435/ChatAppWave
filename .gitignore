@@ -1,0 +1,5 @@
+.nsh/
+target/
+.env
+supabase/.branches/
+supabase/.temp/
