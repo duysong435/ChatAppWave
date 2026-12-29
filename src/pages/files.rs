@@ -7,7 +7,7 @@ use super::room::attachment::{bytes, press};
 use crate::{
     chat, icons,
     media::{self, File},
-    session,
+    people, session,
     supabase::{
         ApiError,
         db::{self, Attachment, Kind, Row},
@@ -79,7 +79,7 @@ pub(crate) fn files(conversation: String, first: Kind) -> NavPage {
                     found.open(id.clone());
                 }
             })
-            .child(text(label).text_color(move || {
+            .child(text(label).font_weight(FontWeight::MEDIUM).text_color(move || {
                 if shown_kind.get() == kind { theme().primary } else { theme().muted_foreground }
             }))
     };
@@ -188,7 +188,9 @@ fn line(
     let title = if voice { format!("Tin thoại {length}") } else { attachment.name.clone() };
     let icon = if voice { icons::MICROPHONE } else { icons::FILE_TEXT };
     let sender = match &row.sender {
-        Some(sender) if row.sender_id != session::user_id() => sender.display_name.clone(),
+        Some(sender) if row.sender_id != session::user_id() => {
+            untracked(|| people::nickname(&row.sender_id)).unwrap_or_else(|| sender.display_name.clone())
+        }
         _ => untracked(|| chat::who(conversation, &row.sender_id)),
     };
     let about = format!("{sender} · {} · {}", ui::moment(&row.created_at), bytes(attachment.size));
@@ -199,13 +201,26 @@ fn line(
         .py_2()
         .active(|s| s.opacity(0.6))
         .on_press(move || press(&attachment, error))
-        .child(ui::icon(icon, 26.0).text_color(move || theme().muted_foreground))
+        .child(
+            view()
+                .size(px(44.0))
+                .flex_shrink_0()
+                .rounded(px(12.0))
+                .items_center()
+                .justify_center()
+                .bg(move || theme().accent)
+                .child(ui::icon(icon, 23.0).text_color(move || theme().primary)),
+        )
         .child(
             view()
                 .flex_1()
                 .min_w(px(0.0))
                 .child(
-                    text(title).number_of_lines(1).text_size(px(16.0)).text_color(move || theme().foreground),
+                    text(title)
+                        .number_of_lines(1)
+                        .text_size(px(16.0))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(move || theme().foreground),
                 )
                 .child(ui::hint(about).number_of_lines(1)),
         )

@@ -17,7 +17,7 @@
     "audio": true,
     "notifications": true,
     "application": true,
-    "openUrl": { "schemes": ["https"] }
+    "openUrl": { "schemes": ["https", "http"] }
   },
   "android": {
     "allowBackup": false,

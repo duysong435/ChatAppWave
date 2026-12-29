@@ -4,10 +4,13 @@
 use nsh_base::{button, theme};
 use nsh_core::{color::rgba, element::StyleRefinement, prelude::*};
 
-use super::{REACTIONS, Shared};
+use super::{Editing, REACTIONS, Shared, stop_editing};
 use crate::{
     chat::{self, Delivery, Message},
-    session, ui,
+    nav::{self, Route},
+    session,
+    supabase::ApiError,
+    ui,
 };
 
 const GAP: f32 = 8.0;
@@ -15,6 +18,10 @@ const REACTION: f32 = 44.0;
 /// The bar's padding is 6 on each side.
 const BAR: f32 = REACTION + 12.0;
 const ACTION: f32 = 46.0;
+/// The server lets a message be changed this long.
+const EDITABLE_HOURS: i64 = 48;
+/// How much of a message a reminder of it says.
+const LONGEST_REMINDER: usize = 500;
 
 /// The message whose actions show, and where its bubble was when pressed.
 #[derive(Clone, PartialEq)]
@@ -51,8 +58,30 @@ fn place(top: f32, bottom: f32, card: f32, start: f32, end: f32) -> (f32, f32) {
     (bar, card_top)
 }
 
+/// Whether the words of an own message can be changed.
+fn can_edit(message: &Message) -> bool {
+    let recent = chrono::DateTime::parse_from_rfc3339(&message.created_at)
+        .is_ok_and(|at| (chrono::Utc::now() - at.to_utc()).num_hours() < EDITABLE_HOURS);
+    message.seq.is_some() && !message.forwarded && message.poll.is_none() && message.attachment.is_none() && recent
+}
+
+/// Runs in the page, which stays when the menu goes, and shows an error there.
+fn go(
+    page: Owner,
+    error: Signal<Option<&'static str>>,
+    work: impl Future<Output = Result<(), ApiError>> + 'static,
+) {
+    page.run(|| {
+        spawn(async move {
+            if let Err(problem) = work.await {
+                let _ = error.try_set(Some(problem.message()));
+            }
+        });
+    });
+}
+
 fn content(conversation: SharedString, Menu { message, bubble }: Menu, shared: Shared, page: Owner) -> impl IntoElement {
-    let Shared { error, reply, menu, .. } = shared;
+    let Shared { error, reply, draft, editing, notice, menu, .. } = shared;
     let close = move || menu.set(None);
     on_back_press(move || {
         close();
@@ -69,8 +98,21 @@ fn content(conversation: SharedString, Menu { message, bubble }: Menu, shared: S
     if stored {
         let id = id.clone();
         choices.push(action("Trả lời", false, move || {
+            stop_editing(draft, editing);
             reply.set(Some(id.to_string()));
             close();
+        }));
+    }
+    if mine && can_edit(&message) && of.as_ref().is_some_and(|c| c.can_write()) {
+        let (id, body) = (message.id.clone(), message.body.to_string());
+        choices.push(action("Sửa", false, move || {
+            close();
+            stop_editing(draft, editing);
+            reply.set(None);
+            batch(|| {
+                editing.set(Some(Editing { id: id.clone(), before: draft.get_untracked() }));
+                draft.set(body.clone());
+            });
         }));
     }
     if !message.body.is_empty() {
@@ -80,18 +122,53 @@ fn content(conversation: SharedString, Menu { message, bubble }: Menu, shared: S
             close();
         }));
     }
+    if stored {
+        let (conversation, id) = (conversation.clone(), id.clone());
+        choices.push(action("Chuyển tiếp", false, move || {
+            close();
+            nav::push(Route::Forward(conversation.to_string(), id.to_string()));
+        }));
+    }
+    if stored && of.as_ref().is_some_and(|c| !c.is_saved) {
+        let message = message.clone();
+        choices.push(action("Lưu lại", false, move || {
+            close();
+            let message = message.clone();
+            go(page, error, async move {
+                let saved = chat::open_saved().await?;
+                chat::forward(&message, &[saved]);
+                let _ = notice.try_set(Some("Đã lưu vào Tin nhắn đã lưu."));
+                Ok(())
+            });
+        }));
+    }
+    if stored {
+        let line = format!("⏰ {}: {}", untracked(|| chat::who(&conversation, &message.sender_id)), chat::summary(&message));
+        let line: String = line.chars().take(LONGEST_REMINDER).collect();
+        choices.push(action("Nhắc tôi", false, move || {
+            close();
+            let line = line.clone();
+            go(page, error, async move {
+                let saved = chat::open_saved().await?;
+                nav::push(Route::Schedule(saved, Some(line)));
+                Ok(())
+            });
+        }));
+    }
+    if mine && stored && message.poll.is_some_and(|poll| !poll.closed) {
+        let (conversation, id) = (conversation.clone(), id.clone());
+        choices.push(action("Kết thúc bình chọn", false, move || {
+            close();
+            let (conversation, id) = (conversation.clone(), id.clone());
+            go(page, error, async move { chat::close_poll(&conversation, &id).await });
+        }));
+    }
     if stored && of.is_some_and(|c| c.can_pin()) {
         let (conversation, id) = (conversation.clone(), id.clone());
         choices.push(action(if is_pinned { "Bỏ ghim" } else { "Ghim" }, false, move || {
             close();
             let (conversation, id) = (conversation.clone(), id.clone());
-            page.run(|| {
-                spawn(async move {
-                    if let Err(problem) = chat::pin(&conversation, &id, !is_pinned).await {
-                        let _ = error.try_set(Some(problem.message()));
-                    }
-                });
-            });
+            go(page, error, async move { chat::pin(&conversation, &id, !is_pinned).await });
         }));
     }
     if message.delivery == Delivery::Failed {
@@ -110,14 +187,11 @@ fn content(conversation: SharedString, Menu { message, bubble }: Menu, shared: S
         choices.push(action("Thu hồi", true, move || {
             close();
             let (conversation, id) = (conversation.clone(), id.clone());
-            page.run(|| {
-                spawn(async move {
-                    if ui::confirm("Thu hồi tin nhắn này với mọi người?", "Thu hồi").await
-                        && let Err(problem) = chat::recall(&conversation, &id).await
-                    {
-                        let _ = error.try_set(Some(problem.message()));
-                    }
-                });
+            go(page, error, async move {
+                if ui::confirm("Thu hồi tin nhắn này với mọi người?", "Thu hồi").await {
+                    chat::recall(&conversation, &id).await?;
+                }
+                Ok(())
             });
         }));
     }
@@ -150,7 +224,7 @@ fn content(conversation: SharedString, Menu { message, bubble }: Menu, shared: S
                 .w(px(200.0))
                 .py(px(6.0))
                 .rounded(px(16.0))
-                .bg(move || theme().background)
+                .bg(move || theme().card)
                 .shadow_lg()
                 .overflow_hidden()
                 .children(choices),
@@ -192,13 +266,7 @@ fn reactions(
                 .on_press(move || {
                     close();
                     let (conversation, id) = (conversation.clone(), id.clone());
-                    page.run(|| {
-                        spawn(async move {
-                            if let Err(problem) = chat::react(&conversation, &id, emoji).await {
-                                let _ = error.try_set(Some(problem.message()));
-                            }
-                        });
-                    });
+                    go(page, error, async move { chat::react(&conversation, &id, emoji).await });
                 })
                 .child(text(emoji).text_size(px(26.0))),
         );

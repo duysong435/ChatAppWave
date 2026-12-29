@@ -110,6 +110,22 @@ pub(crate) fn keep(id: &str, bytes: &[u8]) -> bool {
     true
 }
 
+/// Keeps the file of `from`, if it is here, for `to` too.
+pub(crate) fn duplicate(from: &str, to: &str) {
+    if let (Some(from), Some(place)) = (path(from), place(to))
+        && fs::copy(from, &place).is_ok()
+    {
+        set(to, File::Here(place.to_string_lossy().into_owned()));
+    }
+}
+
+/// Tries again what could not be fetched.
+pub(crate) fn want_again(attachment: &Attachment) {
+    if files().with_untracked(|files| files.known.get(attachment.message_id()) == Some(&File::Failed)) {
+        want(attachment);
+    }
+}
+
 /// The message is taken back, given up, or needs its file no more.
 pub(crate) fn forget(id: &str) {
     files().update(|files| {

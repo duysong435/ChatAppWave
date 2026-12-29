@@ -7,11 +7,13 @@ mod config;
 mod contacts;
 mod devices;
 mod icons;
+mod look;
 mod media;
 mod nav;
 mod pages;
 mod people;
 mod phone;
+mod preview;
 mod push;
 mod quiet;
 mod session;
@@ -60,6 +62,7 @@ fn SignedIn() -> impl IntoElement {
     chat::run();
     people::follow();
     quiet::follow();
+    preview::run();
     push::run();
     devices::run();
     call::run();
@@ -80,10 +83,14 @@ fn pages_stack() -> impl IntoElement {
                 Route::Devices => pages::devices(),
                 Route::Search(conversation) => pages::search(conversation),
                 Route::Picture(message) => pages::picture(message),
+                Route::Forward(conversation, message) => pages::forward(&conversation, &message),
+                Route::NewPoll(conversation) => pages::new_poll(conversation),
+                Route::Schedule(conversation, text) => pages::schedule(conversation, text),
                 Route::PickFriends(group) => pages::pick_friends(group),
                 Route::Room(conversation) => pages::room(conversation),
                 Route::Details(conversation) => pages::details(conversation),
                 Route::Files(conversation, kind) => pages::files(conversation, kind),
+                Route::Look(conversation) => pages::look(conversation),
             };
             page.on_dismiss(move || nav::truncate(depth.get_untracked()))
         },

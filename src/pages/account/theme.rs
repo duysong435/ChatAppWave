@@ -22,7 +22,7 @@ pub(crate) fn theme_choice() -> NavPage {
                 },
             ))
     });
-    ui::page().title("Giao diện").header(ui::header("Giao diện", true)).child(ui::scroll_body(
-        view().child(radio_group().accessibility_label("Giao diện").children(choices)),
+    ui::page().title("Giao diện").header(ui::header("Giao diện", true)).child(ui::grouped_body(
+        view().child(ui::card().px_4().py_1().child(radio_group().accessibility_label("Giao diện").children(choices))),
     ))
 }

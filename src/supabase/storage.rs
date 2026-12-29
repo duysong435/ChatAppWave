@@ -40,13 +40,24 @@ pub(crate) async fn upload(
         .header("Content-Type", mime)
         .body(bytes);
     match http::transfer(request, Some(token)).await {
-        Err(ApiError::Refused { status, code })
-            if status == 409 || matches!(code.as_str(), "Duplicate" | "ResourceAlreadyExists" | "KeyAlreadyExists") =>
-        {
-            Ok(())
-        }
+        Err(error) if already_there(&error) => Ok(()),
         other => other.map(drop),
     }
+}
+
+/// Copies a message's file for another message, without it passing through this
+/// device. A copy that is there already is the same one.
+pub(crate) async fn copy(token: &str, from: &str, to: &str) -> Result<(), ApiError> {
+    let body = json!({ "bucketId": Bucket::Media.id(), "sourceKey": from, "destinationKey": to });
+    match http::post_text("/storage/v1/object/copy", Some(token), &body).await {
+        Err(error) if already_there(&error) => Ok(()),
+        other => other.map(drop),
+    }
+}
+
+fn already_there(error: &ApiError) -> bool {
+    matches!(error, ApiError::Refused { status, code }
+        if *status == 409 || matches!(code.as_str(), "Duplicate" | "ResourceAlreadyExists" | "KeyAlreadyExists"))
 }
 
 pub(crate) async fn download(token: &str, path: &str) -> Result<Vec<u8>, ApiError> {

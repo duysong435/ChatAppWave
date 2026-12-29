@@ -4,7 +4,7 @@ use nsh_base::theme;
 use nsh_core::{element::NavPage, prelude::*};
 
 use crate::{
-    session,
+    icons, session,
     supabase::{
         ApiError,
         sessions::{self, Device},
@@ -65,7 +65,7 @@ pub(crate) fn devices() -> NavPage {
     let loaded = move || page.devices.with(Option::is_some);
 
     ui::page().title("Thiết bị đăng nhập").header(ui::header("Thiết bị đăng nhập", true)).child(
-        ui::scroll_body(
+        ui::grouped_body(
             view()
                 .child(ui::error_line(page.error))
                 .child(when(
@@ -82,7 +82,7 @@ pub(crate) fn devices() -> NavPage {
                     |device, _| {
                         view()
                             .child(ui::section("Thiết bị này"))
-                            .child(row(&device.get_untracked()))
+                            .child(ui::card().px_4().py_1().mt_2().child(row(&device.get_untracked())))
                     },
                 ))
                 .child(when(
@@ -90,11 +90,11 @@ pub(crate) fn devices() -> NavPage {
                     move || {
                         view()
                             .child(ui::section("Thiết bị khác"))
-                            .child(each(
+                            .child(ui::card().px_4().py_1().mt_2().child(each(
                                 move || page.others(),
                                 |device: &Device| device.id.clone(),
                                 move |device, _| other(&device.get_untracked(), page),
-                            ))
+                            )))
                             .child(view().pt_4().child(ui::danger_button(
                                 "Đăng xuất mọi thiết bị khác",
                                 move || !page.busy.get(),
@@ -131,7 +131,15 @@ fn row(device: &Device) -> View {
     } else {
         format!("Dùng gần nhất: {}", ui::moment(&device.last_at))
     };
-    view().flex_row().items_center().gap_3().py_2().child(
+    let sign = view()
+        .size(px(44.0))
+        .flex_shrink_0()
+        .rounded(px(12.0))
+        .items_center()
+        .justify_center()
+        .bg(move || theme().accent)
+        .child(ui::icon(icons::DEVICES_FILL, 23.0).text_color(move || theme().primary));
+    view().flex_row().items_center().gap_3().py_2().child(sign).child(
         view()
             .flex_1()
             .min_w(px(0.0))

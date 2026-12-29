@@ -3,6 +3,9 @@
 mod actions;
 pub(super) mod attachment;
 mod compose;
+mod panel;
+mod poll;
+mod words;
 
 use std::{collections::BTreeMap, time::Duration};
 
@@ -13,12 +16,13 @@ use nsh_core::{
     prelude::*,
 };
 
-use compose::{Composer, composer};
+use compose::{Composer, Editing, composer, stop_editing};
 
 use crate::{
     call,
     chat::{self, Delivery, Message},
     icons,
+    look::Look,
     nav::{self, Route},
     people, push, session,
     supabase::db::Kind,
@@ -31,10 +35,16 @@ const REACTIONS: [&str; 6] = ["👍", "❤️", "😂", "😮", "😢", "😡"];
 /// What the cells of a room share with its page.
 #[derive(Clone, Copy)]
 struct Shared {
+    look: Memo<Look>,
     is_group: Memo<bool>,
     error: Signal<Option<&'static str>>,
     /// The message the next one answers.
     reply: Signal<Option<String>>,
+    draft: Signal<String>,
+    /// The message being changed.
+    editing: Signal<Option<Editing>>,
+    /// What was done, for a moment.
+    notice: Signal<Option<&'static str>>,
     menu: Signal<Option<actions::Menu>>,
     /// The message a search led to, for a moment.
     found: Signal<Option<String>>,
@@ -42,7 +52,9 @@ struct Shared {
 
 pub(crate) fn room(conversation: String) -> NavPage {
     let id: SharedString = conversation.into();
-    let draft = signal(String::new());
+    let draft = signal(untracked(|| chat::draft(&id)));
+    let editing = signal(None::<Editing>);
+    let notice = signal(None::<&'static str>);
     let reply = signal(None::<String>);
     let menu = signal(None::<actions::Menu>);
     let found = signal(None::<String>);
@@ -67,6 +79,14 @@ pub(crate) fn room(conversation: String) -> NavPage {
         }
     };
     load();
+    {
+        let id = id.clone();
+        spawn(async move {
+            if let Err(problem) = chat::refresh_scheduled(&id).await {
+                log::warn!("the messages to be sent later are not known: {problem:?}");
+            }
+        });
+    }
 
     let title = {
         let id = id.clone();
@@ -75,6 +95,10 @@ pub(crate) fn room(conversation: String) -> NavPage {
     let is_group = {
         let id = id.clone();
         computed(move || chat::conversation(&id).is_some_and(|c| c.is_group))
+    };
+    let is_saved = {
+        let id = id.clone();
+        computed(move || chat::conversation(&id).is_some_and(|c| c.is_saved))
     };
     // Names for the bubbles, once it is known to be a group.
     {
@@ -113,15 +137,41 @@ pub(crate) fn room(conversation: String) -> NavPage {
             }
         });
     }
-    // The others are told while the user writes.
+    // What the user writes is kept, and the others are told that they do. A
+    // message being changed is neither.
     {
         let id = id.clone();
         effect(move || {
-            if draft.with(|draft| !draft.trim().is_empty()) {
+            let text = draft.get();
+            if editing.get_untracked().is_some() {
+                return;
+            }
+            if !text.trim().is_empty() && text != untracked(|| chat::draft(&id)) {
                 chat::write(&id);
+            }
+            chat::keep_draft(&id, &text);
+        });
+    }
+    // Another page may have used it: a message for later.
+    {
+        let kept = {
+            let id = id.clone();
+            computed(move || chat::draft(&id).is_empty())
+        };
+        effect(move || {
+            if kept.get() && editing.get_untracked().is_none() && !draft.get_untracked().trim().is_empty() {
+                draft.set(String::new());
             }
         });
     }
+    effect(move || {
+        if notice.get().is_some() {
+            spawn(async move {
+                timer(Duration::from_secs(2)).await;
+                notice.set(None);
+            });
+        }
+    });
     let rows = element_ref();
     follow_jumps(id.clone(), rows, found, error);
     // What the user sends shows, wherever they were reading.
@@ -174,7 +224,35 @@ pub(crate) fn room(conversation: String) -> NavPage {
                 && call::ongoing(&id).is_none()
         })
     };
-    let shared = Shared { is_group, error, reply, menu, found };
+    let look = {
+        let id = id.clone();
+        computed(move || chat::look(&id))
+    };
+    let shared = Shared { look, is_group, error, reply, draft, editing, notice, menu, found };
+    // Who it is with, and what they do now; a press tells more.
+    let status = {
+        let id = id.clone();
+        computed(move || {
+            let typing = typing.get();
+            if !typing.is_empty() {
+                return (typing, true);
+            }
+            let seen = seen.get();
+            if !seen.is_empty() {
+                let here = peer.with(|peer| peer.as_ref().is_some_and(|peer| people::is_online(peer)));
+                return (seen, here);
+            }
+            if !chat::online() {
+                return ("Đang kết nối…".to_owned(), false);
+            }
+            let members = chat::conversation(&id).filter(|c| c.is_group).map(|c| c.member_count);
+            (members.map(|count| format!("{count} thành viên")).unwrap_or_default(), false)
+        })
+    };
+    let heading = {
+        let (id, title) = (id.clone(), title.clone());
+        move || heading(id.clone(), title.clone(), status, look)
+    };
     let details = {
         let id = id.clone();
         move || {
@@ -239,22 +317,18 @@ pub(crate) fn room(conversation: String) -> NavPage {
     };
 
     ui::page()
-        .title(title.clone())
-        .header(ui::header(title, true).child(details()))
+        .header_style_with(move |s| {
+            s.bg(theme().background).text_color(theme().foreground).tint_color(look.get().strong())
+        })
+        .title(title)
+        .header(ui::header_of(heading(), true).child(details()))
+        .header_title(heading())
         .header_right(details())
         .child(
             view()
                 .flex_1()
-                .bg(move || theme().background)
+                .bg(move || look.get().page())
                 .pb_keyboard()
-                .child(when(
-                    move || !chat::online(),
-                    || view().items_center().py_1().bg(move || theme().muted).child(ui::hint("Đang kết nối…")),
-                ))
-                .child(when(
-                    move || seen.with(|seen| !seen.is_empty()),
-                    move || view().items_center().py_1().child(ui::hint(move || seen.get())),
-                ))
                 .child(call_bar(id.clone()))
                 .child(pinned_bar(id.clone(), pinned))
                 .child(when(
@@ -271,35 +345,120 @@ pub(crate) fn room(conversation: String) -> NavPage {
                 .child(when(
                     move || is_empty() && error.get().is_none(),
                     move || {
-                        view().items_center().p_6().child(ui::hint(move || {
-                            if loading.get() { "Đang tải…" } else { "Hãy gửi lời chào đầu tiên." }
+                        view().items_center().p_6().child(note(move || {
+                            match (loading.get(), is_saved.get()) {
+                                (true, _) => "Đang tải…",
+                                (_, true) => "Ghi chú, ảnh và file ở đây chỉ mình bạn thấy.",
+                                _ => "Hãy gửi lời chào đầu tiên 👋",
+                            }
+                            .into()
                         }))
                     },
                 ))
                 .child(messages)
                 .child(actions::actions(id.clone(), shared))
                 .child(when(
-                    move || typing.with(|typing| !typing.is_empty()),
-                    move || view().px_4().py_1().child(ui::hint(move || typing.get()).number_of_lines(1)),
+                    move || notice.get().is_some(),
+                    move || view().items_center().py_1().child(note(move || notice.get().unwrap_or_default().into())),
                 ))
+                .child(when(
+                    move || editing.with(Option::is_some),
+                    move || {
+                        composer_bar(
+                            ui::hint("Đang sửa tin nhắn"),
+                            look,
+                            move || stop_editing(draft, editing),
+                        )
+                    },
+                ))
+                .child(later_bar(id.clone(), is_saved))
                 .child({
                     let id = id.clone();
-                    when(move || reply.get().is_some(), move || reply_bar(id.clone(), reply))
+                    when(move || reply.get().is_some(), move || reply_bar(id.clone(), reply, look))
                 })
                 .child({
-                    let state = Composer { draft, reply, error, recording: signal(None) };
+                    let state = Composer { look, draft, reply, error, editing, is_group, is_saved, recording: signal(None) };
                     when(can_write, move || composer(id.clone(), state)).otherwise(|| {
                         view()
                             .items_center()
                             .px_4()
                             .pt_3()
                             .pb_safe_area_plus(px(12.0))
-                            .border_t_1()
-                            .border_color(move || theme().border)
+                            .bg(move || theme().background)
                             .child(ui::hint("Chỉ trưởng nhóm và phó nhóm được nhắn tin."))
                     })
                 }),
         )
+}
+
+/// On top: who the conversation is with, and what they do now.
+fn heading(
+    conversation: SharedString,
+    title: impl Fn() -> String + Clone + 'static,
+    status: Memo<(String, bool)>,
+    look: Memo<Look>,
+) -> impl IntoElement {
+    let (asked, opened) = (conversation.clone(), conversation);
+    let of = computed(move || chat::conversation(&asked));
+    let picture = computed(move || {
+        of.with(|of| {
+            let of = of.as_ref()?;
+            match &of.peer_id {
+                Some(peer) => people::picture(peer),
+                None => of.avatar_path.clone(),
+            }
+        })
+    });
+    let saved = move || of.with(|of| of.as_ref().is_some_and(|of| of.is_saved));
+    let (face, name) = (title.clone(), title);
+    button()
+        .flex_1()
+        .flex_row()
+        .items_center()
+        .gap(px(10.0))
+        .active(|s| s.opacity(0.6))
+        .on_press(move || nav::push(Route::Details(opened.to_string())))
+        .child(when(saved, || {
+            ui::wave(view())
+                .size(px(38.0))
+                .rounded(px(19.0))
+                .items_center()
+                .justify_center()
+                .child(ui::icon(icons::BOOKMARK_SIMPLE_FILL, 20.0).text_color(ui::on_wave))
+        })
+        .otherwise(move || ui::disc(face.clone(), picture, 38.0)))
+        .child(
+            view()
+                .flex_1()
+                .min_w(px(0.0))
+                .child(
+                    text(name)
+                        .number_of_lines(1)
+                        .text_size(px(17.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(move || theme().foreground),
+                )
+                .child(when(
+                    move || status.with(|(words, _)| !words.is_empty()),
+                    move || {
+                        text(move || status.get().0)
+                            .number_of_lines(1)
+                            .text_size(px(13.0))
+                            .text_color(move || if status.get().1 { look.get().strong() } else { theme().muted_foreground })
+                    },
+                )),
+        )
+}
+
+/// A few words between the messages: a day, or what was done to the group.
+fn note(words: impl Fn() -> SharedString + 'static) -> impl IntoElement {
+    view().max_w(percentage(0.86)).px_3().py(px(4.0)).rounded(px(13.0)).bg(move || theme().card.opacity(0.85)).child(
+        text(words)
+            .text_size(px(13.0))
+            .font_weight(FontWeight::MEDIUM)
+            .text_center()
+            .text_color(move || theme().muted_foreground),
+    )
 }
 
 /// On top: the call going on in the group, which a press joins.
@@ -315,8 +474,7 @@ fn call_bar(conversation: SharedString) -> impl IntoElement {
                 .items_center()
                 .justify_between()
                 .px_4()
-                .border_b_1()
-                .border_color(move || theme().border)
+                .bg(move || theme().accent)
                 .child(ui::icon_hint(
                     move || if ongoing.get() == Some(true) { icons::VIDEO_CAMERA_FILL } else { icons::PHONE_FILL },
                     move || {
@@ -343,8 +501,9 @@ fn pinned_bar(conversation: SharedString, pinned: Memo<Option<String>>) -> impl 
             let (line, target) = (conversation.clone(), conversation.clone());
             button()
                 .px_4()
-                .py_2()
-                .border_b_1()
+                .py(px(10.0))
+                .bg(move || theme().background)
+                .border_t_1()
                 .border_color(move || theme().border)
                 .active(|s| s.opacity(0.6))
                 .on_press(move || {
@@ -426,24 +585,60 @@ fn follow_jumps(
     });
 }
 
+/// Over the composer: how many messages wait to be sent.
+fn later_bar(conversation: SharedString, is_saved: Memo<bool>) -> impl IntoElement {
+    let asked = conversation.clone();
+    let waiting = computed(move || chat::scheduled(&asked).len());
+    when(
+        move || waiting.get() > 0,
+        move || {
+            let conversation = conversation.clone();
+            button()
+                .px_4()
+                .py_2()
+                .bg(move || theme().background)
+                .active(|s| s.opacity(0.6))
+                .on_press(move || {
+                    dismiss_keyboard();
+                    nav::push(Route::Schedule(conversation.to_string(), None));
+                })
+                .child(ui::icon_hint(
+                    move || if is_saved.get() { icons::ALARM } else { icons::CLOCK_COUNTDOWN },
+                    move || format!("{} {}", waiting.get(), if is_saved.get() { "nhắc hẹn" } else { "tin hẹn giờ" }),
+                ))
+        },
+    )
+}
+
 /// Over the composer: what the next message answers.
-fn reply_bar(conversation: SharedString, reply: Signal<Option<String>>) -> impl IntoElement {
+fn reply_bar(
+    conversation: SharedString,
+    reply: Signal<Option<String>>,
+    look: Memo<Look>,
+) -> impl IntoElement {
+    let label = ui::hint(move || format!("Trả lời {}", quoted(&conversation, &reply.get().unwrap_or_default())));
+    composer_bar(label, look, move || reply.set(None))
+}
+
+fn composer_bar(label: Text, look: Memo<Look>, on_cancel: impl Fn() + 'static) -> impl IntoElement {
     view()
         .flex_row()
         .items_center()
-        .gap_2()
-        .px_4()
+        .gap_3()
+        .pl_4()
+        .pr_2()
         .pt_2()
-        .border_t_1()
-        .border_color(move || theme().border)
+        .bg(move || theme().background)
+        .child(view().w(px(3.0)).h(px(30.0)).rounded(px(1.5)).bg(move || look.get().strong()))
+        .child(label.number_of_lines(1).flex_1())
         .child(
-            ui::hint(move || {
-                format!("Trả lời {}", quoted(&conversation, &reply.get().unwrap_or_default()))
-            })
-            .number_of_lines(1)
-            .flex_1(),
+            button()
+                .on_press(on_cancel)
+                .accessibility_label("Bỏ")
+                .p(px(10.0))
+                .active(|s| s.opacity(0.6))
+                .child(ui::icon(icons::X, 20.0).text_color(move || theme().muted_foreground)),
         )
-        .child(ui::text_button("Bỏ", move || reply.set(None)))
 }
 
 /// An answered message in one line.
@@ -485,20 +680,42 @@ fn bubble(
     let recalled = move || message.with(|m| m.as_ref().is_some_and(|m| m.recalled));
     let file = computed(move || message.with(|m| m.as_ref().and_then(|m| m.attachment.clone())));
     // A file without words is not under an empty line.
-    let wordy = move || message.with(|m| m.as_ref().is_none_or(|m| m.recalled || !m.body.is_empty()));
+    let wordy = move || {
+        message.with(|m| m.as_ref().is_none_or(|m| m.recalled || (!m.body.is_empty() && m.poll.is_none())))
+    };
+    let forwarded = move || message.with(|m| m.as_ref().is_some_and(|m| m.forwarded && !m.recalled));
+    let poll_in = conversation.clone();
     let read = computed(move || chat::read_by_peer(&read_in, at.index()));
-    let sender = computed(move || {
-        let other = is_group.get() && !mine.get() && !event.get();
-        message.with(|m| m.as_ref().filter(|_| other).map(|m| chat::name_of(&m.sender_id)))
-    });
     let day = computed(move || chat::starts_day(&day_in, at.index()));
+    // Messages of one person in a row stand together: only the first says who
+    // it is, only the last has their picture and the corner that points there.
+    let (run_in, last_in) = (conversation.clone(), conversation.clone());
+    let run = computed(move || {
+        let same = |other: Option<Message>| {
+            other.is_some_and(|other| {
+                !other.is_event && message.with(|m| m.as_ref().is_some_and(|m| m.sender_id == other.sender_id))
+            })
+        };
+        let index = at.index();
+        let follows = day.with(Option::is_none)
+            && index.checked_sub(1).is_some_and(|before| same(chat::message_at(&run_in, before)));
+        let goes_on = chat::starts_day(&run_in, index + 1).is_none() && same(chat::message_at(&run_in, index + 1));
+        (follows, goes_on)
+    });
+    let others = computed(move || is_group.get() && !mine.get() && !event.get());
+    let author = computed(move || {
+        message.with(|m| m.as_ref().filter(|_| others.get()).map(|m| (m.sender_id.clone(), chat::name_of(&m.sender_id))))
+    });
+    let author_name = move || author.with(|author| author.as_ref().map(|(_, name)| name.clone()).unwrap_or_default());
     let quote = computed(move || {
         let answered = message.with(|m| m.as_ref().filter(|m| !m.recalled).and_then(|m| m.reply_to.clone()));
         answered.map(|id| quoted(&quote_in, &id))
     });
     // A picture alone fills its bubble.
     let framed = move || {
-        file.with(|f| f.as_ref().is_some_and(|f| f.kind == Kind::Image)) && !wordy() && quote.with(Option::is_none)
+        file.with(|f| f.as_ref().is_some_and(|f| f.kind == Kind::Image)) && !wordy()
+            && !forwarded()
+            && quote.with(Option::is_none)
     };
     let reactions = computed(move || {
         message.with(|m| m.as_ref().map(|m| counted(&m.reactions)).unwrap_or_default())
@@ -507,12 +724,25 @@ fn bubble(
         let found = shared.found.get();
         found.is_some() && message.with(|m| m.as_ref().map(|m| &m.id) == found.as_ref())
     });
+    let large = computed(move || message.with(|m| m.as_ref().is_some_and(words::is_large)));
     let frame = element_ref();
     let failed = move || message.with(|m| m.as_ref().is_some_and(|m| m.delivery == Delivery::Failed));
+    let hold = move || {
+        if let Some(message) = message.get_untracked().filter(|m| !m.recalled && !m.is_event) {
+            spawn(async move {
+                let Some(at) = frame.measure().await else {
+                    return;
+                };
+                let bubble = Bounds { origin: at.page, size: at.frame.size };
+                let _ = shared.menu.try_set(Some(actions::Menu { message, bubble }));
+            });
+        }
+    };
     view()
-        .px_3()
-        .py_1()
-        .bg(move || if found.get() { theme().accent } else { theme().background })
+        .px_2()
+        .pt(move || if run.get().0 { px(2.0) } else { px(8.0) })
+        .pb(move || if at.index() + 1 == chat::message_count(&last_in) { px(6.0) } else { px(0.0) })
+        .bg(move || if found.get() { shared.look.get().strong().opacity(0.18) } else { AdaptiveColor::TRANSPARENT })
         .style_with(move |s| match (event.get(), mine.get()) {
             (true, _) => s.items_center(),
             (_, true) => s.items_end(),
@@ -525,17 +755,7 @@ fn bubble(
                 _ => {}
             }
         })
-        .on_long_press(move || {
-            if let Some(message) = message.get_untracked().filter(|m| !m.recalled && !m.is_event) {
-                spawn(async move {
-                    let Some(at) = frame.measure().await else {
-                        return;
-                    };
-                    let bubble = Bounds { origin: at.page, size: at.frame.size };
-                    let _ = shared.menu.try_set(Some(actions::Menu { message, bubble }));
-                });
-            }
-        })
+        .on_long_press(hold)
         .child(when(
             move || day.with(Option::is_some),
             move || {
@@ -543,94 +763,222 @@ fn bubble(
                     .w_full()
                     .items_center()
                     .py_2()
-                    .child(ui::hint(move || day.get().unwrap_or_default()))
+                    .child(note(move || day.get().unwrap_or_default().into()))
             },
-        ))
-        .child(when(
-            move || sender.with(|name| name.as_ref().is_some_and(|name| !name.is_empty())),
-            move || ui::hint(move || sender.get().unwrap_or_default()).px_2(),
         ))
         .child(when(event, move || {
             let conversation = event_in.clone();
-            ui::hint(move || {
+            note(move || {
                 message.with(|m| {
                     m.as_ref()
                         .map(|m| format!("{} {}", chat::who(&conversation, &m.sender_id), m.body))
                         .unwrap_or_default()
+                        .into()
                 })
             })
-            .text_center()
-            .px_4()
         }))
         .child(when(move || !event.get(), move || {
+            let poll_in = poll_in.clone();
+            // The corner on the writer's side.
+            let corner = move |theirs: bool, joined: bool| {
+                move || {
+                    let near = if theirs { !mine.get() } else { mine.get() };
+                    if near && joined_there(run.get(), joined) { px(6.0) } else { px(18.0) }
+                }
+            };
             view()
-                .element_ref(&frame)
-                .max_w(percentage(0.8))
-                .px(move || if framed() { px(4.0) } else { px(16.0) })
-                .py(move || if framed() { px(4.0) } else { px(8.0) })
-                .rounded(px(18.0))
-                .bg(move || if mine.get() && !recalled() { theme().primary } else { theme().muted })
-                .child(when(
-                    move || quote.with(Option::is_some),
-                    move || {
-                        text(move || quote.get().unwrap_or_default())
-                            .text_sm()
-                            .number_of_lines(2)
-                            .opacity(0.75)
-                            .pb_1()
-                            .text_color(move || {
-                                if mine.get() { theme().primary_foreground } else { theme().foreground }
-                            })
-                    },
-                ))
-                .child(attachment::content(file, mine))
-                .child(when(wordy, move || {
-                    text(move || {
-                        if recalled() {
-                            return "Tin nhắn đã thu hồi".into();
-                        }
-                        message.with(|m| m.as_ref().map(|m| m.body.clone()).unwrap_or_default())
-                    })
-                        .text_size(px(16.0))
-                        .text_color(move || {
-                            if recalled() {
-                                theme().muted_foreground
-                            } else if mine.get() {
-                                theme().primary_foreground
-                            } else {
-                                theme().foreground
-                            }
-                        })
+                .w_full()
+                .flex_row()
+                .items_end()
+                .gap_2()
+                .style_with(move |s| if mine.get() { s.justify_end() } else { s.justify_start() })
+                .child(when(others, move || {
+                    view().size(px(FACE)).flex_shrink_0().child(when(move || !run.get().1, move || {
+                        ui::small_avatar(
+                            author_name,
+                            move || author.with(|author| author.as_ref().map(|(user, _)| user.clone())),
+                            FACE,
+                        )
+                    }))
                 }))
+                .child(
+                    view()
+                        .max_w(percentage(0.8))
+                        .flex_shrink(1.0)
+                        .style_with(move |s| if mine.get() { s.items_end() } else { s.items_start() })
+                        .child(
+                            view()
+                                .element_ref(&frame)
+                                .max_w_full()
+                                .px(move || if framed() { px(3.0) } else { px(12.0) })
+                                .py(move || if framed() { px(3.0) } else { px(7.0) })
+                                .rounded_tl(corner(true, true))
+                                .rounded_bl(corner(true, false))
+                                .rounded_tr(corner(false, true))
+                                .rounded_br(corner(false, false))
+                                .bg_linear_to_br()
+                                .gradient_from(move || match (large.get(), mine.get() && !recalled()) {
+                                    (true, _) => AdaptiveColor::TRANSPARENT,
+                                    (_, true) => shared.look.get().from(),
+                                    _ => theme().card,
+                                })
+                                .gradient_to(move || match (large.get(), mine.get() && !recalled()) {
+                                    (true, _) => AdaptiveColor::TRANSPARENT,
+                                    (_, true) => shared.look.get().to(),
+                                    _ => theme().card,
+                                })
+                                .child(when(
+                                    move || {
+                                        !run.get().0 && !large.get() && !framed()
+                                            && author.with(|author| author.as_ref().is_some_and(|(_, name)| !name.is_empty()))
+                                    },
+                                    move || {
+                                        text(author_name)
+                                            .number_of_lines(1)
+                                            .text_size(px(13.0))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .pb(px(2.0))
+                                            .text_color(move || ui::name_color(&author_name()))
+                                    },
+                                ))
+                                .child(when(forwarded, move || {
+                                    text("Đã chuyển tiếp").text_sm().italic().opacity(0.8).pb_1().text_color(ui::ink(mine))
+                                }))
+                                .child(when(
+                                    move || quote.with(Option::is_some),
+                                    move || {
+                                        view()
+                                            .mb_1()
+                                            .px_2()
+                                            .py_1()
+                                            .rounded(px(8.0))
+                                            .border_l(px(3.0))
+                                            .border_color(move || if mine.get() { ui::on_wave() } else { shared.look.get().strong() })
+                                            .bg(move || {
+                                                if mine.get() { ui::on_wave().opacity(0.18) } else { shared.look.get().soft() }
+                                            })
+                                            .child(
+                                                text(move || quote.get().unwrap_or_default())
+                                                    .text_sm()
+                                                    .number_of_lines(2)
+                                                    .text_color(ui::ink(mine)),
+                                            )
+                                    },
+                                ))
+                                .child(attachment::content(file, mine, shared.look))
+                                .child(poll::content(poll_in, message, mine, hold, shared.error))
+                                .child(
+                                    view()
+                                        .flex_row()
+                                        .flex_wrap()
+                                        .max_w_full()
+                                        .items_end()
+                                        .gap_x_2()
+                                        .style_when(move || large.get() && mine.get(), |s| s.justify_end())
+                                        .child(when(wordy, move || words::content(message, mine, large, hold, shared.error)))
+                                        .child(foot(message, mine, read, move || {
+                                            if framed() { Over::Picture }
+                                            else if large.get() || recalled() || !mine.get() { Over::Page }
+                                            else { Over::Wave }
+                                        })),
+                                ),
+                        )
+                        .child(when(
+                            move || reactions.with(|reactions| !reactions.is_empty()),
+                            move || {
+                                view()
+                                    .mt(px(-6.0))
+                                    .mx_2()
+                                    .px_2()
+                                    .py(px(2.0))
+                                    .rounded(px(13.0))
+                                    .border_2()
+                                    .border_color(move || shared.look.get().page())
+                                    .bg(move || theme().card)
+                                    .child(ui::hint(move || reactions.get()))
+                            },
+                        ))
+                        .child(when(
+                            move || message.with(|m| {
+                                m.as_ref().is_some_and(|m| matches!(m.delivery, Delivery::Waiting | Delivery::Failed))
+                            }),
+                            move || {
+                                text(move || {
+                                    if failed() { "Chưa gửi được. Chạm để gửi lại." } else { "Chờ kết nối, sẽ tự gửi lại." }
+                                })
+                                .text_xs()
+                                .px_2()
+                                .pt(px(2.0))
+                                .text_color(move || if failed() { theme().destructive } else { theme().muted_foreground })
+                            },
+                        )),
+                )
         }))
-        .child(when(
-            move || reactions.with(|reactions| !reactions.is_empty()),
-            move || {
-                view()
-                    .px_2()
-                    .rounded(px(12.0))
-                    .border_1()
-                    .border_color(move || theme().border)
-                    .bg(move || theme().background)
-                    .child(ui::hint(move || reactions.get()))
-            },
-        ))
-        .child(
-            text(move || {
-                message.with(|m| match m {
-                    Some(m) if m.is_event => String::new(),
-                    Some(m) => match m.delivery {
-                        Delivery::Sending => "Đang gửi…".to_owned(),
-                        Delivery::Waiting => "Chờ kết nối, sẽ tự gửi lại.".to_owned(),
-                        Delivery::Failed => "Chưa gửi được. Chạm để gửi lại.".to_owned(),
-                        Delivery::Sent if read.get() => format!("{} · Đã xem", ui::hour(&m.created_at)),
-                        Delivery::Sent => ui::hour(&m.created_at),
-                    },
-                    None => String::new(),
-                })
-            })
-            .text_xs()
-            .px_2()
-            .text_color(move || if failed() { theme().destructive } else { theme().muted_foreground }),
-        )
+}
+
+/// The size of the picture beside what somebody wrote in a group.
+const FACE: f32 = 32.0;
+
+/// Whether a bubble joins the one before (`up`) or after it. The last one of a
+/// run has a small corner too: it points at who wrote it.
+fn joined_there((follows, _): (bool, bool), up: bool) -> bool {
+    if up { follows } else { true }
+}
+
+/// What a bubble's time is written on.
+#[derive(Clone, Copy, PartialEq)]
+enum Over {
+    Picture,
+    Wave,
+    Page,
+}
+
+/// In the bubble's corner: when it was sent, and whether it was seen.
+fn foot(
+    message: Memo<Option<Message>>,
+    mine: Memo<bool>,
+    read: Memo<bool>,
+    over: impl Fn() -> Over + Copy + 'static,
+) -> impl IntoElement {
+    let ink = move || match over() {
+        Over::Picture | Over::Wave => ui::on_wave(),
+        Over::Page => theme().muted_foreground,
+    };
+    let words = move || {
+        message.with(|m| {
+            let Some(m) = m else {
+                return String::new();
+            };
+            if m.delivery == Delivery::Sending {
+                return "Đang gửi…".to_owned();
+            }
+            let mut line = ui::hour(&m.created_at);
+            let notes = [(m.edited && !m.recalled, " · Đã sửa"), (m.expires_at.is_some(), " · Tự xóa")];
+            line.extend(notes.iter().filter(|(shows, _)| *shows).map(|(_, note)| *note));
+            line
+        })
+    };
+    let sent = move || mine.get() && message.with(|m| m.as_ref().is_some_and(|m| m.delivery == Delivery::Sent && !m.recalled));
+    view()
+        .flex_row()
+        .items_center()
+        .gap(px(3.0))
+        .ml(Length::Auto)
+        .style_with(move |s| match over() {
+            Over::Picture => s
+                .absolute()
+                .right(px(6.0))
+                .bottom(px(6.0))
+                .px(px(7.0))
+                .py(px(2.0))
+                .rounded(px(10.0))
+                .bg(rgba(0x0000_0080)),
+            _ => s,
+        })
+        .child(text(words).text_size(px(11.0)).text_color(ink))
+        .child(when(sent, move || {
+            view().label(move || SharedString::from(if read.get() { "Đã xem" } else { "Đã gửi" })).child(
+                ui::changing_icon(move || if read.get() { icons::CHECKS } else { icons::CHECK }, 14.0).text_color(ink),
+            )
+        }))
 }

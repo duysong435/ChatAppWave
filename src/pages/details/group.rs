@@ -11,7 +11,7 @@ use super::Status;
 use crate::{
     chat,
     nav::{self, Route},
-    session,
+    people, session,
     supabase::{
         ApiError,
         db::{self, Conversation, Member, Rules},
@@ -48,11 +48,12 @@ pub(super) fn group(conversation: Conversation, settings: View, status: Status) 
     };
     let (count, list, row, rules, end) = (id.clone(), id.clone(), id.clone(), id.clone(), id.clone());
     view()
+        .gap_3()
         .child(ui::error_line(error))
-        .child(about(id, &conversation, of, status))
+        .child(ui::card().p_4().child(about(id, &conversation, of, status)))
         .child(settings)
         .child(ui::section(move || format!("Thành viên ({})", chat::members(&count).len())))
-        .child(each(
+        .child(ui::card().px_4().py_2().child(each(
             move || {
                 let mut members = chat::members(&list);
                 members.sort_by_key(|member| (!member.is_owner, !member.is_admin));
@@ -62,10 +63,10 @@ pub(super) fn group(conversation: Conversation, settings: View, status: Status) 
             move |member, _| member_row(row.clone(), member.get_untracked(), of, status),
         ))
         .child(when(can_add, move || {
-            view().items_center().pt_4().child(ui::text_button("Thêm người", add.clone()))
-        }))
+            view().items_center().py_1().child(ui::text_button("Thêm người", add.clone()))
+        })))
         .child(when(is_owner, move || rule_switches(rules.clone(), of, status)))
-        .child(view().items_center().child(ui::text_button("Rời nhóm", leave)))
+        .child(ui::danger_button("Rời nhóm", || true, leave))
         .child(when(is_owner, move || {
             let id = end.clone();
             ui::danger_button("Giải tán nhóm", move || !busy.get(), move || dissolve(id.clone(), of, status))
@@ -213,11 +214,14 @@ fn rule_switches(id: SharedString, of: Memo<Option<Conversation>>, status: Statu
             },
         )
     };
-    view()
-        .child(ui::section("Thành viên được phép"))
-        .child(rule("Thêm người", |rules| rules.members_add, |rules, on| rules.members_add = on))
-        .child(rule("Nhắn tin", |rules| rules.members_write, |rules, on| rules.members_write = on))
-        .child(rule("Sửa thông tin, ghim tin", |rules| rules.members_edit, |rules, on| rules.members_edit = on))
+    view().gap_2().child(ui::section("Thành viên được phép")).child(
+        ui::card()
+            .px_4()
+            .py_1()
+            .child(rule("Thêm người", |rules| rules.members_add, |rules, on| rules.members_add = on))
+            .child(rule("Nhắn tin", |rules| rules.members_write, |rules, on| rules.members_write = on))
+            .child(rule("Sửa thông tin, ghim tin", |rules| rules.members_edit, |rules, on| rules.members_edit = on)),
+    )
 }
 
 fn member_row(
@@ -242,7 +246,7 @@ fn member_row(
         },
         move || {
             let (group, member) = (group.clone(), member.clone());
-            ui::text_button("Quản lý", move || {
+            ui::pill_button("Quản lý", false, move || {
                 let owner = of.with_untracked(|of| of.as_ref().is_some_and(|of| of.is_owner));
                 spawn(manage(group.clone(), member.clone(), owner, status));
             })
@@ -253,8 +257,8 @@ fn member_row(
 /// What the user can do about a member.
 async fn manage(group: SharedString, member: Member, owner: bool, status: Status) {
     let Status { busy, error } = status;
-    let name = member.profile.display_name;
     let user = member.profile.id;
+    let name = untracked(|| people::nickname(&user)).unwrap_or(member.profile.display_name);
     let admin = member.is_admin;
     let mut menu = alert_dialog().title(name.clone()).action_sheet();
     if owner {

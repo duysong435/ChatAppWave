@@ -8,13 +8,66 @@ use nsh_core::{
 };
 
 use crate::{
-    icons, nav, people,
+    icons,
+    look::Look,
+    nav, people,
     supabase::{
         ApiError,
         db::{Conversation, Profile},
         storage,
     },
 };
+
+/// The brand's gradient, under what is the user's own or the main thing to do.
+/// Text on it is [`on_wave`].
+pub(crate) fn wave<E: Styled>(element: E) -> E {
+    element.bg_linear_to_br().gradient_from(wave_from).gradient_to(wave_to)
+}
+
+pub(crate) fn wave_from() -> AdaptiveColor {
+    token("wave-from", theme().primary)
+}
+
+pub(crate) fn wave_to() -> AdaptiveColor {
+    token("wave-to", theme().primary)
+}
+
+/// The color of what is written in a bubble: the user's own, or another.
+pub(crate) fn ink(mine: Memo<bool>) -> impl Fn() -> AdaptiveColor + Copy + 'static {
+    move || if mine.get() { on_wave() } else { theme().card_foreground }
+}
+
+pub(crate) fn on_wave() -> AdaptiveColor {
+    token("wave-foreground", theme().primary_foreground)
+}
+
+/// One of the colors `theme.json` adds to the framework's.
+fn token(name: &str, otherwise: AdaptiveColor) -> AdaptiveColor {
+    theme().color(name).unwrap_or(otherwise)
+}
+
+/// The colors of pictures that are missing: from, to.
+const TONES: [(u32, u32); 7] = [
+    (0x00ff_8a75, 0x00d8_4a45),
+    (0x00ff_ab57, 0x00d5_6a1b),
+    (0x00a9_8df7, 0x0071_48d6),
+    (0x0063_cc77, 0x002a_8f49),
+    (0x0048_c4d6, 0x0013_7c91),
+    (0x0062_aff5, 0x002b_6dcc),
+    (0x00fa_88b6, 0x00cc_3f7a),
+];
+
+/// The colors of a name: always the same ones.
+fn tone(name: &str) -> (u32, u32) {
+    let sum = name.chars().fold(7_u32, |sum, c| sum.wrapping_mul(31).wrapping_add(u32::from(c)));
+    TONES[sum as usize % TONES.len()]
+}
+
+/// The color of a name in a conversation with several people.
+pub(crate) fn name_color(name: &str) -> AdaptiveColor {
+    let (light, strong) = tone(name);
+    AdaptiveColor::new(rgb(strong), rgb(light))
+}
 
 /// A page whose system header has the app's colors.
 pub(crate) fn page() -> NavPage {
@@ -36,8 +89,9 @@ pub(crate) fn field(placeholder: &'static str, value: Signal<String>) -> Input {
         .px_4()
         .py_3()
         .rounded(move || theme().radius)
+        .bg(move || theme().muted)
         .border_1()
-        .border_color(move || theme().input)
+        .border_color(move || theme().muted)
         .focus(|s| s.border_color(move || theme().ring))
 }
 
@@ -103,10 +157,14 @@ pub(crate) fn icon_hint(
 
 /// Sends what was written or recorded.
 pub(crate) fn send_button(
+    look: Memo<Look>,
     enabled: impl Fn() -> bool + 'static,
     on_press: impl Fn() + 'static,
 ) -> impl IntoElement {
     button()
+        .bg_linear_to_br()
+        .gradient_from(move || look.get().from())
+        .gradient_to(move || look.get().to())
         .disabled(move || !enabled())
         .on_press(on_press)
         .accessibility_label("Gửi")
@@ -114,10 +172,9 @@ pub(crate) fn send_button(
         .rounded(px(23.0))
         .items_center()
         .justify_center()
-        .bg(move || theme().primary)
         .active(|s| s.opacity(0.7))
         .disabled_style(|s| s.opacity(0.4))
-        .child(icon(icons::PAPER_PLANE_RIGHT_FILL, 22.0).text_color(move || theme().primary_foreground))
+        .child(icon(icons::PAPER_PLANE_RIGHT_FILL, 22.0).text_color(on_wave))
 }
 
 /// An action in a header, as an icon that `label` names.
@@ -146,8 +203,8 @@ pub(crate) fn primary_button(
         .items_center()
         .justify_center()
         .px_5()
-        .py_3()
-        .rounded(move || theme().radius)
+        .min_h(px(50.0))
+        .rounded(px(25.0))
         .bg(move || theme().primary)
         .active(|s| s.opacity(0.7))
         .disabled_style(|s| s.opacity(0.4))
@@ -169,11 +226,11 @@ pub(crate) fn danger_button(
         .disabled(move || !enabled())
         .on_press(on_press)
         .items_center()
+        .justify_center()
         .px_5()
-        .py_3()
-        .rounded(move || theme().radius)
-        .border_1()
-        .border_color(move || theme().destructive)
+        .min_h(px(50.0))
+        .rounded(px(25.0))
+        .bg(move || theme().destructive.opacity(0.1))
         .active(|s| s.opacity(0.7))
         .disabled_style(|s| s.opacity(0.4))
         .child(
@@ -182,6 +239,99 @@ pub(crate) fn danger_button(
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(move || theme().destructive),
         )
+}
+
+/// An action in a row, as a small filled button: the one to take, or another.
+pub(crate) fn pill_button(
+    label: &'static str,
+    main: bool,
+    on_press: impl Fn() + 'static,
+) -> impl IntoElement {
+    button()
+        .on_press(on_press)
+        .flex_shrink_0()
+        .justify_center()
+        .px(px(14.0))
+        .min_h(px(36.0))
+        .rounded(px(18.0))
+        .bg(move || if main { theme().primary } else { theme().muted })
+        .active(|s| s.opacity(0.6))
+        .child(text(label).text_sm().font_weight(FontWeight::SEMIBOLD).text_color(move || {
+            if main { theme().primary_foreground } else { theme().foreground }
+        }))
+}
+
+/// An icon on a disc in the brand's light color, which `label` names.
+pub(crate) fn round_button(
+    source: &'static str,
+    label: &'static str,
+    on_press: impl Fn() + 'static,
+) -> impl IntoElement {
+    button()
+        .on_press(on_press)
+        .accessibility_label(label)
+        .flex_shrink_0()
+        .size(px(40.0))
+        .rounded(px(20.0))
+        .items_center()
+        .justify_center()
+        .bg(move || theme().accent)
+        .active(|s| s.opacity(0.6))
+        .child(icon(source, 21.0).text_color(move || theme().primary))
+}
+
+/// The background of an icon in a list of settings.
+pub(crate) mod tile {
+    pub(crate) const BLUE: u32 = 0x002f_80ed;
+    pub(crate) const GREEN: u32 = 0x002b_a35b;
+    pub(crate) const ORANGE: u32 = 0x00e0_7b25;
+    pub(crate) const RED: u32 = 0x00d8_4a45;
+    pub(crate) const TEAL: u32 = 0x0012_8f93;
+    pub(crate) const VIOLET: u32 = 0x007c_57d8;
+    pub(crate) const GRAY: u32 = 0x006b_7a83;
+}
+
+/// A setting: its icon on a colored tile, its name, and what is in it or how
+/// it is set.
+pub(crate) fn setting(
+    source: &'static str,
+    color: u32,
+    title: &'static str,
+    note: impl Fn() -> String + 'static,
+    on_press: impl Fn() + 'static,
+) -> impl IntoElement {
+    button()
+        .on_press(on_press)
+        .accessibility_label(SharedString::from(title))
+        .flex_row()
+        .items_center()
+        .gap(px(14.0))
+        .px_4()
+        .py(px(11.0))
+        .active(|s| s.bg(move || theme().muted))
+        .child(
+            view()
+                .size(px(36.0))
+                .flex_shrink_0()
+                .rounded(px(10.0))
+                .items_center()
+                .justify_center()
+                .bg(rgb(color))
+                .child(icon(source, 21.0).text_color(rgb(0x00ff_ffff))),
+        )
+        .child(
+            view()
+                .flex_1()
+                .min_w(px(0.0))
+                .child(text(title).text_size(px(16.0)).font_weight(FontWeight::MEDIUM).text_color(move || theme().card_foreground))
+                .child(hint(note).number_of_lines(1)),
+        )
+        .child(icon(icons::CARET_RIGHT, 16.0).text_color(move || theme().muted_foreground))
+}
+
+/// Things that belong together, on a page with a [`grouped`] background.
+pub(crate) fn card() -> View {
+    view().rounded(px(16.0)).overflow_hidden().bg(move || theme().card)
 }
 
 /// A quiet action: a word in the brand's color.
@@ -224,15 +374,30 @@ pub(crate) fn conversation_avatar(
         Some(peer) => people::picture(&peer),
         None => of.with(|of| of.as_ref().and_then(|of| of.avatar_path.clone())),
     });
-    faced(name, picture, online)
+    let saved = computed(move || of.with(|of| of.as_ref().is_some_and(|of| of.is_saved)));
+    faced(name, picture, online).child(when(saved, || {
+        view()
+            .absolute()
+            .inset_0()
+            .rounded(px(FACE / 2.0))
+            .items_center()
+            .justify_center()
+            .bg_linear_to_br()
+            .gradient_from(wave_from)
+            .gradient_to(wave_to)
+            .child(icon(icons::BOOKMARK_SIMPLE_FILL, 26.0).text_color(on_wave))
+    }))
 }
+
+/// The size of a person or group in a list.
+const FACE: f32 = 52.0;
 
 fn faced(
     name: impl Fn() -> String + 'static,
     picture: Memo<Option<String>>,
     online: Memo<bool>,
-) -> impl IntoElement {
-    view().size(px(46.0)).flex_shrink_0().child(disc(name, picture, 46.0)).child(when(online, || {
+) -> View {
+    view().size(px(FACE)).flex_shrink_0().child(disc(name, picture, FACE)).child(when(online, || {
         view()
             .absolute()
             .right(px(0.0))
@@ -246,23 +411,39 @@ fn faced(
     }))
 }
 
+fn initial(name: &str) -> String {
+    name.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default()
+}
+
+/// Somebody's face beside what they wrote.
+pub(crate) fn small_avatar(
+    name: impl Fn() -> String + 'static,
+    user: impl Fn() -> Option<String> + 'static,
+    size: f32,
+) -> impl IntoElement {
+    disc(name, computed(move || user().and_then(|user| people::picture(&user))), size)
+}
+
 /// The initial, which shows until the picture over it is there.
 pub(crate) fn disc(
     name: impl Fn() -> String + 'static,
     picture: Memo<Option<String>>,
     size: f32,
 ) -> impl IntoElement {
+    let name = computed(name);
     view()
         .size(px(size))
         .rounded(px(size / 2.0))
         .items_center()
         .justify_center()
-        .bg(move || theme().accent)
+        .bg_linear_to_b()
+        .gradient_from(move || AdaptiveColor::from(rgb(name.with(|name| tone(name).0))))
+        .gradient_to(move || AdaptiveColor::from(rgb(name.with(|name| tone(name).1))))
         .child(
-            text(move || name().chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default())
-                .text_size(px(size * 0.4))
+            text(move || name.with(|name| initial(name)))
+                .text_size(px(size * 0.42))
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(move || theme().primary),
+                .text_color(rgb(0x00ff_ffff)),
         )
         .child(when(
             move || picture.with(Option::is_some),
@@ -277,6 +458,32 @@ pub(crate) fn disc(
         ))
 }
 
+/// One of several ways to see a list, chosen or not.
+pub(crate) fn chip(
+    label: impl Into<SharedString>,
+    chosen: impl Fn() -> bool + 'static,
+    on_press: impl Fn() + 'static,
+) -> impl IntoElement {
+    let (chosen, label) = (computed(chosen), label.into());
+    let shown = label.clone();
+    button()
+        .on_press(on_press)
+        .accessibility_label(move || {
+            Some(if chosen.get() { format!("{label}, đang chọn").into() } else { label.clone() })
+        })
+        .px_4()
+        .py(px(7.0))
+        .rounded(px(17.0))
+        .bg(move || if chosen.get() { theme().primary } else { theme().muted })
+        .active(|s| s.opacity(0.6))
+        .child(
+            text(shown)
+                .text_sm()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(move || if chosen.get() { theme().primary_foreground } else { theme().foreground }),
+        )
+}
+
 /// Something that is on or off.
 pub(crate) fn switch_row(
     label: &'static str,
@@ -286,7 +493,9 @@ pub(crate) fn switch_row(
     switch()
         .checked(on)
         .on_change(move |&on: &bool| change(on))
-        .flex_row()
+        // The name first, the switch at the end of the line.
+        .flex_row_reverse()
+        .justify_between()
         .items_center()
         .gap_3()
         .py_2()
@@ -314,8 +523,13 @@ pub(crate) fn error_line(error: Signal<Option<&'static str>>) -> impl IntoElemen
 
 /// A person: who they are, and what can be done about them.
 pub(crate) fn person_row(person: &Profile, note: Option<&str>) -> View {
-    let name = person.display_name.clone();
-    let handle = format!("@{}", person.username);
+    let nickname = people::nickname(&person.id);
+    let handle = match &nickname {
+        Some(_) => format!("@{} · {}", person.username, person.display_name),
+        None => format!("@{}", person.username),
+    };
+    let name = nickname.unwrap_or_else(|| person.display_name.clone());
+    let shown = name.clone();
     let id = person.id.clone();
     view()
         .flex_row()
@@ -328,7 +542,7 @@ pub(crate) fn person_row(person: &Profile, note: Option<&str>) -> View {
                 .flex_1()
                 .min_w(px(0.0))
                 .child(
-                    text(person.display_name.clone())
+                    text(shown)
                         .number_of_lines(1)
                         .text_size(px(16.0))
                         .font_weight(FontWeight::SEMIBOLD)
@@ -346,7 +560,11 @@ pub(crate) fn person_row(person: &Profile, note: Option<&str>) -> View {
 
 /// The title over a part of a page.
 pub(crate) fn section(label: impl IntoReactive<SharedString>) -> impl IntoElement {
-    hint(label).font_weight(FontWeight::SEMIBOLD).pt_3()
+    text(label)
+        .text_sm()
+        .font_weight(FontWeight::SEMIBOLD)
+        .pt_3()
+        .text_color(move || theme().primary)
 }
 
 /// A page's content that scrolls.
@@ -359,7 +577,17 @@ pub(crate) fn tab_body(content: View) -> impl IntoElement {
     scrolling(content.pb_4())
 }
 
-fn scrolling(content: View) -> impl IntoElement {
+/// A tab of [`card`]s, on a background they stand out from.
+pub(crate) fn grouped_tab(content: View) -> impl IntoElement {
+    scrolling(content.pb_4()).bg(move || theme().secondary)
+}
+
+/// A page of [`card`]s, on a background they stand out from.
+pub(crate) fn grouped_body(content: View) -> impl IntoElement {
+    scrolling(content.pb_safe_area_plus(px(16.0))).bg(move || theme().secondary)
+}
+
+fn scrolling(content: View) -> Scroll {
     scroll()
         .flex_1()
         .bg(move || theme().background)
@@ -389,11 +617,20 @@ pub(crate) fn attempt(
     if busy.get_untracked() {
         return;
     }
+    /// The work ends early when the view that began it goes, as a button that is
+    /// there only while there is something to save: others can still be pressed.
+    struct Busy(Signal<bool>);
+    impl Drop for Busy {
+        fn drop(&mut self) {
+            let _ = self.0.try_set(false);
+        }
+    }
     busy.set(true);
     error.set(None);
+    let working = Busy(busy);
     spawn(async move {
         let result = work.await;
-        let _ = busy.try_set(false);
+        drop(working);
         if let Err(problem) = result {
             let _ = error.try_set(Some(problem.message()));
         }
@@ -402,6 +639,19 @@ pub(crate) fn attempt(
 
 /// The header of the desktops; iOS and Android draw the system's.
 pub(crate) fn header(title: impl IntoReactive<SharedString>, back: bool) -> View {
+    header_of(
+        text(title)
+            .flex_1()
+            .number_of_lines(1)
+            .text_size(px(18.0))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(move || theme().foreground),
+        back,
+    )
+}
+
+/// As [`header`], with more than words for a title.
+pub(crate) fn header_of(title: impl IntoElement, back: bool) -> View {
     view()
         .h(px(56.0))
         .flex_row()
@@ -411,14 +661,7 @@ pub(crate) fn header(title: impl IntoReactive<SharedString>, back: bool) -> View
         .border_b_1()
         .border_color(move || theme().border)
         .child(back.then(|| text_button("Quay lại", nav::pop)))
-        .child(
-            text(title)
-                .flex_1()
-                .number_of_lines(1)
-                .text_size(px(18.0))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(move || theme().foreground),
-        )
+        .child(title)
 }
 
 /// A server time as this device's: the hour today, the date before.

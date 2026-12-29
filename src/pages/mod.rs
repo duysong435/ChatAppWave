@@ -2,16 +2,20 @@
 
 mod account;
 mod auth;
-mod chats;
+pub(crate) mod chats;
 mod details;
 mod devices;
 mod files;
+mod forward;
 mod friends;
 mod home;
+mod look;
+mod new_poll;
 mod pick_friends;
 mod picture;
 mod recover;
 mod room;
+mod schedule;
 mod search;
 mod security;
 
@@ -22,11 +26,15 @@ use chats::chats;
 pub(crate) use details::details;
 pub(crate) use devices::devices;
 pub(crate) use files::files;
+pub(crate) use forward::forward;
 use friends::friends;
 pub(crate) use friends::{blocked, from_contacts};
 pub(crate) use home::home;
+pub(crate) use look::look;
+pub(crate) use new_poll::new_poll;
 pub(crate) use pick_friends::pick_friends;
 pub(crate) use picture::picture;
 pub(crate) use room::room;
+pub(crate) use schedule::schedule;
 pub(crate) use search::search;
 pub(crate) use security::security;

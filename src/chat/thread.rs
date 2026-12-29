@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use nsh_core::prelude::SharedString;
 
-use crate::supabase::db::{Attachment, Row};
+use crate::supabase::db::{Attachment, Poll, Row};
 
 /// How far before the cursor a sync starts: two messages stored at the same
 /// moment can become visible in the other order than their numbers.
@@ -38,6 +38,20 @@ pub(crate) struct Message {
     pub(crate) attachment: Option<Attachment>,
     /// A line about the group: its sender did what the body says.
     pub(crate) is_event: bool,
+    /// Its words were changed after it was sent.
+    pub(crate) edited: bool,
+    pub(crate) forwarded: bool,
+    /// The file it forwards, to be copied when it is sent.
+    pub(crate) copy_of: Option<String>,
+    /// When it deletes itself.
+    pub(crate) expires_at: Option<String>,
+    pub(crate) poll: Option<Poll>,
+    /// The options each user chose, counted from 0.
+    pub(crate) votes: BTreeMap<String, Vec<usize>>,
+    /// The people it names, by id.
+    pub(crate) mentions: Vec<String>,
+    /// The user's own words, which it was time to be told of.
+    pub(crate) reminder: bool,
 }
 
 impl Message {
@@ -54,6 +68,14 @@ impl Message {
             reactions: BTreeMap::new(),
             attachment: None,
             is_event: false,
+            edited: false,
+            forwarded: false,
+            copy_of: None,
+            expires_at: None,
+            poll: None,
+            votes: BTreeMap::new(),
+            mentions: Vec::new(),
+            reminder: false,
         }
     }
 }
@@ -72,6 +94,14 @@ impl From<Row> for Message {
             reactions: row.reactions,
             attachment: row.attachment,
             is_event: row.is_event,
+            edited: row.edited_at.is_some(),
+            forwarded: row.forwarded,
+            copy_of: None,
+            expires_at: row.expires_at,
+            poll: row.poll,
+            votes: row.votes,
+            mentions: row.mentions,
+            reminder: row.reminder,
         }
     }
 }
@@ -177,6 +207,13 @@ mod tests {
             reactions: BTreeMap::new(),
             attachment: None,
             is_event: false,
+            edited_at: None,
+            forwarded: false,
+            expires_at: None,
+            poll: None,
+            votes: BTreeMap::new(),
+            mentions: Vec::new(),
+            reminder: false,
             sender: None,
         }
     }

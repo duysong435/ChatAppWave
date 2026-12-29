@@ -1,6 +1,7 @@
 //! Changing the password, and deleting the account. Both ask for the current
 //! password: a phone left unlocked is not enough.
 
+use nsh_base::theme;
 use nsh_core::{element::NavPage, prelude::*};
 
 use crate::{
@@ -31,6 +32,11 @@ async fn delete_files(token: &str) -> Result<(), ApiError> {
         }
     }
     Err(ApiError::Unexpected)
+}
+
+/// One subject of the page, in a card.
+fn part(title: &'static str) -> View {
+    ui::card().px_4().pb_4().gap_3().child(ui::section(title))
 }
 
 pub(crate) fn security() -> NavPage {
@@ -82,23 +88,35 @@ pub(crate) fn security() -> NavPage {
         });
     };
 
-    ui::page().title("Tài khoản").header(ui::header("Tài khoản", true)).child(ui::scroll_body(
+    ui::page().title("Tài khoản").header(ui::header("Tài khoản", true)).child(ui::grouped_body(
         view()
             .child(when(
                 move || email.with(|email| !email.is_empty()),
-                move || view().child(ui::section("Email")).child(text(move || email.get()).text_size(px(16.0))),
+                move || {
+                    part("Email").child(
+                        text(move || email.get())
+                            .text_size(px(16.0))
+                            .text_color(move || theme().card_foreground),
+                    )
+                },
             ))
-            .child(ui::section("Mật khẩu hiện tại"))
-            .child(ui::field("Mật khẩu hiện tại", current).masked(true))
-            .child(ui::error_line(error))
-            .child(when(saved, || ui::hint("Đã đổi mật khẩu.")))
-            .child(ui::section("Đổi mật khẩu"))
-            .child(ui::field("Mật khẩu mới", new).masked(true))
-            .child(ui::primary_button("Đổi mật khẩu", ready, change))
-            .child(ui::section("Xóa tài khoản"))
-            .child(ui::hint(
-                "Nhập mật khẩu hiện tại ở trên. Hồ sơ, bạn bè và mọi tin nhắn bạn đã gửi sẽ bị xóa với tất cả mọi người.",
-            ))
-            .child(ui::danger_button("Xóa tài khoản", ready, delete)),
+            .child(
+                part("Mật khẩu hiện tại")
+                    .child(ui::field("Mật khẩu hiện tại", current).masked(true))
+                    .child(ui::error_line(error))
+                    .child(when(saved, || ui::hint("Đã đổi mật khẩu."))),
+            )
+            .child(
+                part("Đổi mật khẩu")
+                    .child(ui::field("Mật khẩu mới", new).masked(true))
+                    .child(ui::primary_button("Đổi mật khẩu", ready, change)),
+            )
+            .child(
+                part("Xóa tài khoản")
+                    .child(ui::hint(
+                        "Nhập mật khẩu hiện tại ở trên. Hồ sơ, bạn bè và mọi tin nhắn bạn đã gửi sẽ bị xóa với tất cả mọi người.",
+                    ))
+                    .child(ui::danger_button("Xóa tài khoản", ready, delete)),
+            ),
     ))
 }

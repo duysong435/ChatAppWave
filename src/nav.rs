@@ -9,7 +9,7 @@ pub(crate) enum Route {
     /// The user's own name and picture.
     Profile,
     Security,
-    /// People the user blocked.
+    /// The user's activity status, and the people they blocked.
     Blocked,
     /// Friends among the phone's contacts.
     Contacts,
@@ -19,12 +19,20 @@ pub(crate) enum Route {
     Devices,
     /// Choosing friends: for a new group, or to add to this one.
     PickFriends(Option<String>),
+    /// Where to send this message on to: its conversation and id.
+    Forward(String, String),
+    /// A new poll in this group.
+    NewPoll(String),
+    /// A message to this conversation for later, which begins with this text.
+    Schedule(String, Option<String>),
     /// Messages of this conversation, or of all.
     Search(String),
     /// The picture of this message.
     Picture(Attachment),
     Room(String),
     Details(String),
+    /// The colors of this conversation.
+    Look(String),
     /// The files of this conversation, those of one kind first.
     Files(String, Kind),
 }
@@ -44,7 +52,8 @@ impl Route {
             | Self::Devices
             | Self::Picture(_) => None,
             Self::PickFriends(id) => id.as_ref(),
-            Self::Room(id) | Self::Details(id) | Self::Search(id) | Self::Files(id, _) => Some(id),
+            Self::Room(id) | Self::Details(id) | Self::Search(id) | Self::NewPoll(id) | Self::Look(id) => Some(id),
+            Self::Files(id, _) | Self::Forward(id, _) | Self::Schedule(id, _) => Some(id),
         }
     }
 }

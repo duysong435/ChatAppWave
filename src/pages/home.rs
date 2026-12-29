@@ -65,11 +65,11 @@ impl Tab {
     }
 }
 
-/// The unread messages of the conversations that are not muted.
+/// The unread messages of the conversations neither muted nor put away.
 fn unread() -> i64 {
     (0..chat::conversation_count())
         .filter_map(chat::conversation_at)
-        .filter(|conversation| !conversation.muted)
+        .filter(|conversation| !conversation.muted && !conversation.archived)
         .map(|conversation| conversation.unread)
         .sum()
 }
@@ -120,7 +120,7 @@ fn back_to_chats(current: Signal<Tab>) {
 }
 
 fn chat_actions() -> impl IntoElement {
-    ui::text_button("Tạo nhóm", || nav::push(Route::PickFriends(None)))
+    ui::icon_button(icons::USERS_THREE_FILL, "Tạo nhóm", || nav::push(Route::PickFriends(None)))
 }
 
 fn select(current: Signal<Tab>, tab: Tab) {

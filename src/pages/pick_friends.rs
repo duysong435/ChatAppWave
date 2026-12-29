@@ -6,7 +6,7 @@ use nsh_base::{button, theme};
 use nsh_core::{element::NavPage, prelude::*};
 
 use crate::{
-    chat,
+    chat, icons,
     nav::{self, Route},
     people, session,
     supabase::db::{self, Person, Relation},
@@ -84,7 +84,11 @@ fn friend_row(friend: Person, picked: Signal<BTreeSet<String>>) -> impl IntoElem
     let id = friend.profile.id.clone();
     let of = id.clone();
     let chosen = computed(move || picked.with(|picked| picked.contains(&of)));
+    let name = untracked(|| people::nickname(&id)).unwrap_or_else(|| friend.profile.display_name.clone());
     button()
+        .accessibility_label(move || {
+            Some(SharedString::from(if chosen.get() { format!("{name}, đã chọn") } else { name.clone() }))
+        })
         .active(|s| s.opacity(0.6))
         .on_press(move || {
             picked.update(|picked| {
@@ -94,11 +98,7 @@ fn friend_row(friend: Person, picked: Signal<BTreeSet<String>>) -> impl IntoElem
             });
         })
         .child(ui::person_row(&friend.profile, None).child(
-            text(move || if chosen.get() { "Đã chọn" } else { "Chọn" })
-                .text_size(px(16.0))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(move || {
-                    if chosen.get() { theme().primary } else { theme().muted_foreground }
-                }),
+            ui::changing_icon(move || if chosen.get() { icons::CHECK_CIRCLE_FILL } else { icons::CIRCLE }, 24.0)
+                .text_color(move || if chosen.get() { theme().primary } else { theme().muted_foreground }),
         ))
 }

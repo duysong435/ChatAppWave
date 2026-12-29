@@ -2,7 +2,11 @@
 //! step with the server.
 
 mod cache;
+mod drafts;
+mod expiry;
+mod later;
 mod thread;
+pub(crate) mod words;
 
 use std::{
     cell::RefCell,
@@ -18,14 +22,19 @@ use nsh_core::{
 };
 
 use cache::Unsent;
+pub(crate) use drafts::{draft, keep_draft};
+pub(crate) use later::{cancel_scheduled, refresh_scheduled, schedule, scheduled};
 pub(crate) use thread::{Delivery, Message};
 use thread::Thread;
+use words::{EVERYONE, Piece};
 
 use crate::{
-    call, media, nav, people, quiet, session,
+    call,
+    look::Look,
+    media, nav, people, preview, quiet, session,
     supabase::{
         ApiError,
-        db::{self, Conversation, Kind, Member, Row, Sender as SenderName},
+        db::{self, Attachment, Conversation, Kind, Member, NewMessage, Poll, Row, Sender as SenderName},
         realtime::{self, Event},
         storage::{self, Bucket},
     },
@@ -40,6 +49,8 @@ pub(crate) struct Quote {
     pub(crate) sender_id: String,
     pub(crate) body: String,
     pub(crate) recalled: bool,
+    /// When the message deletes itself.
+    pub(crate) expires_at: Option<String>,
 }
 
 /// Between two attempts to send a message.
@@ -85,6 +96,9 @@ fn chats() -> Signal<Chats> {
 
 pub(crate) fn reset() {
     chats().set(Chats::default());
+    drafts::reset();
+    later::reset();
+    preview::reset();
     cache::clear();
     media::clear();
 }
@@ -101,12 +115,6 @@ pub(crate) fn online() -> bool {
 
 pub(crate) fn conversation_count() -> usize {
     chats().with(|chats| chats.conversations.as_ref().map_or(0, Vec::len))
-}
-
-pub(crate) fn conversation_ids() -> Vec<String> {
-    chats().with(|chats| {
-        chats.conversations.iter().flatten().map(|c| c.id.clone()).collect()
-    })
 }
 
 pub(crate) fn conversation_at(index: usize) -> Option<Conversation> {
@@ -143,6 +151,11 @@ pub(crate) fn members(conversation: &str) -> Vec<Member> {
 }
 
 pub(crate) fn name_of(user_id: &str) -> String {
+    people::nickname(user_id).unwrap_or_else(|| own_name(user_id))
+}
+
+/// How somebody calls themselves.
+fn own_name(user_id: &str) -> String {
     chats().with(|chats| chats.names.get(user_id).cloned().unwrap_or_default())
 }
 
@@ -162,8 +175,8 @@ pub(crate) fn read_by_peer(conversation: &str, index: usize) -> bool {
         let (Some(read), Some(thread)) = (read, chats.threads.get(conversation)) else {
             return false;
         };
-        let last = thread.messages.iter().rposition(|m| m.sender_id == me && m.seq.is_some());
-        last == Some(index) && thread.messages[index].seq.is_some_and(|seq| seq <= read)
+        let own = thread.messages.get(index).filter(|m| m.sender_id == me);
+        own.and_then(|m| m.seq).is_some_and(|seq| seq <= read)
     })
 }
 
@@ -191,6 +204,15 @@ pub(crate) fn message_at(conversation: &str, index: usize) -> Option<Message> {
     chats().with(|chats| chats.threads.get(conversation)?.messages.get(index).cloned())
 }
 
+pub(crate) fn message(conversation: &str, id: &str) -> Option<Message> {
+    chats().with(|chats| chats.threads.get(conversation)?.messages.iter().find(|m| m.id == id).cloned())
+}
+
+/// A message in one line.
+pub(crate) fn summary(message: &Message) -> String {
+    db::summary(&message.body, message.attachment.as_ref(), message.poll)
+}
+
 pub(crate) fn reaction_of(conversation: &str, id: &str, user_id: &str) -> Option<String> {
     chats().with(|chats| {
         let message = chats.threads.get(conversation)?.messages.iter().find(|m| m.id == id)?;
@@ -216,12 +238,46 @@ pub(crate) fn quote(conversation: &str, id: &str) -> Option<Quote> {
             Some(m) => Some(Quote {
                 seq: m.seq,
                 sender_id: m.sender_id.clone(),
-                body: db::summary(&m.body, m.attachment.as_ref()),
+                body: db::summary(&m.body, m.attachment.as_ref(), m.poll),
                 recalled: m.recalled,
+                expires_at: m.expires_at.clone(),
             }),
             None => chats.quotes.get(id).cloned().flatten(),
         }
     })
+}
+
+/// The names a message's text may hold after an "@".
+pub(crate) fn names_in(message: &Message) -> Vec<String> {
+    if message.mentions.is_empty() {
+        return Vec::new();
+    }
+    message.mentions.iter().map(|user| own_name(user)).chain([EVERYONE.to_owned()]).collect()
+}
+
+/// Who can be named in a group, by id and own name: all but the user.
+pub(crate) fn nameable(conversation: &str) -> Vec<(String, String)> {
+    let me = session::user_id();
+    let people = members(conversation).into_iter().map(|member| (member.profile.id, member.profile.display_name));
+    people.filter(|(user, _)| *user != me).collect()
+}
+
+/// The people of a group whom `body` names.
+fn mentioned_in(conversation: &str, body: &str) -> Vec<String> {
+    if !body.contains('@') || !untracked(|| self::conversation(conversation)).is_some_and(|c| c.is_group) {
+        return Vec::new();
+    }
+    let people = untracked(|| nameable(conversation));
+    let names: Vec<String> = people.iter().map(|(_, name)| name.clone()).chain([EVERYONE.to_owned()]).collect();
+    let named: Vec<String> = words::pieces(body, &names)
+        .into_iter()
+        .filter_map(|piece| match piece {
+            Piece::Name(name) => Some(name[1..].to_owned()),
+            _ => None,
+        })
+        .collect();
+    let everyone = named.iter().any(|name| name == EVERYONE);
+    people.into_iter().filter(|(_, name)| everyone || named.contains(name)).map(|(user, _)| user).collect()
 }
 
 /// How a conversation calls one of its people.
@@ -282,6 +338,7 @@ pub(crate) async fn mark_read(conversation: &str, seq: i64) -> Result<(), ApiErr
     chats().update(|chats| {
         if let Some(c) = chats.conversations.iter_mut().flatten().find(|c| c.id == conversation) {
             c.unread = 0;
+            c.mentioned = false;
         }
     });
     Ok(())
@@ -336,8 +393,107 @@ pub(crate) async fn react(conversation: &str, id: &str, emoji: &str) -> Result<(
     Ok(())
 }
 
+/// Changes the words of an own message for everybody.
+pub(crate) async fn edit(conversation: &str, id: &str, body: &str) -> Result<(), ApiError> {
+    let body = body.trim();
+    db::edit_message(&session::token().await?, id, body).await?;
+    with_thread(conversation, |thread| {
+        if let Some(message) = thread.messages.iter_mut().find(|m| m.id == id) {
+            message.body = body.to_owned().into();
+            message.edited = true;
+        }
+    });
+    save_thread(conversation);
+    refresh_conversations().await
+}
+
+/// Chooses an option of a poll, or takes the choice back.
+pub(crate) async fn vote(conversation: &str, id: &str, option: usize) -> Result<(), ApiError> {
+    let me = session::user_id();
+    let choices = with_thread(conversation, |thread| {
+        let message = thread.messages.iter().find(|m| m.id == id)?;
+        let before = message.votes.get(&me).map_or(&[][..], Vec::as_slice);
+        Some(chosen(before, option, message.poll?.multiple))
+    });
+    let Some(choices) = choices else {
+        return Ok(());
+    };
+    db::vote(&session::token().await?, id, &choices).await?;
+    with_thread(conversation, |thread| {
+        if let Some(message) = thread.messages.iter_mut().find(|m| m.id == id) {
+            if choices.is_empty() {
+                message.votes.remove(&me);
+            } else {
+                message.votes.insert(me, choices);
+            }
+        }
+    });
+    save_thread(conversation);
+    Ok(())
+}
+
+/// The choices after `option` was pressed.
+fn chosen(before: &[usize], option: usize, multiple: bool) -> Vec<usize> {
+    let mut after: Vec<usize> = before.iter().copied().filter(|o| *o != option && multiple).collect();
+    if !before.contains(&option) {
+        after.push(option);
+        after.sort_unstable();
+    }
+    after
+}
+
+/// Ends an own poll.
+pub(crate) async fn close_poll(conversation: &str, id: &str) -> Result<(), ApiError> {
+    db::close_poll(&session::token().await?, id).await?;
+    with_thread(conversation, |thread| {
+        if let Some(poll) = thread.messages.iter_mut().find(|m| m.id == id).and_then(|m| m.poll.as_mut()) {
+            poll.closed = true;
+        }
+    });
+    save_thread(conversation);
+    Ok(())
+}
+
+/// Keeps a conversation on top of the list, puts it away, or neither.
+pub(crate) async fn mark(conversation: &str, pinned: bool, archived: bool) -> Result<(), ApiError> {
+    db::mark_conversation(&session::token().await?, conversation, pinned, archived).await?;
+    refresh_conversations().await
+}
+
+pub(crate) fn look(conversation: &str) -> Look {
+    self::conversation(conversation).map_or(Look::of(None), |of| Look::of(of.theme.as_deref()))
+}
+
+/// Changes the colors of a conversation for everyone in it.
+pub(crate) async fn set_look(conversation: &str, look: Look) -> Result<(), ApiError> {
+    db::set_theme(&session::token().await?, conversation, look.key()).await?;
+    refresh_conversations().await
+}
+
+/// New messages delete themselves after these seconds; `None`: they stay.
+pub(crate) async fn set_timer(conversation: &str, seconds: Option<u32>) -> Result<(), ApiError> {
+    db::set_timer(&session::token().await?, conversation, seconds).await?;
+    refresh_conversations().await
+}
+
+/// The conversation of the user with themselves, made the first time.
+pub(crate) async fn open_saved() -> Result<String, ApiError> {
+    let known = chats().with_untracked(|chats| {
+        chats.conversations.iter().flatten().find(|c| c.is_saved).map(|c| c.id.clone())
+    });
+    if let Some(id) = known {
+        return Ok(id);
+    }
+    let id = db::open_saved(&session::token().await?).await?;
+    refresh_conversations().await?;
+    Ok(id)
+}
+
 /// The user is writing here: tells the others, now and then.
 pub(crate) fn write(conversation: &str) {
+    if untracked(|| self::conversation(conversation)).is_some_and(|c| c.is_saved) {
+        return;
+    }
     let now = unix_ms();
     let told = chats().with_untracked(|chats| {
         chats.told_typing.as_ref().is_some_and(|(c, at)| c == conversation && now - at < TYPING_EVERY_MS)
@@ -471,8 +627,13 @@ pub(crate) async fn load_quotes(conversation: &str) -> Result<(), ApiError> {
 }
 
 fn quote_of(row: Row) -> Quote {
-    let body = db::summary(&row.body, row.attachment.as_ref());
-    Quote { seq: Some(row.seq), sender_id: row.sender_id, body, recalled: row.deleted_at.is_some() }
+    Quote {
+        seq: Some(row.seq),
+        body: db::summary(&row.body, row.attachment.as_ref(), row.poll),
+        sender_id: row.sender_id,
+        recalled: row.deleted_at.is_some(),
+        expires_at: row.expires_at,
+    }
 }
 
 /// Shows a message at once and queues it to be sent.
@@ -481,7 +642,33 @@ pub(crate) fn send(conversation: &str, body: &str, reply_to: Option<String>) {
     if body.is_empty() {
         return;
     }
-    post(conversation, Message::draft(session::user_id(), body, reply_to));
+    let mentions = mentioned_in(conversation, body);
+    post(conversation, Message { mentions, ..Message::draft(session::user_id(), body, reply_to) });
+}
+
+/// Asks the people of a conversation: a question, and two options at least.
+pub(crate) fn send_poll(conversation: &str, question: &str, options: &[String], multiple: bool) {
+    let line = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let lines: Vec<String> =
+        std::iter::once(question).chain(options.iter().map(String::as_str)).map(line).collect();
+    let draft = Message::draft(session::user_id(), &lines.join("\n"), None);
+    post(conversation, Message { poll: Some(Poll { multiple, closed: false }), ..draft });
+}
+
+/// Sends a stored message on to other conversations.
+pub(crate) fn forward(message: &Message, conversations: &[String]) {
+    for conversation in conversations {
+        open_thread(conversation);
+        let mut copy = Message::draft(session::user_id(), &message.body, None);
+        copy.forwarded = true;
+        copy.poll = message.poll.map(|poll| Poll { closed: false, ..poll });
+        if let Some(file) = &message.attachment {
+            media::duplicate(&message.id, &copy.id);
+            copy.copy_of = Some(file.path.clone());
+            copy.attachment = Some(Attachment { path: format!("{conversation}/{}", copy.id), ..file.clone() });
+        }
+        post(conversation, copy);
+    }
 }
 
 fn post(conversation: &str, message: Message) {
@@ -602,6 +789,13 @@ fn save_thread(conversation: &str) {
                 reactions: m.reactions.clone(),
                 attachment: m.attachment.clone(),
                 is_event: m.is_event,
+                edited_at: m.edited.then(|| m.created_at.clone()),
+                forwarded: m.forwarded,
+                expires_at: m.expires_at.clone(),
+                poll: m.poll,
+                votes: m.votes.clone(),
+                mentions: m.mentions.clone(),
+                reminder: m.reminder,
                 sender: chats.names.get(&m.sender_id).map(|name| SenderName { display_name: name.clone() }),
             })
         }).collect();
@@ -618,6 +812,10 @@ fn save_unsent() {
                 body: m.body.to_string(),
                 reply_to: m.reply_to.clone(),
                 attachment: m.attachment.clone(),
+                forwarded: m.forwarded,
+                copy_of: m.copy_of.clone(),
+                poll: m.poll,
+                mentions: m.mentions.clone(),
                 created_at: m.created_at.clone(),
                 refused: m.delivery == Delivery::Failed,
             })
@@ -638,6 +836,10 @@ fn restore() {
             id: unsent.id.clone(),
             created_at: unsent.created_at,
             attachment: unsent.attachment,
+            forwarded: unsent.forwarded,
+            copy_of: unsent.copy_of,
+            poll: unsent.poll,
+            mentions: unsent.mentions,
             delivery: if unsent.refused { Delivery::Failed } else { Delivery::Sending },
             ..Message::draft(session::user_id(), &unsent.body, unsent.reply_to)
         };
@@ -661,6 +863,7 @@ fn learn_names(rows: &[Row]) {
 /// Puts a stored message into its thread, if open, and the list's preview.
 fn receive(row: Row) -> bool {
     let id = row.conversation_id.clone();
+    later::sent(&id, &row.id);
     let mut known = false;
     let me = session::user_id();
     chats().update(|chats| {
@@ -668,19 +871,22 @@ fn receive(row: Row) -> bool {
             && let Some(at) = list.iter().position(|c| c.id == row.conversation_id)
         {
             let mut conversation = list.remove(at);
-            conversation.last_body = Some(db::summary(&row.body, row.attachment.as_ref()));
+            conversation.last_body = Some(db::summary(&row.body, row.attachment.as_ref(), row.poll));
             // Unknown until somebody asks: a new member of the group.
             let name = chats.names.get(&row.sender_id).cloned();
             known = !conversation.is_group || row.sender_id == me || name.is_some();
-            conversation.last_sender_name = name;
+            conversation.last_sender_name = untracked(|| people::nickname(&row.sender_id)).or(name);
             conversation.last_deleted = false;
             conversation.last_event = row.is_event;
-            if row.sender_id != me && !row.is_event {
+            if (row.sender_id != me || row.reminder) && !row.is_event {
                 conversation.unread += 1;
+                conversation.mentioned |= row.mentions.contains(&me);
             }
             conversation.last_sender_id = Some(row.sender_id.clone());
             conversation.last_at.clone_from(&row.created_at);
-            list.insert(0, conversation);
+            // Under those kept on top, unless it is one of them.
+            let top = if conversation.pinned { 0 } else { list.iter().take_while(|c| c.pinned).count() };
+            list.insert(top, conversation);
         }
         // What they were writing is here.
         chats.typing.retain(|(c, user, _)| *c != row.conversation_id || *user != row.sender_id);
@@ -700,7 +906,9 @@ pub(crate) fn run() {
     let (outbox, queued) = async_channel::unbounded::<(String, String)>();
     chats().update(|chats| chats.outbox = Some(outbox));
     media::run(&cache::unsent().into_iter().map(|unsent| unsent.id).collect::<Vec<_>>());
+    drafts::run();
     restore();
+    expiry::follow();
     spawn(async move {
         while let Ok((conversation, id)) = queued.recv().await {
             deliver(&conversation, &id).await;
@@ -736,6 +944,9 @@ pub(crate) fn run() {
     spawn(async move {
         // The list shows without waiting for the socket.
         let _ = refresh_all().await;
+        if let Err(error) = delete_lost_files().await {
+            log::warn!("files without a message stay: {error:?}");
+        }
         let mut pending = VecDeque::new();
         loop {
             let event = match pending.pop_front() {
@@ -792,6 +1003,8 @@ pub(crate) fn run() {
                 Event::Updated(row) => {
                     let id = row.conversation_id.clone();
                     let recalled = row.deleted_at.is_some();
+                    // What the list says of it may be another.
+                    let listed = recalled || row.edited_at.is_some();
                     if recalled {
                         media::forget(&row.id);
                     }
@@ -804,7 +1017,7 @@ pub(crate) fn run() {
                         }
                     });
                     save_thread(&id);
-                    if recalled {
+                    if listed {
                         let _ = refresh_conversations().await;
                     }
                 }
@@ -818,6 +1031,7 @@ pub(crate) fn run() {
                     }
                     let _ = refresh_all().await;
                     refresh_open_members().await;
+                    later::refresh_all().await;
                 }
             }
         }
@@ -829,6 +1043,7 @@ pub(crate) fn run() {
 async fn catch_up() {
     until_reached(refresh_all).await;
     refresh_open_members().await;
+    later::refresh_all().await;
     let open: Vec<String> =
         chats().with_untracked(|chats| chats.threads.keys().cloned().collect());
     for conversation in open {
@@ -851,6 +1066,19 @@ async fn refresh_open_members() {
     for conversation in open {
         let _ = refresh_members(&conversation).await;
     }
+}
+
+/// Deletes the files of the user's messages that are gone (self-deleted, or in
+/// a group that ended): the database cannot.
+async fn delete_lost_files() -> Result<(), ApiError> {
+    let token = session::token().await?;
+    let mut lost = db::lost_files(&token).await?;
+    let unsent: Vec<String> = cache::unsent().into_iter().filter_map(|m| Some(m.attachment?.path)).collect();
+    lost.retain(|path| !unsent.contains(path));
+    if lost.is_empty() {
+        return Ok(());
+    }
+    storage::delete(&token, Bucket::Media, &lost).await
 }
 
 async fn sync_changed(conversation: &str) -> Result<(), ApiError> {
@@ -887,18 +1115,33 @@ async fn deliver(conversation: &str, id: &str) {
             let token = session::token().await?;
             let attachment = message.attachment.as_ref();
             if let Some(attachment) = attachment.filter(|_| !uploaded) {
-                media::upload(&token, attachment).await?;
+                match &message.copy_of {
+                    Some(from) => storage::copy(&token, from, &attachment.path).await?,
+                    None => media::upload(&token, attachment).await?,
+                }
                 uploaded = true;
             }
-            let answered = message.reply_to.as_deref();
-            db::send_message(&token, id, conversation, &message.body, answered, attachment).await
+            let new = NewMessage {
+                id,
+                conversation,
+                body: &message.body,
+                reply_to: message.reply_to.as_deref(),
+                attachment,
+                forwarded: message.forwarded,
+                poll: message.poll,
+                mentions: &message.mentions,
+            };
+            db::send_message(&token, &new).await
         }
         .await;
         let error = match sent {
             Ok(row) => {
                 // Pictures and voices show from the device; files do not.
-                if row.attachment.as_ref().is_some_and(|a| a.kind == Kind::File) {
-                    media::forget(id);
+                match &row.attachment {
+                    Some(file) if file.kind == Kind::File => media::forget(id),
+                    // A forwarded one could not be fetched before it was there.
+                    Some(file) => media::want_again(file),
+                    None => {}
                 }
                 receive(row);
                 save_unsent();
@@ -919,5 +1162,18 @@ async fn deliver(conversation: &str, id: &str) {
             return;
         }
         timer(RETRY).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::chosen;
+
+    #[test]
+    fn a_poll_takes_one_choice_or_several() {
+        assert_eq!(chosen(&[1], 0, false), [0]);
+        assert_eq!(chosen(&[1], 0, true), [0, 1]);
+        assert!(chosen(&[1], 1, false).is_empty());
+        assert_eq!(chosen(&[0, 1], 1, true), [0]);
     }
 }

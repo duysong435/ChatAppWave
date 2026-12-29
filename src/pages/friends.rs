@@ -9,7 +9,7 @@ use std::time::Duration;
 use nsh_core::{element::NavPage, prelude::*};
 
 use crate::{
-    chat, contacts as address_book,
+    chat, contacts as address_book, icons,
     nav::{self, Route},
     people::{self, Change},
     phone, session,
@@ -116,9 +116,7 @@ pub(crate) fn friends() -> impl IntoElement {
     ui::tab_body(
         view()
             .child(
-                ui::field("Tên người dùng hoặc số điện thoại", query)
-                    .auto_capitalize(AutoCapitalize::None)
-                    .auto_correct(false),
+                ui::search_field("Tên người dùng hoặc số điện thoại", query),
             )
             .child(ui::error_line(error))
             .child(
@@ -141,7 +139,15 @@ pub(crate) fn friends() -> impl IntoElement {
                     view()
                         .child(when(
                             || address_book::AVAILABLE,
-                            || ui::text_button("Tìm bạn từ danh bạ", || nav::push(Route::Contacts)),
+                            || {
+                                view().mx(px(-16.0)).child(ui::setting(
+                                    icons::ADDRESS_BOOK_FILL,
+                                    ui::tile::GREEN,
+                                    "Tìm bạn từ danh bạ",
+                                    || "Xem ai trong danh bạ đã dùng ChatWave".to_owned(),
+                                    || nav::push(Route::Contacts),
+                                ))
+                            },
                         ))
                         .child(group("Lời mời kết bạn", Relation::Incoming, actions))
                         .child(group("Bạn bè", Relation::Friend, actions))
@@ -156,20 +162,55 @@ pub(crate) fn friends() -> impl IntoElement {
     )
 }
 
-/// The people the user blocked, on a page of their own.
+/// Who sees when the user is here, and the people they blocked.
 pub(crate) fn blocked() -> NavPage {
     let error = signal(None::<&'static str>);
     let actions = Actions { busy: signal(false), error };
-    ui::attempt(actions.busy, error, people::refresh());
-    ui::page().title("Quyền riêng tư").header(ui::header("Quyền riêng tư", true)).child(ui::scroll_body(
+    // `None` until known: a switch would claim something.
+    let shown = signal(None::<bool>);
+    ui::attempt(actions.busy, error, async move {
+        let _ = shown.try_set(Some(people::activity_shown().await?));
+        people::refresh().await
+    });
+    let show = move |on: bool| {
+        ui::attempt(actions.busy, error, async move {
+            people::show_activity(on).await?;
+            let _ = shown.try_set(Some(on));
+            Ok(())
+        });
+    };
+    let activity = when(
+        move || shown.get().is_some(),
+        move || {
+            ui::card()
+                .px_4()
+                .pt_1()
+                .pb_4()
+                .child(ui::switch_row("Trạng thái hoạt động", move || shown.get() == Some(true), show))
+                .child(ui::hint(move || {
+                    if shown.get() == Some(true) {
+                        "Bạn bè thấy khi bạn đang hoạt động và lần cuối bạn mở app. Tắt đi thì bạn cũng không thấy của họ."
+                    } else {
+                        "Bạn bè không thấy khi nào bạn hoạt động, và bạn cũng không thấy của họ."
+                    }
+                }))
+        },
+    );
+    ui::page().title("Quyền riêng tư").header(ui::header("Quyền riêng tư", true)).child(ui::grouped_body(
         view()
-            .child(ui::hint("Người bị chặn không nhắn tin hay kết bạn với bạn được."))
             .child(ui::error_line(error))
-            .child(group("Đã chặn", Relation::Blocked, actions))
-            .child(when(
-                || people::loaded() && people::all(Relation::Blocked).is_empty(),
-                || ui::hint("Bạn chưa chặn ai."),
-            )),
+            .child(activity)
+            .child(
+                ui::card()
+                    .px_4()
+                    .py_4()
+                    .child(ui::hint("Người bị chặn không nhắn tin hay kết bạn với bạn được."))
+                    .child(group("Đã chặn", Relation::Blocked, actions))
+                    .child(when(
+                        || people::loaded() && people::all(Relation::Blocked).is_empty(),
+                        || ui::hint("Bạn chưa chặn ai.").pt_2(),
+                    )),
+            ),
     ))
 }
 
@@ -206,19 +247,19 @@ fn found_row(person: Profile, note: Option<String>, actions: Actions) -> impl In
 }
 
 fn buttons(row: View, id: String, relation: Option<Relation>, actions: Actions) -> View {
-    let change = |label: &'static str, change: Change| {
+    let change = |label: &'static str, main: bool, change: Change| {
         let id = id.clone();
-        ui::text_button(label, move || actions.change(&id, change))
+        ui::pill_button(label, main, move || actions.change(&id, change))
     };
     match relation {
-        None => row.child(change("Kết bạn", Change::Add)),
+        None => row.child(change("Kết bạn", true, Change::Add)),
         Some(Relation::Incoming) => {
-            row.child(change("Từ chối", Change::Remove)).child(change("Đồng ý", Change::Add))
+            row.child(change("Từ chối", false, Change::Remove)).child(change("Đồng ý", true, Change::Add))
         }
-        Some(Relation::Outgoing) => row.child(change("Hủy", Change::Remove)),
-        Some(Relation::Blocked) => row.child(change("Bỏ chặn", Change::Unblock)),
+        Some(Relation::Outgoing) => row.child(change("Hủy", false, Change::Remove)),
+        Some(Relation::Blocked) => row.child(change("Bỏ chặn", false, Change::Unblock)),
         Some(Relation::Friend) => {
-            row.child(ui::text_button("Nhắn tin", move || actions.open_chat(&id)))
+            row.child(ui::round_button(icons::CHAT_CIRCLE_FILL, "Nhắn tin", move || actions.open_chat(&id)))
         }
     }
 }

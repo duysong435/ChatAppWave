@@ -35,6 +35,8 @@ select vault.create_secret('<PUSH_HOOK_SECRET>', 'push_hook_secret');
 
 Đổi project Firebase hoặc nâng phiên bản SDK: thay `google-services.json` / số phiên bản rồi chạy `node android/fetch-firebase.mjs`. File khóa service account là bí mật, không để trong thư mục này.
 
+Xem trước liên kết cần thêm: `supabase functions deploy link-preview --use-api --remote=<project ref>`
+
 ## Quên mật khẩu
 
 Cần SMTP riêng: Supabase chỉ gửi email mặc định cho thành viên của project. Điền `SMTP_*` và `SUPABASE_ACCESS_TOKEN` trong `.env` rồi chạy `node supabase/setup-email.mjs`. Script cài SMTP và mẫu email có mã.
@@ -52,6 +54,22 @@ Các máy nối thẳng với nhau bằng WebRTC, chạy trong web view (`src/ca
 - NSH 0.11.x chưa áp dụng `capabilities.webview.media` cho app Rust trên Android; `src/call/android.rs` làm thay. Bỏ đi khi NSH sửa.
 - `nsh.json` có `capabilities`: quyền nào không liệt kê thì bị chặn. Đổi sang tên miền Supabase riêng thì thêm vào `network.hosts`.
 
+## Nhắn tin
+
+- **Sửa tin**: tin chữ của mình, trong 48 giờ sau khi gửi; hiện "Đã sửa". Tin chuyển tiếp, file và bình chọn không sửa được.
+- **Chuyển tiếp**: file được chép ngay trên máy chủ, không tải về điện thoại.
+- **Tin nhắn đã lưu**: cuộc trò chuyện chỉ có mình, mở từ tab Tài khoản hoặc "Lưu lại" khi nhấn giữ một tin.
+- **Bình chọn** (trong nhóm): 2 đến 10 lựa chọn, chọn một hoặc nhiều. Ai cũng đổi hoặc bỏ phiếu được cho đến khi người tạo kết thúc. Máy chủ lưu ai chọn gì; câu hỏi và lựa chọn được mã hóa như tin thường.
+- **Chủ đề**: 7 bộ màu cho từng cuộc trò chuyện (Chi tiết → Chủ đề), mọi người trong đó cùng thấy. Trong nhóm, ai sửa được thông tin nhóm thì đổi được. Màu ở `src/look.rs`; thêm bộ màu mới thì thêm cả vào `private.set_theme` và ràng buộc của cột `conversations.theme`.
+- **Tin nhắn tự xóa**: 1 giờ, 1 ngày, 7 ngày hoặc 30 ngày, tính từ lúc gửi; chỉ áp dụng cho tin gửi sau khi bật. `pg_cron` xóa mỗi phút; máy người dùng tự xóa bản của mình đúng giờ, kể cả khi không có mạng. File đi kèm do app của người gửi xóa sau đó một ngày trở lên, ở lần mở app kế tiếp; trong lúc chờ không ai khác tải được. Không chặn được chụp màn hình hay sao chép.
+- **Ghim, lưu trữ trò chuyện**: nhấn giữ một dòng trong danh sách. Riêng của từng người, giống nhau trên mọi thiết bị. Tin mới không tự đưa cuộc trò chuyện ra khỏi lưu trữ.
+- **Bản nháp** chỉ nằm trên máy đang dùng.
+- **Nhắc tên** (trong nhóm): gõ `@` rồi chọn người, hoặc "Tất cả". Người được nhắc vẫn nhận thông báo khi đã tắt thông báo của nhóm đó, trừ khi họ tắt mọi thông báo.
+- **Hẹn giờ gửi**: tin chữ, xa nhất một năm, tối đa 100 tin đang chờ mỗi người. Máy chủ gửi (`pg_cron`, mỗi phút) nên app không cần mở. Đến giờ mà người gửi không còn quyền nhắn thì tin không được gửi.
+- **Nhắc hẹn**: tin tự gửi cho mình trong Tin nhắn đã lưu, có thông báo. Đặt từ menu + trong Tin nhắn đã lưu hoặc "Nhắc tôi" khi nhấn giữ một tin.
+- **Biệt danh**: đặt trong trang chi tiết của một người; chỉ mình thấy, giống nhau trên mọi thiết bị.
+- **Xem trước liên kết**: Edge Function `link-preview` tải trang và trả về tiêu đề, mô tả. Trang web đó không biết ai đọc tin, nhưng máy chủ biết địa chỉ được hỏi. Function không gọi vào địa chỉ mạng nội bộ.
+
 ## Cấu trúc
 
 | Đường dẫn | Nội dung |
@@ -60,6 +78,9 @@ Các máy nối thẳng với nhau bằng WebRTC, chạy trong web view (`src/ca
 | `src/session.rs` | Phiên đăng nhập, refresh token |
 | `src/chat.rs`, `src/chat/thread.rs` | Hội thoại, nhóm, outbox, đồng bộ sau khi mất mạng |
 | `src/chat/cache.rs` | Bản lưu trên máy: danh sách, tin gần đây, tin chưa gửi |
+| `src/chat/drafts.rs`, `src/chat/expiry.rs` | Bản nháp; bỏ tin đã tự xóa |
+| `src/chat/words.rs`, `src/chat/later.rs` | Nhắc tên và liên kết trong tin; tin hẹn giờ |
+| `src/preview.rs`, `supabase/functions/link-preview/` | Xem trước liên kết |
 | `src/push.rs`, `src/push/android.rs` | Đăng ký thiết bị, mở phòng từ thông báo |
 | `supabase/functions/push/` | Gửi thông báo qua Firebase |
 | `src/call.rs`, `src/call/` | Cuộc gọi: trạng thái, chuông, màn hình, trang WebRTC |

@@ -7,7 +7,7 @@ use nsh_core::{element::NavPage, prelude::*};
 
 use crate::{
     chat::{self, Jump},
-    nav, session,
+    nav, people, session,
     supabase::db::{self, Hit},
     ui,
 };
@@ -66,7 +66,8 @@ pub(super) fn messages(query: Signal<String>, conversation: Option<String>) -> i
 }
 
 fn result(hit: Hit, everywhere: bool) -> impl IntoElement {
-    let sender = if hit.sender_id == session::user_id() { "Bạn" } else { &hit.sender_name };
+    let nickname = untracked(|| people::nickname(&hit.sender_id));
+    let sender = if hit.sender_id == session::user_id() { "Bạn" } else { nickname.as_ref().unwrap_or(&hit.sender_name) };
     let place = everywhere
         .then(|| untracked(|| chat::conversation(&hit.conversation_id)))
         .flatten()
@@ -75,29 +76,40 @@ fn result(hit: Hit, everywhere: bool) -> impl IntoElement {
     let title = place.unwrap_or_else(|| sender.to_owned());
     let when = ui::short_time(&hit.created_at);
     let body = hit.body.replace('\n', " ");
+    let (name, id) = (nickname.clone().unwrap_or_else(|| hit.sender_name.clone()), hit.sender_id.clone());
     let jump = Jump { conversation: hit.conversation_id, id: hit.id, seq: hit.seq };
     button()
-        .py_2()
-        .gap_1()
+        .flex_row()
+        .items_center()
+        .gap_3()
+        .py_1()
         .active(|s| s.opacity(0.6))
         .on_press(move || {
             dismiss_keyboard();
             chat::show(Some(jump.clone()));
             nav::open_room(&jump.conversation);
         })
+        .child(ui::avatar(move || name.clone(), move || Some(id.clone())))
         .child(
             view()
-                .flex_row()
-                .gap_2()
+                .flex_1()
+                .min_w(px(0.0))
+                .gap(px(3.0))
                 .child(
-                    text(title)
-                        .flex_1()
-                        .number_of_lines(1)
-                        .text_size(px(16.0))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(move || theme().foreground),
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            text(title)
+                                .flex_1()
+                                .number_of_lines(1)
+                                .text_size(px(16.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(move || theme().foreground),
+                        )
+                        .child(ui::hint(when)),
                 )
-                .child(ui::hint(when)),
+                .child(ui::hint(body).number_of_lines(2)),
         )
-        .child(ui::hint(body).number_of_lines(2))
 }

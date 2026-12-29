@@ -1,19 +1,61 @@
 //! The conversations, latest first, and a field that searches them.
 
-use nsh_base::{button, theme};
+use nsh_base::{alert_dialog, theme};
 use nsh_core::prelude::*;
 
 use super::search;
 use crate::{
     chat, icons,
     nav::{self, Route},
-    session,
-    supabase::db::Conversation,
+    quiet, session,
+    supabase::{ApiError, db::Conversation},
     ui,
 };
 
+/// Which conversations the list shows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Filter {
+    All,
+    Unread,
+    Groups,
+    /// Those put away, which the others leave out.
+    Archived,
+}
+
+impl Filter {
+    fn takes(self, of: &Conversation) -> bool {
+        match self {
+            Self::All => !of.archived,
+            Self::Unread => !of.archived && of.unread > 0,
+            Self::Groups => !of.archived && of.is_group,
+            Self::Archived => of.archived,
+        }
+    }
+}
+
+fn every() -> impl Iterator<Item = Conversation> {
+    (0..chat::conversation_count()).filter_map(chat::conversation_at)
+}
+
 pub(crate) fn chats() -> impl IntoElement {
     let error = signal(None::<&'static str>);
+    // Of what was done with one conversation.
+    let problem = signal(None::<&'static str>);
+    let filter = signal(Filter::All);
+    let shown = computed(move || {
+        let filter = filter.get();
+        every().filter(|of| filter.takes(of)).map(|of| of.id).collect::<Vec<_>>()
+    });
+    let archived = computed(|| every().any(|of| of.archived));
+    // The last one came back: its list is no more.
+    effect(move || {
+        if !archived.get() && filter.get_untracked() == Filter::Archived {
+            filter.set(Filter::All);
+        }
+    });
+    let chip = move |label: &'static str, by: Filter| {
+        ui::chip(label, move || filter.get() == by, move || filter.set(by))
+    };
     let load = move || {
         error.set(None);
         spawn(async move {
@@ -28,20 +70,38 @@ pub(crate) fn chats() -> impl IntoElement {
     view()
         .flex_1()
         .child(view().px_4().pt_2().pb_2().child(ui::search_field("Tìm kiếm", query)))
+        .child(when(
+            move || !searching.get() && chat::conversation_count() > 0,
+            move || {
+                view()
+                    .flex_row()
+                    .gap_2()
+                    .px_4()
+                    .pb_2()
+                    .child(chip("Tất cả", Filter::All))
+                    .child(chip("Chưa đọc", Filter::Unread))
+                    .child(chip("Nhóm", Filter::Groups))
+                    .child(when(archived, move || chip("Lưu trữ", Filter::Archived)))
+            },
+        ))
+        .child(view().px_4().child(ui::error_line(problem)))
         // Kept while results show, so the list stays where it was.
         .child(
-            list(chat::conversation_count, |at| row(computed(move || chat::conversation_at(at.index()))))
-                .keys(chat::conversation_ids)
-                .estimated_item_size(px(74.0))
+            list(move || shown.with(Vec::len), move |at| {
+                let id = move || shown.with(|shown| shown.get(at.index()).cloned());
+                row(computed(move || chat::conversation(&id()?)), problem)
+            })
+                .keys(move || shown.get())
+                .estimated_item_size(px(72.0))
                 .empty(empty(error, load))
                 .flex_1()
                 .style_when(move || searching.get(), |s| s.hidden()),
         )
-        .child(when(searching, move || results(query)))
+        .child(when(searching, move || results(query, problem)))
 }
 
 /// The conversations whose name holds `query`, then the messages that do.
-fn results(query: Signal<String>) -> impl IntoElement {
+fn results(query: Signal<String>, problem: Signal<Option<&'static str>>) -> impl IntoElement {
     // Android's back button ends the search first.
     on_back_press(move || {
         let here = untracked(nav::routes).is_empty();
@@ -53,8 +113,7 @@ fn results(query: Signal<String>) -> impl IntoElement {
     });
     let named = computed(move || {
         let wanted = query.with(|query| plain(query.trim()));
-        (0..chat::conversation_count())
-            .filter_map(chat::conversation_at)
+        every()
             .filter(|conversation| plain(&conversation.title).contains(&wanted))
             .map(|conversation| conversation.id)
             .collect::<Vec<_>>()
@@ -69,7 +128,9 @@ fn results(query: Signal<String>) -> impl IntoElement {
                         view().mx(px(-16.0)).child(each(
                             move || named.get(),
                             String::clone,
-                            |id: ReadSignal<String>, _| row(computed(move || chat::conversation(&id.get()))),
+                            move |id: ReadSignal<String>, _| {
+                                row(computed(move || chat::conversation(&id.get())), problem)
+                            },
                         )),
                     )
                 },
@@ -83,7 +144,7 @@ fn results(query: Signal<String>) -> impl IntoElement {
 }
 
 /// In small letters and without marks, so that "da nang" finds "Đà Nẵng".
-fn plain(text: &str) -> String {
+pub(crate) fn plain(text: &str) -> String {
     const LETTERS: [(char, &str); 7] = [
         ('a', "àáảãạăằắẳẵặâầấẩẫậ"),
         ('d', "đ"),
@@ -108,32 +169,91 @@ fn empty(error: Signal<Option<&'static str>>, load: impl Fn() + Copy + 'static) 
         .p_8()
         .gap_2()
         .items_center()
+        .child(when(
+            || chat::loaded() && chat::conversation_count() == 0,
+            || {
+                view()
+                    .size(px(96.0))
+                    .mb_2()
+                    .rounded(px(48.0))
+                    .items_center()
+                    .justify_center()
+                    .bg(move || theme().accent)
+                    .child(ui::icon(icons::CHAT_CIRCLE_DOTS_FILL, 48.0).text_color(move || theme().primary))
+            },
+        ))
         .child(ui::hint(move || match (chat::loaded(), error.get()) {
+            (true, _) if chat::conversation_count() > 0 => "Không có cuộc trò chuyện nào ở đây.",
             (true, _) => "Chưa có cuộc trò chuyện nào. Vào tab Bạn bè để tìm người quen.",
             (false, Some(problem)) => problem,
             (false, None) => "Đang tải…",
-        }))
+        }).text_center())
         .child(when(
             move || !chat::loaded() && error.get().is_some(),
             move || ui::text_button("Thử lại", load),
         ))
 }
 
-fn row(conversation: Memo<Option<Conversation>>) -> impl IntoElement {
+/// What can be done with a conversation, after a long press.
+async fn manage(of: Conversation) -> Result<(), ApiError> {
+    let mut sheet = alert_dialog().title(of.title.clone()).action_sheet();
+    if !of.archived {
+        sheet = sheet.action("pin", if of.pinned { "Bỏ ghim" } else { "Ghim lên đầu" });
+    }
+    if of.unread > 0 {
+        sheet = sheet.action("read", "Đánh dấu đã đọc");
+    }
+    // Nobody else writes there.
+    if !of.is_saved {
+        sheet = sheet.action("mute", if of.muted { "Bật thông báo" } else { "Tắt thông báo" });
+    }
+    sheet = sheet.action("archive", if of.archived { "Bỏ lưu trữ" } else { "Lưu trữ" });
+    let answer = sheet.cancel("cancel", "Hủy").show().await.ok().and_then(|answer| answer.action);
+    match answer.as_deref() {
+        Some("pin") => chat::mark(&of.id, !of.pinned, false).await,
+        Some("archive") => chat::mark(&of.id, false, !of.archived).await,
+        // The server knows which message is the last.
+        Some("read") => chat::mark_read(&of.id, i64::MAX).await,
+        Some("mute") => match if of.muted { Some(Some(0)) } else { quiet::ask().await } {
+            Some(minutes) => quiet::set(Some(&of.id), minutes).await,
+            None => Ok(()),
+        },
+        _ => Ok(()),
+    }
+}
+
+fn row(
+    conversation: Memo<Option<Conversation>>,
+    problem: Signal<Option<&'static str>>,
+) -> impl IntoElement {
+    let busy = signal(false);
+    let pinned = move || conversation.with(|c| c.as_ref().is_some_and(|c| c.pinned));
+    let draft = computed(move || {
+        conversation.with(|c| c.as_ref().filter(|c| c.unread == 0).map(|c| chat::draft(&c.id)).unwrap_or_default())
+    });
     let unread = move || conversation.with(|c| c.as_ref().map_or(0, |c| c.unread));
     let name = move || {
         conversation.with(|c| c.as_ref().map(|c| c.title.clone()).unwrap_or_default())
     };
+    let mentioned = move || conversation.with(|c| c.as_ref().is_some_and(|c| c.mentioned));
     let muted = move || conversation.with(|c| c.as_ref().is_some_and(|c| c.muted));
     let typing = computed(move || {
         conversation.with(|c| c.as_ref().map(|c| chat::typing(&c.id)).unwrap_or_default())
     });
-    button()
+    // Not a `button`, which knows no long press.
+    view()
+        .role(AccessibilityRole::Button)
         .flex_row()
         .items_center()
         .gap_3()
         .px_4()
-        .py_3()
+        .py(px(10.0))
+        .on_long_press(move || {
+            if let Some(of) = conversation.get_untracked() {
+                dismiss_keyboard();
+                ui::attempt(busy, problem, manage(of));
+            }
+        })
         .active(|s| s.bg(move || theme().muted))
         .on_press(move || {
             if let Some(conversation) = conversation.get_untracked() {
@@ -146,43 +266,73 @@ fn row(conversation: Memo<Option<Conversation>>) -> impl IntoElement {
             view()
                 .flex_1()
                 .min_w(px(0.0))
-                .gap_1()
+                .gap(px(3.0))
                 .child(
-                    text(name)
-                        .number_of_lines(1)
-                        .text_size(px(16.0))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(move || theme().foreground),
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_1()
+                        .child(
+                            text(name)
+                                .number_of_lines(1)
+                                .flex_shrink(1.0)
+                                .text_size(px(17.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(move || theme().foreground),
+                        )
+                        .child(when(muted, || {
+                            view().label("Đã tắt thông báo").child(
+                                ui::icon(icons::BELL_SLASH, 15.0).text_color(move || theme().muted_foreground),
+                            )
+                        })),
                 )
                 .child(
                     ui::hint(move || match typing.get() {
                         typing if !typing.is_empty() => typing,
+                        _ if draft.with(|draft| !draft.is_empty()) => {
+                            format!("Bản nháp: {}", draft.get().replace('\n', " "))
+                        }
                         _ => conversation.with(|c| c.as_ref().map(preview).unwrap_or_default()),
                     })
-                    .number_of_lines(1),
+                    .number_of_lines(1)
+                    .text_size(px(15.0))
+                    .style_when(move || unread() > 0, |s| s.font_weight(FontWeight::MEDIUM))
+                    .text_color(move || match (typing.with(String::is_empty), unread() > 0) {
+                        (false, _) => theme().primary,
+                        (_, true) => theme().foreground,
+                        _ => theme().muted_foreground,
+                    }),
                 ),
         )
         .child(
             view()
                 .flex_shrink_0()
                 .items_end()
-                .gap_1()
+                .gap(px(5.0))
+                .child(
+                    ui::hint(move || {
+                        conversation.with(|c| c.as_ref().map(|c| ui::short_time(&c.last_at)).unwrap_or_default())
+                    })
+                    .text_color(move || {
+                        if unread() > 0 && !muted() { theme().primary } else { theme().muted_foreground }
+                    }),
+                )
                 .child(
                     view()
                         .flex_row()
-                        .gap_1()
                         .items_center()
-                        .child(when(muted, || {
-                            view().label("Đã tắt thông báo").child(
-                                ui::icon(icons::BELL_SLASH, 15.0).text_color(move || theme().muted_foreground),
+                        .min_h(px(20.0))
+                        .gap_1()
+                        .child(when(pinned, || {
+                            view().label("Đã ghim").child(
+                                ui::icon(icons::PUSH_PIN_FILL, 16.0).text_color(move || theme().muted_foreground),
                             )
                         }))
-                        .child(ui::hint(move || {
-                            conversation
-                                .with(|c| c.as_ref().map(|c| ui::short_time(&c.last_at)).unwrap_or_default())
-                        })),
-                )
-                .child(when(move || unread() > 0, move || unread_badge(unread, muted))),
+                        .child(when(mentioned, || {
+                            view().label("Có người nhắc đến bạn").child(badge("@", || theme().primary))
+                        }))
+                        .child(when(move || unread() > 0, move || unread_badge(unread, muted))),
+                ),
         )
 }
 
@@ -190,12 +340,16 @@ fn unread_badge(
     unread: impl Fn() -> i64 + 'static,
     muted: impl Fn() -> bool + 'static,
 ) -> impl IntoElement {
-    let color = move || if muted() { theme().muted_foreground } else { theme().primary };
-    view().px_2().rounded(px(10.0)).bg(color).child(
-        text(move || match unread() {
-            count @ ..100 => count.to_string(),
-            _ => "99+".to_owned(),
-        })
+    let count = move || match unread() {
+        count @ ..100 => count.to_string(),
+        _ => "99+".to_owned(),
+    };
+    badge(count, move || if muted() { theme().muted_foreground } else { theme().primary })
+}
+
+fn badge(label: impl IntoReactive<SharedString>, color: impl Fn() -> AdaptiveColor + 'static) -> impl IntoElement {
+    view().min_w(px(21.0)).h(px(21.0)).items_center().justify_center().px(px(6.0)).rounded(px(10.5)).bg(color).child(
+        text(label)
         .text_xs()
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(move || theme().primary_foreground),
@@ -212,6 +366,7 @@ fn preview(conversation: &Conversation) -> String {
     match &conversation.last_sender_name {
         _ if conversation.last_event && mine => format!("Bạn {body}"),
         Some(name) if conversation.last_event => format!("{name} {body}"),
+        _ if conversation.is_saved => body.to_owned(),
         _ if mine => format!("Bạn: {body}"),
         Some(name) if conversation.is_group => format!("{name}: {body}"),
         _ => body.to_owned(),

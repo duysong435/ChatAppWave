@@ -14,7 +14,7 @@ const CHANGES: usize = 200;
 
 /// A message with its sender's name, for people no longer in the group.
 /// The text is stored encrypted: `message_text` opens it for who may read it.
-const MESSAGE: &str = "select=id,seq,conversation_id,sender_id,body:message_text,created_at,deleted_at,reply_to,reactions,attachment,is_event,sender:profiles!sender_id(display_name)";
+const MESSAGE: &str = "select=id,seq,conversation_id,sender_id,body:message_text,created_at,deleted_at,reply_to,reactions,attachment,is_event,edited_at,forwarded,expires_at,poll,votes,mentions,reminder,sender:profiles!sender_id(display_name)";
 
 const PROFILE: &str = "id,username,display_name,avatar_path";
 
@@ -61,8 +61,21 @@ impl Attachment {
     }
 }
 
+/// What a poll allows. Its words are the message's text: the question, then an
+/// option on each line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Poll {
+    /// Whether several options may be chosen.
+    pub(crate) multiple: bool,
+    #[serde(default)]
+    pub(crate) closed: bool,
+}
+
 /// A message in one line, as the server's lists say it.
-pub(crate) fn summary(body: &str, attachment: Option<&Attachment>) -> String {
+pub(crate) fn summary(body: &str, attachment: Option<&Attachment>, poll: Option<Poll>) -> String {
+    if poll.is_some() {
+        return format!("📊 {}", body.lines().next().unwrap_or_default());
+    }
     match attachment {
         None => body.to_owned(),
         Some(Attachment { kind: Kind::Image, .. }) if body.is_empty() => "📷 Ảnh".to_owned(),
@@ -129,6 +142,24 @@ pub(crate) struct Conversation {
     pub(crate) rules: Rules,
     #[serde(default)]
     pub(crate) pinned_id: Option<String>,
+    /// The user's messages to themselves.
+    #[serde(default)]
+    pub(crate) is_saved: bool,
+    /// Kept on top of the list by the user.
+    #[serde(default)]
+    pub(crate) pinned: bool,
+    /// Put away by the user.
+    #[serde(default)]
+    pub(crate) archived: bool,
+    /// After how many seconds new messages delete themselves.
+    #[serde(default)]
+    pub(crate) expire_after: Option<u32>,
+    /// An unread message names the user.
+    #[serde(default)]
+    pub(crate) mentioned: bool,
+    /// The name of its colors.
+    #[serde(default)]
+    pub(crate) theme: Option<String>,
 }
 
 /// What a group lets its ordinary members do.
@@ -167,6 +198,11 @@ impl Conversation {
     pub(crate) fn can_pin(&self) -> bool {
         !self.is_group || self.can_edit()
     }
+
+    /// Its timer and theme, which are everyone's.
+    pub(crate) fn can_set_up(&self) -> bool {
+        !self.is_group || self.can_edit()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -200,7 +236,44 @@ pub(crate) struct Row {
     #[serde(default)]
     pub(crate) is_event: bool,
     #[serde(default)]
+    pub(crate) edited_at: Option<String>,
+    #[serde(default)]
+    pub(crate) forwarded: bool,
+    /// When it deletes itself.
+    #[serde(default)]
+    pub(crate) expires_at: Option<String>,
+    #[serde(default)]
+    pub(crate) poll: Option<Poll>,
+    /// The options each user chose, counted from 0.
+    #[serde(default)]
+    pub(crate) votes: BTreeMap<String, Vec<usize>>,
+    /// The people it names, by id.
+    #[serde(default)]
+    pub(crate) mentions: Vec<String>,
+    /// The user's own words, which it was time to be told of.
+    #[serde(default)]
+    pub(crate) reminder: bool,
+    #[serde(default)]
     pub(crate) sender: Option<Sender>,
+}
+
+/// A message the server sends later.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub(crate) struct Scheduled {
+    pub(crate) id: String,
+    pub(crate) body: String,
+    pub(crate) send_at: String,
+    /// It could not be sent, and is not tried again.
+    pub(crate) failed: bool,
+}
+
+/// What a page says of itself.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub(crate) struct Preview {
+    pub(crate) title: String,
+    #[serde(default)]
+    pub(crate) description: String,
+    pub(crate) host: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -358,6 +431,31 @@ pub(crate) async fn check_in(token: &str) -> Result<Vec<Seen>, ApiError> {
     http::post("/rest/v1/rpc/check_in", Some(token), &json!({})).await
 }
 
+/// Whether friends see when the user is here.
+pub(crate) async fn activity_shown(token: &str) -> Result<bool, ApiError> {
+    http::post("/rest/v1/rpc/activity_shown", Some(token), &json!({})).await
+}
+
+pub(crate) async fn set_activity_shown(token: &str, shown: bool) -> Result<(), ApiError> {
+    call(token, "set_activity_shown", json!({ "p_shown": shown })).await
+}
+
+/// The names the user gave to others, by id.
+pub(crate) async fn nicknames(token: &str) -> Result<Vec<(String, String)>, ApiError> {
+    #[derive(Deserialize)]
+    struct Nickname {
+        other_id: String,
+        name: String,
+    }
+    let list: Vec<Nickname> = http::get("/rest/v1/nicknames?select=other_id,name", token).await?;
+    Ok(list.into_iter().map(|one| (one.other_id, one.name)).collect())
+}
+
+/// Calls somebody so for the user only; empty: by their own name again.
+pub(crate) async fn set_nickname(token: &str, user_id: &str, name: &str) -> Result<(), ApiError> {
+    call(token, "set_nickname", json!({ "p_user_id": user_id, "p_name": name })).await
+}
+
 // --- Devices ----------------------------------------------------------------
 
 /// Notifies this device of the user's messages from now on.
@@ -378,6 +476,32 @@ pub(crate) async fn conversations(token: &str) -> Result<Vec<Conversation>, ApiE
 pub(crate) async fn start_direct_chat(token: &str, user_id: &str) -> Result<String, ApiError> {
     let body = json!({ "p_user_id": user_id });
     http::post("/rest/v1/rpc/start_direct_chat", Some(token), &body).await
+}
+
+/// The conversation of the user with themselves, made the first time.
+pub(crate) async fn open_saved(token: &str) -> Result<String, ApiError> {
+    http::post("/rest/v1/rpc/open_saved", Some(token), &json!({})).await
+}
+
+/// Keeps a conversation on top of the user's list, puts it away, or neither.
+pub(crate) async fn mark_conversation(
+    token: &str,
+    conversation: &str,
+    pinned: bool,
+    archived: bool,
+) -> Result<(), ApiError> {
+    let body = json!({ "p_conversation_id": conversation, "p_pinned": pinned, "p_archived": archived });
+    call(token, "mark_conversation", body).await
+}
+
+/// The colors everyone in the conversation sees; `None`: the app's own.
+pub(crate) async fn set_theme(token: &str, conversation: &str, theme: Option<&str>) -> Result<(), ApiError> {
+    call(token, "set_theme", json!({ "p_conversation_id": conversation, "p_theme": theme })).await
+}
+
+/// New messages delete themselves after these seconds; `None`: they stay.
+pub(crate) async fn set_timer(token: &str, conversation: &str, seconds: Option<u32>) -> Result<(), ApiError> {
+    call(token, "set_timer", json!({ "p_conversation_id": conversation, "p_seconds": seconds })).await
 }
 
 pub(crate) async fn create_group(
@@ -594,20 +718,83 @@ pub(crate) async fn changed(token: &str, conversation: &str) -> Result<Vec<Row>,
     http::get(&path, token).await
 }
 
+/// A message to be stored.
+#[derive(Debug, Serialize)]
+pub(crate) struct NewMessage<'a> {
+    #[serde(rename = "p_id")]
+    pub(crate) id: &'a str,
+    #[serde(rename = "p_conversation_id")]
+    pub(crate) conversation: &'a str,
+    #[serde(rename = "p_body")]
+    pub(crate) body: &'a str,
+    #[serde(rename = "p_reply_to")]
+    pub(crate) reply_to: Option<&'a str>,
+    #[serde(rename = "p_attachment")]
+    pub(crate) attachment: Option<&'a Attachment>,
+    #[serde(rename = "p_forwarded")]
+    pub(crate) forwarded: bool,
+    #[serde(rename = "p_poll")]
+    pub(crate) poll: Option<Poll>,
+    #[serde(rename = "p_mentions")]
+    pub(crate) mentions: &'a [String],
+}
+
 /// Sends a message; the same `id` again returns the one already stored.
-pub(crate) async fn send_message(
+pub(crate) async fn send_message(token: &str, body: &NewMessage<'_>) -> Result<Row, ApiError> {
+    http::post("/rest/v1/rpc/send_message", Some(token), body).await
+}
+
+/// Has the server send a message at this time.
+pub(crate) async fn schedule_message(
     token: &str,
     id: &str,
     conversation: &str,
     body: &str,
-    reply_to: Option<&str>,
-    attachment: Option<&Attachment>,
-) -> Result<Row, ApiError> {
+    at: &str,
+    mentions: &[String],
+) -> Result<(), ApiError> {
     let body = json!({
-        "p_id": id, "p_conversation_id": conversation, "p_body": body, "p_reply_to": reply_to,
-        "p_attachment": attachment,
+        "p_id": id, "p_conversation_id": conversation, "p_body": body, "p_send_at": at, "p_mentions": mentions,
     });
-    http::post("/rest/v1/rpc/send_message", Some(token), &body).await
+    call(token, "schedule_message", body).await
+}
+
+/// The user's messages waiting to be sent here, the next one first.
+pub(crate) async fn my_scheduled(token: &str, conversation: &str) -> Result<Vec<Scheduled>, ApiError> {
+    http::post("/rest/v1/rpc/my_scheduled", Some(token), &json!({ "p_conversation_id": conversation })).await
+}
+
+pub(crate) async fn cancel_scheduled(token: &str, id: &str) -> Result<(), ApiError> {
+    call(token, "cancel_scheduled", json!({ "p_id": id })).await
+}
+
+/// Asks the server what a link leads to.
+pub(crate) async fn link_preview(token: &str, link: &str) -> Result<Preview, ApiError> {
+    http::post("/functions/v1/link-preview", Some(token), &json!({ "url": link })).await
+}
+
+/// Changes the words of an own message.
+pub(crate) async fn edit_message(token: &str, id: &str, body: &str) -> Result<(), ApiError> {
+    call(token, "edit_message", json!({ "p_id": id, "p_body": body })).await
+}
+
+/// Sets what the user chose in a poll; nothing takes the vote back.
+pub(crate) async fn vote(token: &str, id: &str, choices: &[usize]) -> Result<(), ApiError> {
+    call(token, "vote", json!({ "p_id": id, "p_choices": choices })).await
+}
+
+pub(crate) async fn close_poll(token: &str, id: &str) -> Result<(), ApiError> {
+    call(token, "close_poll", json!({ "p_id": id })).await
+}
+
+/// Files the user sent whose messages are gone.
+pub(crate) async fn lost_files(token: &str) -> Result<Vec<String>, ApiError> {
+    #[derive(Deserialize)]
+    struct Lost {
+        path: String,
+    }
+    let lost: Vec<Lost> = http::post("/rest/v1/rpc/lost_files", Some(token), &json!({})).await?;
+    Ok(lost.into_iter().map(|file| file.path).collect())
 }
 
 pub(crate) async fn recall_message(token: &str, id: &str) -> Result<(), ApiError> {

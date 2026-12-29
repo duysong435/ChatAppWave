@@ -14,31 +14,33 @@ use nsh_core::{
 };
 
 use crate::{
-    appearance, icons,
+    appearance, chat, icons,
     nav::{self, Route},
     people, quiet, session, ui,
 };
 
 pub(super) fn account() -> impl IntoElement {
     let error = signal(None::<&'static str>);
+    let opening = signal(false);
     ui::attempt(signal(false), error, me::refresh());
     let picture = computed(|| people::picture(&session::user_id()));
 
-    ui::tab_body(
+    ui::grouped_tab(
         view()
             .child(
                 button()
                     .on_press(|| nav::push(Route::Profile))
                     .items_center()
-                    .gap_3()
-                    .pt_4()
-                    .pb_4()
+                    .gap_1()
+                    .pb_2()
                     .active(|s| s.opacity(0.7))
-                    .child(ui::disc(me::name, picture, 120.0))
+                    .child(ui::disc(me::name, picture, 104.0))
                     .child(
                         text(me::name)
                             .number_of_lines(1)
-                            .text_size(px(28.0))
+                            .pt_2()
+                            .text_size(px(24.0))
+                            .font_weight(FontWeight::BOLD)
                             .text_color(move || theme().foreground),
                     )
                     .child(when(
@@ -47,71 +49,62 @@ pub(super) fn account() -> impl IntoElement {
                     )),
             )
             .child(ui::error_line(error))
-            .child(row(
-                icons::DEVICES,
-                "Thiết bị đăng nhập",
-                || "Xem và đăng xuất các thiết bị khác".to_owned(),
-                || nav::push(Route::Devices),
-            ))
-            .child(row(
-                icons::KEY,
-                "Tài khoản",
-                || "Email, mật khẩu, xóa tài khoản".to_owned(),
-                || nav::push(Route::Security),
-            ))
-            .child(row(
-                icons::LOCK,
-                "Quyền riêng tư",
-                || "Tài khoản đã chặn".to_owned(),
-                || nav::push(Route::Blocked),
-            ))
-            .child(notifications(error))
-            .child(row(
-                icons::CIRCLE_HALF,
+            .child(ui::card().child(ui::setting(
+                icons::BOOKMARK_SIMPLE_FILL,
+                ui::tile::BLUE,
+                "Tin nhắn đã lưu",
+                || "Ghi chú, ảnh và file cho riêng bạn".to_owned(),
+                move || {
+                    ui::attempt(opening, error, async {
+                        nav::open_room(&chat::open_saved().await?);
+                        Ok(())
+                    });
+                },
+            )))
+            .child(
+                ui::card()
+                    .child(ui::setting(
+                        icons::KEY_FILL,
+                        ui::tile::ORANGE,
+                        "Tài khoản",
+                        || "Email, mật khẩu, xóa tài khoản".to_owned(),
+                        || nav::push(Route::Security),
+                    ))
+                    .child(ui::setting(
+                        icons::LOCK_FILL,
+                        ui::tile::GREEN,
+                        "Quyền riêng tư",
+                        || "Trạng thái hoạt động, tài khoản đã chặn".to_owned(),
+                        || nav::push(Route::Blocked),
+                    ))
+                    .child(ui::setting(
+                        icons::DEVICES_FILL,
+                        ui::tile::TEAL,
+                        "Thiết bị đăng nhập",
+                        || "Xem và đăng xuất các thiết bị khác".to_owned(),
+                        || nav::push(Route::Devices),
+                    )),
+            )
+            .child(ui::card().child(notifications(error)).child(ui::setting(
+                icons::CIRCLE_HALF_FILL,
+                ui::tile::VIOLET,
                 "Giao diện",
                 || appearance::label().to_owned(),
                 || nav::push(Route::Theme),
-            ))
-            .child(row(
-                icons::SIGN_OUT,
+            )))
+            .child(ui::card().child(ui::setting(
+                icons::SIGN_OUT_FILL,
+                ui::tile::GRAY,
                 "Đăng xuất",
                 || "Tin chưa gửi được sẽ mất".to_owned(),
                 sign_out,
-            )),
+            ))),
     )
 }
 
 /// In the header: the way to the profile.
 pub(super) fn edit_button() -> impl IntoElement {
     ui::icon_button(icons::PENCIL_SIMPLE, "Sửa hồ sơ", || nav::push(Route::Profile))
-}
-
-/// A setting: its icon, its name, and what is in it or how it is set.
-fn row(
-    icon: &'static str,
-    title: &'static str,
-    note: impl Fn() -> String + 'static,
-    on_press: impl Fn() + 'static,
-) -> impl IntoElement {
-    button()
-        .on_press(on_press)
-        .accessibility_label(SharedString::from(title))
-        .flex_row()
-        .items_center()
-        .gap_5()
-        .px_2()
-        .py_3()
-        .rounded(move || theme().radius)
-        .active(|s| s.bg(move || theme().muted))
-        .child(ui::icon(icon, 26.0).text_color(move || theme().muted_foreground))
-        .child(
-            view()
-                .flex_1()
-                .min_w(px(0.0))
-                .gap_1()
-                .child(text(title).text_size(px(17.0)).text_color(move || theme().foreground))
-                .child(ui::hint(note)),
-        )
 }
 
 /// Whether notifications show. A press turns them off for a while or on again;
@@ -139,7 +132,7 @@ fn notifications(error: Signal<Option<&'static str>>) -> impl IntoElement {
     when(
         move || permission.get() != NotificationPermission::Unavailable,
         move || {
-            row(icons::BELL, "Thông báo", note, move || {
+            ui::setting(icons::BELL_FILL, ui::tile::RED, "Thông báo", note, move || {
                 if permission.get_untracked() == NotificationPermission::Granted {
                     ui::attempt(busy, error, async {
                         let minutes = match untracked(quiet::all) {

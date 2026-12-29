@@ -247,7 +247,7 @@ fn a_group_is_made_from_friends() -> Result<(), String> {
     app.type_text("text:Tên nhóm", "Nhóm Hè")?;
     // A request is not a friend yet.
     assert!(!app.shows("Minh"));
-    app.press("text:Chọn")?;
+    app.press("text:Lan")?;
     app.wait_for("text:Chọn bạn bè (1)")?;
     app.press("role:button[Tạo nhóm]")?;
     app.wait_for("Khỏe không?")
@@ -1005,10 +1005,23 @@ fn the_appearance_is_kept_across_a_restart() -> Result<(), String> {
     app.wait_for("text:Tối")
 }
 
+const SHOWN: (&str, u16, &str) = ("POST /rest/v1/rpc/activity_shown", 200, "true");
+
+#[test]
+fn the_activity_status_is_hidden() -> Result<(), String> {
+    let mut app = start(true, &[LIST, FRIENDS, ME, SHOWN, ("POST /rest/v1/rpc/set_activity_shown", 204, "")]);
+    open_tab(&mut app, ACCOUNT)?;
+    app.press("role:button[Quyền riêng tư]")?;
+    app.wait_for("role:switch[Trạng thái hoạt động]")?;
+    app.wait_for("Bạn bè thấy khi bạn đang hoạt động và lần cuối bạn mở app. Tắt đi thì bạn cũng không thấy của họ.")?;
+    app.press("role:switch[Trạng thái hoạt động]")?;
+    app.wait_for("Bạn bè không thấy khi nào bạn hoạt động, và bạn cũng không thấy của họ.")
+}
+
 #[test]
 fn a_blocked_person_is_unblocked_from_the_account() -> Result<(), String> {
     let people = r#"[{"id":"u4","username":"tam","display_name":"Tâm","state":"blocked"}]"#;
-    let mut app = start(true, &[LIST, ("POST /rest/v1/rpc/list_people", 200, people), ME, ("POST /rest/v1/rpc/set_blocked", 204, "")]);
+    let mut app = start(true, &[LIST, ("POST /rest/v1/rpc/list_people", 200, people), ME, SHOWN, ("POST /rest/v1/rpc/set_blocked", 204, "")]);
     open_tab(&mut app, ACCOUNT)?;
     app.press("role:button[Quyền riêng tư]")?;
     app.wait_for("text:Tâm")?;
@@ -1063,4 +1076,397 @@ fn a_wrong_phone_number_is_not_saved() -> Result<(), String> {
     app.type_text("text:Số điện thoại", "12")?;
     app.press("role:button[Lưu]")?;
     app.wait_for("text:Số điện thoại không đúng. Ví dụ: 0912 345 678.")
+}
+
+// --- Changing, forwarding, polls, saved messages, marks, timers, drafts -----
+
+const REFUSED: &str = r#"{"code":"CW009"}"#;
+const NOT_ALLOWED: &str = "Trưởng nhóm chưa cho thành viên làm việc này.";
+
+/// A time as the server writes it, this many seconds from now.
+fn in_seconds(seconds: i64) -> String {
+    (chrono::Utc::now() + chrono::Duration::seconds(seconds)).to_rfc3339()
+}
+
+/// A message of Lan's conversation, with `more` said of it.
+fn message(id: &str, seq: i64, sender: &str, body: &str, at: &str, more: &str) -> String {
+    let body = serde_json::to_string(body).unwrap();
+    format!(
+        r#"{{"id":"{id}","seq":{seq},"conversation_id":"c1","sender_id":"{sender}","body":{body},"created_at":"{at}"{more}}}"#
+    )
+}
+
+fn history(messages: &[String]) -> String {
+    format!("[{}]", messages.join(","))
+}
+
+#[test]
+fn an_own_message_is_changed_and_the_draft_comes_back() -> Result<(), String> {
+    let lan = message("m1", 1, "u2", "Khỏe không?", &in_seconds(-120), "");
+    let sent = in_seconds(-60);
+    let mine = message("m2", 2, "me", "Mình kho", &sent, "");
+    let old = message("m0", 0, "me", "Xưa rồi", &in_seconds(-60 * 60 * 49), "");
+    let rows = history(&[mine, lan, old]);
+    let mut app = start(true, &[LIST, FRIENDS, READ, ("GET /rest/v1/messages*", 200, &rows), ("POST /rest/v1/rpc/edit_message", 204, "")]);
+    open_lan(&mut app)?;
+    // Neither others' nor old ones.
+    for other in ["Khỏe không?", "Xưa rồi"] {
+        app.long_press(other)?;
+        app.wait_for("role:button[Trả lời]")?;
+        assert!(!app.shows("role:button[Sửa]"), "{other}");
+        app.back()?;
+    }
+    app.type_text("text:Nhắn tin", "dở dang")?;
+    app.long_press("Mình kho")?;
+    app.press("role:button[Sửa]")?;
+    app.wait_for("Đang sửa tin nhắn")?;
+    app.type_text("text:Mình kho", "ẻ")?;
+    app.press("role:button[Gửi]")?;
+    app.wait_for("Mình khoẻ")?;
+    app.wait_for_gone("Đang sửa tin nhắn", SOON)?;
+    app.wait_for("dở dang")?;
+    app.wait_for(&*format!("text:{} · Đã sửa", crate::ui::hour(&sent)))
+}
+
+#[test]
+fn a_change_that_is_refused_stays_in_the_field() -> Result<(), String> {
+    let rows = history(&[message("m2", 2, "me", "Khỏe không?", &in_seconds(-60), "")]);
+    let mut app = start(true, &[LIST, FRIENDS, READ, ("GET /rest/v1/messages*", 200, &rows), ("POST /rest/v1/rpc/edit_message", 400, r#"{"code":"CW013"}"#)]);
+    open_lan(&mut app)?;
+    app.long_press("Khỏe không?")?;
+    app.press("role:button[Sửa]")?;
+    app.press("role:button[Gửi]")?;
+    app.wait_for("Chỉ sửa được tin trong 48 giờ sau khi gửi.")?;
+    assert!(app.shows("Đang sửa tin nhắn"));
+    app.press("role:button[Bỏ]")?;
+    app.wait_for_gone("Đang sửa tin nhắn", SOON)
+}
+
+#[test]
+fn a_message_is_sent_on_to_a_group() -> Result<(), String> {
+    let copy = message("x", 9, "me", "Khỏe không?", &in_seconds(0), r#","forwarded":true"#).replace("\"c1\"", "\"g1\"");
+    let mut app = start(true, &[LIST, FRIENDS, READ, IN_GROUP, HISTORY, ("POST /rest/v1/rpc/send_message", 200, &copy)]);
+    open_lan(&mut app)?;
+    app.long_press("Khỏe không?")?;
+    app.press("role:button[Chuyển tiếp]")?;
+    app.wait_for("Chọn nơi gửi đến")?;
+    app.press("role:button[Nhóm Hè]")?;
+    app.press("role:button[Gửi đến 1 nơi]")?;
+    app.wait_for_gone("Gửi đến 1 nơi", SOON)?;
+    app.back()?;
+    app.wait_for("text:Bạn: Khỏe không?")
+}
+
+#[test]
+fn a_file_sent_on_is_copied_on_the_server() -> Result<(), String> {
+    let file = |path: &str| format!(r#","attachment":{{"kind":"file","path":"{path}","name":"cv.pdf","size":2048,"mime":"application/pdf"}}"#);
+    let rows = history(&[message("m1", 1, "u2", "Khỏe không?", &in_seconds(-90), ""), message("m2", 2, "u2", "", &in_seconds(-60), &file("c1/m2"))]);
+    let refused = [LIST, FRIENDS, READ, IN_GROUP, ("GET /rest/v1/messages*", 200, &*rows), ("POST /storage/v1/object/copy", 403, "{}"), ("POST /rest/v1/rpc/send_message", 503, "{}")];
+    let mut app = start(true, &refused);
+    open_lan(&mut app)?;
+    app.long_press("cv.pdf")?;
+    app.press("role:button[Chuyển tiếp]")?;
+    app.press("role:button[Lan]")?;
+    app.press("role:button[Gửi đến 1 nơi]")?;
+    // Refused by the copy; the message itself would be tried again.
+    app.wait_for("Chưa gửi được. Chạm để gửi lại.")?;
+    app.wait_for("Đã chuyển tiếp")
+}
+
+fn with_saved() -> String {
+    let saved = r#",{"id":"s1","is_group":false,"title":"Tin nhắn đã lưu","is_owner":false,"member_count":1,"peer_id":null,"peer_read_seq":null,"last_body":"mua sữa","last_deleted":false,"last_sender_id":"me","last_sender_name":"Tôi","last_at":"2026-12-28T08:00:00+00:00","unread":0,"is_saved":true}]"#;
+    format!("{}{saved}", CONVERSATIONS.strip_suffix(']').unwrap())
+}
+
+#[test]
+fn saved_messages_open_from_the_account_and_take_a_message() -> Result<(), String> {
+    let copy = message("x", 9, "me", "Khỏe không?", &in_seconds(0), r#","forwarded":true"#).replace("\"c1\"", "\"s1\"");
+    let list = with_saved();
+    let mut app = start(true, &[("POST /rest/v1/rpc/list_conversations", 200, &list), FRIENDS, READ, HISTORY, ("POST /rest/v1/rpc/send_message", 200, &copy)]);
+    app.wait_for("text:mua sữa")?;
+    open_lan(&mut app)?;
+    app.long_press("Khỏe không?")?;
+    app.press("role:button[Lưu lại]")?;
+    app.wait_for("Đã lưu vào Tin nhắn đã lưu.")?;
+    app.back()?;
+    app.wait_for_gone("text:mua sữa", SOON)?;
+    open_tab(&mut app, ACCOUNT)?;
+    app.press("role:button[Tin nhắn đã lưu]")?;
+    app.wait_for("text:Nhắn tin")?;
+    assert!(!app.shows("role:button[Gọi thoại]"));
+    Ok(())
+}
+
+#[test]
+fn a_poll_is_voted_on_and_ended() -> Result<(), String> {
+    let poll = message("m1", 1, "me", "Khỏe không?\nCó\nKhông", &in_seconds(-60), r#","poll":{"multiple":false,"options":2,"closed":false},"votes":{"u2":[1]}"#);
+    let rows = history(&[poll]);
+    let mut app = start(true, &[LIST, FRIENDS, READ, ("GET /rest/v1/messages*", 200, &rows), ("POST /rest/v1/rpc/vote", 204, ""), ("POST /rest/v1/rpc/close_poll", 204, "")]);
+    open_lan(&mut app)?;
+    app.wait_for("text:1 người đã chọn")?;
+    // Held, an option is not chosen.
+    app.long_press("role:button[Có, 0 người chọn]")?;
+    app.wait_for("role:button[Chuyển tiếp]")?;
+    app.back()?;
+    app.wait_for_gone("role:button[Chuyển tiếp]", SOON)?;
+    app.press("role:button[Có, 0 người chọn]")?;
+    app.wait_for("role:button[Có, 1 người chọn, bạn đã chọn]")?;
+    app.wait_for("text:2 người đã chọn")?;
+    // Another option in its place, then none.
+    app.press("role:button[Không, 1 người chọn]")?;
+    app.wait_for("role:button[Không, 2 người chọn, bạn đã chọn]")?;
+    app.press("role:button[Không, 2 người chọn, bạn đã chọn]")?;
+    app.wait_for("text:1 người đã chọn")?;
+    app.long_press("Khỏe không?")?;
+    app.press("role:button[Kết thúc bình chọn]")?;
+    app.wait_for("text:Đã kết thúc · 1 người đã chọn")
+}
+
+#[test]
+fn a_poll_is_asked_in_a_group() -> Result<(), String> {
+    let mut app = start(true, &[LIST, FRIENDS, READ, IN_GROUP, HISTORY, ("POST /rest/v1/rpc/send_message", 503, "{}")]);
+    open_group(&mut app)?;
+    choose(&mut app, "Bình chọn");
+    app.press("role:button[Gửi ảnh hoặc file]")?;
+    app.type_text("text:Câu hỏi", "Ăn gì?")?;
+    app.type_text("text:Lựa chọn 1", "Phở")?;
+    app.press("role:button[Thêm lựa chọn]")?;
+    app.type_text("text:Lựa chọn 3", "Bún")?;
+    app.press("role:button[Gửi bình chọn]")?;
+    app.wait_for("Ăn gì?")?;
+    app.wait_for("Phở")?;
+    app.wait_for("Bún")?;
+    app.wait_for("Chưa ai chọn")
+}
+
+#[test]
+fn messages_delete_themselves_and_the_timer_is_set() -> Result<(), String> {
+    let sent = in_seconds(-30);
+    let rows = history(&[
+        message("m1", 1, "u2", "Khỏe không?", &in_seconds(-60), ""),
+        message("m2", 2, "u2", "Mật khẩu là 1234", &sent, &format!(r#","expires_at":"{}""#, in_seconds(3))),
+    ]);
+    let storage = signed_in();
+    let mut app = launch(storage.clone(), &[LIST, FRIENDS, READ, ("GET /rest/v1/messages*", 200, &rows), ("POST /rest/v1/rpc/set_timer", 400, REFUSED)]);
+    open_lan(&mut app)?;
+    app.wait_for("Mật khẩu là 1234")?;
+    app.wait_for(&*format!("text:{} · Tự xóa", crate::ui::hour(&sent)))?;
+    app.wait_for_gone("Mật khẩu là 1234", Duration::from_secs(10))?;
+    assert!(app.shows("Khỏe không?"));
+    assert!(!storage.entries()["chat:thread:c1"].contains("1234"));
+    app.press("role:button[Chi tiết]")?;
+    choose(&mut app, "1 ngày");
+    app.press("role:button[Tin nhắn tự xóa: Tắt]")?;
+    app.wait_for(NOT_ALLOWED)
+}
+
+#[test]
+fn a_conversation_has_its_theme() -> Result<(), String> {
+    let list = CONVERSATIONS.replace(r#""title":"Lan""#, r#""theme":"ocean","title":"Lan""#);
+    let mut app = start(true, &[("POST /rest/v1/rpc/list_conversations", 200, &list), FRIENDS, READ, HISTORY, ("POST /rest/v1/rpc/set_theme", 400, REFUSED)]);
+    open_lan(&mut app)?;
+    app.press("role:button[Chi tiết]")?;
+    app.press("role:button[Chủ đề: Đại dương]")?;
+    app.wait_for("Dùng luôn nhé 😍")?;
+    app.press("role:radio[Hoa hồng]")?;
+    app.wait_for(NOT_ALLOWED)
+}
+
+#[test]
+fn conversations_are_filtered_kept_on_top_and_put_away() -> Result<(), String> {
+    let list = CONVERSATIONS.replace(r#""title":"Nhóm Hè""#, r#""archived":true,"title":"Nhóm Hè""#).replace(r#""title":"Lan""#, r#""pinned":true,"title":"Lan""#);
+    let mut app = start(true, &[("POST /rest/v1/rpc/list_conversations", 200, &list), FRIENDS, ("POST /rest/v1/rpc/mark_conversation", 400, REFUSED)]);
+    app.wait_for("Chào bạn")?;
+    app.wait_for("Đã ghim")?;
+    assert!(!app.shows("Nhóm Hè"));
+    app.press("role:button[Lưu trữ]")?;
+    app.wait_for("Nhóm Hè")?;
+    assert!(!app.shows("Chào bạn"));
+    app.press("role:button[Nhóm]")?;
+    app.wait_for("Không có cuộc trò chuyện nào ở đây.")?;
+    app.press("role:button[Chưa đọc]")?;
+    app.wait_for("Chào bạn")?;
+    choose(&mut app, "Bỏ ghim");
+    app.long_press("Chào bạn")?;
+    app.wait_for(NOT_ALLOWED)
+}
+
+#[test]
+fn a_draft_is_kept_across_a_restart() -> Result<(), String> {
+    let storage = signed_in();
+    let routes = [LIST, FRIENDS, READ, HISTORY];
+    let mut app = launch(storage.clone(), &routes);
+    open_lan(&mut app)?;
+    app.type_text("text:Nhắn tin", "Mai mình")?;
+    app.back()?;
+    app.wait_for("text:Bản nháp: Mai mình")?;
+    // Nothing on screen says when it is saved.
+    let _ = app.wait_until("the draft is saved", Duration::from_secs(1), |_| false);
+    assert!(storage.entries()["chat:drafts"].contains("Mai mình"));
+    drop(app);
+    let mut app = launch(storage, &routes);
+    app.wait_for("Lan")?;
+    app.press("Lan")?;
+    app.wait_for("Mai mình")
+}
+
+// --- Naming people, messages for later, nicknames, links, large emoji -------
+
+const NO_CONTENT: (u16, &str) = (204, "");
+
+#[test]
+fn a_person_is_named_in_a_group() -> Result<(), String> {
+    let storage = signed_in();
+    let mut app = launch(storage.clone(), &[LIST, FRIENDS, READ, IN_GROUP, HISTORY, ("POST /rest/v1/rpc/send_message", 503, "{}")]);
+    open_group(&mut app)?;
+    app.type_text("text:Nhắn tin", "chào @l")?;
+    app.press("role:button[Nhắc Lan]")?;
+    app.wait_for("chào @Lan ")?;
+    app.wait_for_gone("role:button[Nhắc Lan]", SOON)?;
+    app.press("role:button[Gửi]")?;
+    app.wait_for("Chờ kết nối, sẽ tự gửi lại.")?;
+    let unsent: serde_json::Value = serde_json::from_str(&storage.entries()["chat:unsent"]).unwrap();
+    assert_eq!(unsent[0]["mentions"], serde_json::json!(["u2"]));
+    Ok(())
+}
+
+#[test]
+fn being_named_shows_in_the_list() -> Result<(), String> {
+    let list = CONVERSATIONS.replace(r#""title":"Nhóm Hè""#, r#""mentioned":true,"title":"Nhóm Hè""#);
+    let mut app = start(true, &[("POST /rest/v1/rpc/list_conversations", 200, &list), FRIENDS]);
+    app.wait_for("Có người nhắc đến bạn")?;
+    assert_eq!(app.screen().count("text:@")?, 1);
+    Ok(())
+}
+
+const WAITING: &str = r#"[{"id":"w1","body":"Chúc mừng sinh nhật","send_at":"2099-01-01T01:00:00+00:00","failed":false},{"id":"w2","body":"Hỏng rồi","send_at":"2026-01-01T01:00:00+00:00","failed":true}]"#;
+
+#[test]
+fn messages_for_later_are_listed_and_cancelled() -> Result<(), String> {
+    let mut app = start(true, &[
+        LIST, FRIENDS, READ, HISTORY,
+        ("POST /rest/v1/rpc/my_scheduled", 200, WAITING),
+        ("POST /rest/v1/rpc/cancel_scheduled", NO_CONTENT.0, NO_CONTENT.1),
+    ]);
+    open_lan(&mut app)?;
+    app.press("text:2 tin hẹn giờ")?;
+    app.wait_for("text:Đang chờ (2)")?;
+    app.wait_for("Chúc mừng sinh nhật")?;
+    app.wait_for("Không gửi được. Có thể bạn không còn quyền nhắn ở đây.")?;
+    app.press("role:button[Hủy] >> nth=0")?;
+    app.wait_for("text:Đang chờ (1)")?;
+    app.wait_for_gone("Chúc mừng sinh nhật", SOON)
+}
+
+#[test]
+fn a_draft_becomes_a_message_for_later() -> Result<(), String> {
+    let mut app = start(true, &[
+        LIST, FRIENDS, READ, HISTORY,
+        ("POST /rest/v1/rpc/my_scheduled", 200, WAITING),
+        ("POST /rest/v1/rpc/schedule_message", NO_CONTENT.0, NO_CONTENT.1),
+    ]);
+    open_lan(&mut app)?;
+    app.type_text("text:Nhắn tin", "Mai nhé")?;
+    choose(&mut app, "Hẹn giờ gửi");
+    app.press("role:button[Gửi ảnh hoặc file]")?;
+    app.wait_for("Mai nhé")?;
+    app.press("role:button[Sáng mai 8:00]")?;
+    app.press("role:button[Thêm giờ]")?;
+    app.press("role:button[Gửi lúc 09:00, ngày mai]")?;
+    app.wait_for("text:Nội dung tin nhắn")?;
+    app.back()?;
+    // Not left in the field to be sent twice.
+    app.wait_for("text:Nhắn tin")
+}
+
+#[test]
+fn too_many_messages_for_later_are_refused() -> Result<(), String> {
+    let refused = r#"{"code":"CW014"}"#;
+    let mut app = start(true, &[LIST, FRIENDS, READ, HISTORY, ("POST /rest/v1/rpc/my_scheduled", 200, "[]"), ("POST /rest/v1/rpc/schedule_message", 400, refused)]);
+    open_lan(&mut app)?;
+    app.type_text("text:Nhắn tin", "Mai nhé")?;
+    choose(&mut app, "Hẹn giờ gửi");
+    app.press("role:button[Gửi ảnh hoặc file]")?;
+    app.press("role:button[Sáng mai 8:00]")?;
+    app.press("role:button[Gửi lúc 08:00, ngày mai]")?;
+    app.wait_for("Bạn có quá nhiều tin đang hẹn giờ. Hủy bớt rồi thử lại.")?;
+    // Still there to be sent now.
+    app.wait_for("Mai nhé")
+}
+
+#[test]
+fn a_message_is_to_be_reminded_of() -> Result<(), String> {
+    let list = with_saved();
+    let mut app = start(true, &[("POST /rest/v1/rpc/list_conversations", 200, &list), FRIENDS, READ, HISTORY, ("POST /rest/v1/rpc/my_scheduled", 200, "[]")]);
+    open_lan(&mut app)?;
+    app.long_press("Khỏe không?")?;
+    app.press("role:button[Nhắc tôi]")?;
+    app.wait_for("text:Nhắc hẹn")?;
+    app.wait_for("⏰ Lan: Khỏe không?")?;
+    app.press("role:button[Sáng mai 8:00]")?;
+    app.wait_for("role:button[Nhắc lúc 08:00, ngày mai]")
+}
+
+const CALLED: (&str, u16, &str) = ("GET /rest/v1/nicknames*", 200, r#"[{"other_id":"u2","name":"Bé Lan"}]"#);
+
+#[test]
+fn a_nickname_is_given_and_shown() -> Result<(), String> {
+    let mut app = start(true, &[LIST, FRIENDS, READ, HISTORY, ("POST /rest/v1/rpc/set_nickname", NO_CONTENT.0, NO_CONTENT.1)]);
+    open_lan(&mut app)?;
+    app.press("role:button[Chi tiết]")?;
+    assert!(!app.shows("Lưu biệt danh"));
+    app.type_text("text:Biệt danh", "Bé Lan")?;
+    app.press("role:button[Lưu biệt danh]")?;
+    app.wait_for_gone("Lưu biệt danh", SOON)?;
+    // The button went before the work was over: the next press must work too.
+    app.type_text("text:Bé Lan", " ơi")?;
+    app.press("role:button[Lưu biệt danh]")?;
+    app.wait_for_gone("Lưu biệt danh", SOON)?;
+    app.clear("text:Bé Lan ơi")?;
+    app.type_text("text:Biệt danh", "Bé Lan")?;
+    app.press("role:button[Lưu biệt danh]")?;
+    app.wait_for_gone("Lưu biệt danh", SOON)?;
+    app.back()?;
+    app.back()?;
+    open_tab(&mut app, FRIENDS_TAB)?;
+    app.wait_for("text:Bé Lan")?;
+    app.wait_for("text:@lan · Lan")
+}
+
+#[test]
+fn members_go_by_their_nicknames() -> Result<(), String> {
+    let mut app = start(true, &[LIST, FRIENDS, READ, IN_GROUP, HISTORY, CALLED]);
+    open_group(&mut app)?;
+    app.wait_for("text:Bé Lan")?;
+    app.press("role:button[Chi tiết]")?;
+    app.wait_for("text:Bé Lan")
+}
+
+#[test]
+fn a_link_shows_what_it_leads_to() -> Result<(), String> {
+    let rows = history(&[
+        message("m1", 1, "u2", "Khỏe không?", &in_seconds(-90), ""),
+        message("m2", 2, "u2", "xem https://a.vn/x nhé", &in_seconds(-60), ""),
+    ]);
+    let page = r#"{"title":"Bài hay","description":"Đọc đi","host":"a.vn"}"#;
+    let mut app = start(true, &[LIST, FRIENDS, READ, ("GET /rest/v1/messages*", 200, &rows), ("POST /functions/v1/link-preview", 200, page)]);
+    open_lan(&mut app)?;
+    app.wait_for("text:Bài hay")?;
+    app.wait_for("text:a.vn")?;
+    // Held, it is a message as any other.
+    app.long_press("text:Bài hay")?;
+    app.wait_for("role:button[Chuyển tiếp]")
+}
+
+#[test]
+fn an_emoji_is_sent_with_one_press() -> Result<(), String> {
+    let mut app = start(true, &[LIST, FRIENDS, READ, HISTORY, ("POST /rest/v1/rpc/send_message", 503, "{}")]);
+    open_lan(&mut app)?;
+    app.press("role:button[Biểu cảm]")?;
+    app.press("text:🎉")?;
+    app.wait_for("Chờ kết nối, sẽ tự gửi lại.")?;
+    assert_eq!(app.screen().count("text:🎉")?, 2);
+    // Back closes the emoji, then the conversation.
+    app.back()?;
+    app.wait_until("one is left", SOON, |app| app.count("text:🎉").is_ok_and(|count| count == 1))
 }

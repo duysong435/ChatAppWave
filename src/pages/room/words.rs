@@ -1,0 +1,143 @@
+//! The words of a bubble: names stand out, links open, and a few emoji alone
+//! are large.
+
+use nsh_base::theme;
+use nsh_core::prelude::*;
+
+use crate::{
+    chat::{
+        self, Message,
+        words::{Piece, address, only_emoji, pieces},
+    },
+    preview, ui,
+};
+
+/// `alone`: nothing else is in the bubble.
+pub(super) fn is_large(message: &Message) -> bool {
+    !message.recalled
+        && !message.forwarded
+        && message.reply_to.is_none()
+        && message.attachment.is_none()
+        && message.poll.is_none()
+        && only_emoji(&message.body)
+}
+
+/// `hold`: what a long press on the bubble does. A link takes the presses on it,
+/// so it has to be told.
+pub(super) fn content(
+    message: Memo<Option<Message>>,
+    mine: Memo<bool>,
+    large: Memo<bool>,
+    hold: impl Fn() + Copy + 'static,
+    error: Signal<Option<&'static str>>,
+) -> impl IntoElement {
+    let recalled = move || message.with(|m| m.as_ref().is_some_and(|m| m.recalled));
+    let color = move || match (recalled(), mine.get()) {
+        (true, _) => theme().muted_foreground,
+        (_, true) => ui::on_wave(),
+        _ => theme().card_foreground,
+    };
+    // Empty while it is all plain.
+    let parts = computed(move || {
+        let parts = message.with(|m| {
+            m.as_ref().filter(|m| !m.recalled).map(|m| pieces(&m.body, &chat::names_in(m))).unwrap_or_default()
+        });
+        if parts.iter().all(|part| matches!(part, Piece::Plain(_))) { Vec::new() } else { parts }
+    });
+    let link = computed(move || {
+        parts.with(|parts| {
+            parts.iter().find_map(|part| match part {
+                Piece::Link(link) => Some(address(link)),
+                _ => None,
+            })
+        })
+    });
+    let rich = move || {
+        dynamic(move || {
+            let mut line = text("").text_size(px(16.0)).text_color(color);
+            for part in parts.get() {
+                line = line.child(match part {
+                    Piece::Plain(words) => text(words),
+                    Piece::Name(name) => text(name).font_weight(FontWeight::BOLD),
+                    Piece::Link(link) => {
+                        let leads_to = address(&link);
+                        text(link).underline().on_press(move || open(leads_to.clone(), error)).on_long_press(hold)
+                    }
+                });
+            }
+            line.into_element()
+        })
+    };
+    view()
+        .flex_shrink(1.0)
+        .max_w_full()
+        .child(
+            when(move || parts.with(|parts| !parts.is_empty()), rich).otherwise(move || {
+                text(move || {
+                    if recalled() {
+                        return "Tin nhắn đã thu hồi".into();
+                    }
+                    message.with(|m| m.as_ref().map(|m| m.body.clone()).unwrap_or_default())
+                })
+                .text_size(move || if large.get() { px(44.0) } else { px(16.0) })
+                .text_color(color)
+            }),
+        )
+        .child(card(link, color, hold, error))
+}
+
+/// What the first link leads to, once that is known.
+fn card(
+    link: Memo<Option<String>>,
+    color: impl Fn() -> AdaptiveColor + Copy + 'static,
+    hold: impl Fn() + Copy + 'static,
+    error: Signal<Option<&'static str>>,
+) -> impl IntoElement {
+    effect(move || {
+        if let Some(link) = link.get() {
+            preview::want(link);
+        }
+    });
+    let of = computed(move || link.with(|link| link.as_ref().and_then(|link| preview::of(link))));
+    let said = move |what: fn(&preview::Preview) -> &str| {
+        move || of.with(|of| of.as_ref().map(|of| what(of).to_owned()).unwrap_or_default())
+    };
+    when(
+        move || of.with(Option::is_some),
+        move || {
+            view()
+                .role(AccessibilityRole::Link)
+                .mt_2()
+                .pl_3()
+                .border_l(px(2.0))
+                .border_color(color)
+                .active(|s| s.opacity(0.6))
+                .on_press(move || {
+                    if let Some(link) = link.get_untracked() {
+                        open(link, error);
+                    }
+                })
+                .on_long_press(hold)
+                .child(text(said(|of| &of.host)).text_xs().opacity(0.75).text_color(color))
+                .child(
+                    text(said(|of| &of.title))
+                        .text_sm()
+                        .number_of_lines(2)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(color),
+                )
+                .child(when(
+                    move || of.with(|of| of.as_ref().is_some_and(|of| !of.description.is_empty())),
+                    move || text(said(|of| &of.description)).text_sm().number_of_lines(3).opacity(0.85).text_color(color),
+                ))
+        },
+    )
+}
+
+fn open(link: String, error: Signal<Option<&'static str>>) {
+    spawn(async move {
+        if !open_url(link).await {
+            let _ = error.try_set(Some("Không mở được liên kết này."));
+        }
+    });
+}

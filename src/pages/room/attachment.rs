@@ -5,23 +5,28 @@ use nsh_core::prelude::*;
 
 use crate::{
     icons,
+    look::Look,
     media::{self, File},
     nav::{self, Route},
     supabase::db::{Attachment, Kind},
-    ui,
+    ui::{self, ink},
 };
 
 /// The largest a picture is in a bubble.
 const WIDTH: f64 = 220.0;
 const HEIGHT: f64 = 300.0;
 
-pub(super) fn content(attachment: Memo<Option<Attachment>>, mine: Memo<bool>) -> impl IntoElement {
+pub(super) fn content(
+    attachment: Memo<Option<Attachment>>,
+    mine: Memo<bool>,
+    look: Memo<Look>,
+) -> impl IntoElement {
     dynamic(move || match attachment.get() {
         None => view().into_element(),
         Some(attachment) => match attachment.kind {
             Kind::Image => picture(attachment).into_element(),
-            Kind::Voice => voice(&attachment, mine).into_element(),
-            Kind::File => file(&attachment, mine).into_element(),
+            Kind::Voice => voice(&attachment, mine, look).into_element(),
+            Kind::File => file(&attachment, mine, look).into_element(),
         },
     })
 }
@@ -95,12 +100,26 @@ fn line(label: impl IntoReactive<SharedString>, mine: Memo<bool>) -> Text {
     text(label).text_size(px(16.0)).text_color(ink(mine))
 }
 
-/// The color of what is written in a bubble.
-fn ink(mine: Memo<bool>) -> impl Fn() -> AdaptiveColor + Copy + 'static {
-    move || if mine.get() { theme().primary_foreground } else { theme().foreground }
+/// What a file is, or does when pressed, on a disc.
+fn emblem(
+    source: impl Fn() -> &'static str + 'static,
+    mine: Memo<bool>,
+    look: Memo<Look>,
+) -> impl IntoElement {
+    view()
+        .size(px(40.0))
+        .flex_shrink_0()
+        .rounded(px(20.0))
+        .items_center()
+        .justify_center()
+        .bg(move || if mine.get() { ui::on_wave().opacity(0.22) } else { look.get().soft() })
+        .child(
+            ui::changing_icon(source, 21.0)
+                .text_color(move || if mine.get() { ui::on_wave() } else { look.get().strong() }),
+        )
 }
 
-fn voice(attachment: &Attachment, mine: Memo<bool>) -> impl IntoElement {
+fn voice(attachment: &Attachment, mine: Memo<bool>, look: Memo<Look>) -> impl IntoElement {
     media::want(attachment);
     let id = attachment.message_id().to_owned();
     let length = ui::clock(attachment.duration.unwrap_or(0.0));
@@ -121,16 +140,16 @@ fn voice(attachment: &Attachment, mine: Memo<bool>) -> impl IntoElement {
         .flex_row()
         .items_center()
         .gap_2()
-        .child(ui::changing_icon(sign, 20.0).text_color(ink(mine)))
+        .child(emblem(sign, mine, look))
         .child(line(words, mine).flex_shrink(1.0))
 }
 
-fn file(attachment: &Attachment, mine: Memo<bool>) -> impl IntoElement {
+fn file(attachment: &Attachment, mine: Memo<bool>, look: Memo<Look>) -> impl IntoElement {
     view()
         .flex_row()
         .items_center()
         .gap_2()
-        .child(ui::icon(icons::FILE_TEXT, 26.0).text_color(ink(mine)))
+        .child(emblem(|| icons::FILE_TEXT, mine, look))
         .child(
             view()
                 .flex_shrink(1.0)

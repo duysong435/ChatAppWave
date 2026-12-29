@@ -37,6 +37,33 @@ fn pictures() -> Signal<Pictures> {
     global::<Pictures>()
 }
 
+/// How the user calls others, by id.
+#[derive(Clone, Default)]
+struct Nicknames(HashMap<String, String>);
+
+fn nicknames() -> Signal<Nicknames> {
+    global::<Nicknames>()
+}
+
+/// The name the user gave to somebody, if they did.
+pub(crate) fn nickname(user_id: &str) -> Option<String> {
+    nicknames().with(|names| names.0.get(user_id).cloned())
+}
+
+/// Calls somebody so for the user only; empty: by their own name again.
+pub(crate) async fn set_nickname(user_id: &str, name: &str) -> Result<(), ApiError> {
+    let name = name.trim();
+    db::set_nickname(&session::token().await?, user_id, name).await?;
+    nicknames().update(|names| {
+        if name.is_empty() {
+            names.0.remove(user_id);
+        } else {
+            names.0.insert(user_id.to_owned(), name.to_owned());
+        }
+    });
+    Ok(())
+}
+
 fn state() -> Signal<People> {
     global::<People>()
 }
@@ -45,6 +72,7 @@ pub(crate) fn reset() {
     state().set(People::default());
     seen().set(Seen::default());
     pictures().set(Pictures::default());
+    nicknames().set(Nicknames::default());
 }
 
 /// Takes over the pictures a list of people came with.
@@ -71,17 +99,33 @@ pub(crate) fn follow() {
         // Leaving the app reruns the effect, which ends this.
         spawn(async move {
             loop {
-                let friends = async { db::check_in(&session::token().await?).await }.await;
-                // Unknown is better than "online" from before the network went.
-                let friends = friends.unwrap_or_default();
-                let now = unix_ms();
-                #[allow(clippy::cast_precision_loss)]
-                let times = friends.into_iter().map(|f| (f.user_id, now - f.seconds as f64 * 1000.0));
-                seen().set(Seen(times.collect()));
+                check_in().await;
                 timer(CHECK_IN).await;
             }
         });
     });
+}
+
+async fn check_in() {
+    let friends = async { db::check_in(&session::token().await?).await }.await;
+    // Unknown is better than "online" from before the network went.
+    let friends = friends.unwrap_or_default();
+    let now = unix_ms();
+    #[allow(clippy::cast_precision_loss)]
+    let times = friends.into_iter().map(|f| (f.user_id, now - f.seconds as f64 * 1000.0));
+    seen().set(Seen(times.collect()));
+}
+
+/// Whether friends see when the user is here.
+pub(crate) async fn activity_shown() -> Result<bool, ApiError> {
+    db::activity_shown(&session::token().await?).await
+}
+
+/// Who hides it does not see it of others either.
+pub(crate) async fn show_activity(shown: bool) -> Result<(), ApiError> {
+    db::set_activity_shown(&session::token().await?, shown).await?;
+    check_in().await;
+    Ok(())
 }
 
 pub(crate) fn is_online(user_id: &str) -> bool {
@@ -130,7 +174,13 @@ pub(crate) fn relation(user_id: &str) -> Option<Relation> {
 }
 
 pub(crate) async fn refresh() -> Result<(), ApiError> {
-    let list = db::people(&session::token().await?).await?;
+    let token = session::token().await?;
+    let list = db::people(&token).await?;
+    match db::nicknames(&token).await {
+        Ok(names) if session::signed_in() => nicknames().set(Nicknames(names.into_iter().collect())),
+        Ok(_) => {}
+        Err(error) => log::warn!("the names given to others are not known: {error:?}"),
+    }
     if session::signed_in() {
         learn_pictures(list.iter().map(|p| (p.profile.id.clone(), p.profile.avatar_path.clone())));
         state().set(People(Some(list)));

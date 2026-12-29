@@ -1,0 +1,82 @@
+//! Choosing where a message is sent on to.
+
+use std::collections::BTreeSet;
+
+use nsh_base::{button, theme};
+use nsh_core::{element::NavPage, prelude::*};
+
+use super::chats::plain;
+use crate::{chat, icons, nav, ui};
+
+pub(crate) fn forward(from: &str, id: &str) -> NavPage {
+    let page = ui::page().title("Chuyển tiếp").header(ui::header("Chuyển tiếp", true));
+    let Some(message) = untracked(|| chat::message(from, id)) else {
+        return page;
+    };
+    let says = chat::summary(&message).replace('\n', " ");
+    let query = signal(String::new());
+    let picked = signal(BTreeSet::<String>::new());
+    let shown = computed(move || {
+        let wanted = query.with(|query| plain(query.trim()));
+        (0..chat::conversation_count())
+            .filter_map(chat::conversation_at)
+            .filter(|of| of.can_write() && plain(&of.title).contains(&wanted))
+            .map(|of| of.id)
+            .collect::<Vec<_>>()
+    });
+    let submit = move || {
+        dismiss_keyboard();
+        let to: Vec<String> = picked.get_untracked().into_iter().collect();
+        chat::forward(&message, &to);
+        nav::pop();
+    };
+    page.child(ui::scroll_body(
+        view()
+            .child(ui::hint(says).number_of_lines(2))
+            .child(ui::search_field("Tìm người hoặc nhóm", query))
+            .child(ui::primary_button(
+                move || match picked.with(BTreeSet::len) {
+                    0 => "Chọn nơi gửi đến".to_owned(),
+                    count => format!("Gửi đến {count} nơi"),
+                },
+                move || picked.with(|picked| !picked.is_empty()),
+                submit,
+            ))
+            .child(each(move || shown.get(), String::clone, move |id, _| row(id.get_untracked(), picked))),
+    ))
+}
+
+fn row(id: String, picked: Signal<BTreeSet<String>>) -> impl IntoElement {
+    let (asked, of) = (id.clone(), id.clone());
+    let conversation = computed(move || chat::conversation(&asked));
+    let chosen = computed(move || picked.with(|picked| picked.contains(&of)));
+    let name = move || conversation.with(|c| c.as_ref().map(|c| c.title.clone()).unwrap_or_default());
+    button()
+        .accessibility_label(move || {
+            Some(SharedString::from(if chosen.get() { format!("{}, đã chọn", name()) } else { name() }))
+        })
+        .flex_row()
+        .items_center()
+        .gap_3()
+        .py_2()
+        .active(|s| s.opacity(0.6))
+        .on_press(move || {
+            picked.update(|picked| {
+                if !picked.remove(&id) {
+                    picked.insert(id.clone());
+                }
+            });
+        })
+        .child(ui::conversation_avatar(name, conversation))
+        .child(
+            text(name)
+                .flex_1()
+                .number_of_lines(1)
+                .text_size(px(16.0))
+                .text_color(move || theme().foreground),
+        )
+        .child(
+            ui::changing_icon(move || if chosen.get() { icons::CHECK_CIRCLE_FILL } else { icons::CIRCLE }, 24.0)
+                .text_color(move || if chosen.get() { theme().primary } else { theme().muted_foreground }),
+        )
+}

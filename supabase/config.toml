@@ -3,3 +3,7 @@ project_id = "chatwave"
 # Called by the database, which has no user token: the function checks a secret.
 [functions.push]
 verify_jwt = false
+
+# Asks the auth server itself who is calling.
+[functions.link-preview]
+verify_jwt = false

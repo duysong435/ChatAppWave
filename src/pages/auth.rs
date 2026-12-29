@@ -4,7 +4,7 @@ use nsh_base::theme;
 use nsh_core::{element::AutoFill, prelude::*};
 
 use super::recover::recover;
-use crate::{session, supabase::auth as api, ui};
+use crate::{icons, session, supabase::auth as api, ui};
 
 pub(crate) const MIN_PASSWORD: usize = 8;
 
@@ -31,16 +31,31 @@ pub(super) fn frame(title: impl IntoReactive<SharedString>, content: View) -> im
             view().p_safe_area().child(
                 view()
                     .px_6()
-                    .pt(px(72.0))
+                    .pt(px(56.0))
                     .pb_6()
                     .gap_4()
                     .child(
-                        text("ChatWave")
-                            .text_size(px(34.0))
-                            .font_weight(FontWeight::BOLD)
-                            .text_color(move || theme().primary),
+                        view()
+                            .items_center()
+                            .gap_1()
+                            .pb_4()
+                            .child(
+                                ui::wave(view())
+                                    .size(px(88.0))
+                                    .rounded(px(26.0))
+                                    .items_center()
+                                    .justify_center()
+                                    .child(ui::icon(icons::CHAT_CIRCLE_DOTS_FILL, 50.0).text_color(ui::on_wave)),
+                            )
+                            .child(
+                                text("ChatWave")
+                                    .pt_4()
+                                    .text_size(px(32.0))
+                                    .font_weight(FontWeight::BOLD)
+                                    .text_color(move || theme().foreground),
+                            )
+                            .child(ui::hint(title).text_size(px(16.0)).text_center()),
                     )
-                    .child(ui::hint(title))
                     .child(content),
             ),
         )

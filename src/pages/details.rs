@@ -2,12 +2,13 @@
 
 mod group;
 
-use nsh_base::{button, theme};
+use nsh_base::{alert_dialog, button, theme};
 use nsh_core::{element::NavPage, prelude::*};
 
 use super::room::attachment::bytes;
 use crate::{
     chat, icons,
+    look::Look,
     nav::{self, Route},
     people::{self, Change},
     quiet, session,
@@ -28,7 +29,7 @@ pub(crate) fn details(conversation: String) -> NavPage {
         return page;
     };
     let settings = settings(conversation, status);
-    page.child(ui::scroll_body(if of.is_group {
+    page.child(ui::grouped_body(if of.is_group {
         group::group(of, settings, status)
     } else {
         direct(of, settings, status)
@@ -46,10 +47,11 @@ fn settings(id: String, Status { busy, error }: Status) -> View {
         move || nav::push(Route::Search(id.clone()))
     };
     let files = sent_files(id.clone());
-    view()
-        .gap_1()
-        .child(ui::section("Thiết lập tin nhắn"))
-        .child(ui::switch_row(
+    let timer = timer_row(id.clone(), Status { busy, error });
+    let look = look_row(id.clone());
+    let is_saved = untracked(|| chat::conversation(&id)).is_some_and(|c| c.is_saved);
+    // Nobody else writes in the user's own.
+    let notifies = (!is_saved).then(|| ui::switch_row(
             "Thông báo tin nhắn",
             move || muted.with(Option::is_none),
             move |on| {
@@ -62,14 +64,123 @@ fn settings(id: String, Status { busy, error }: Status) -> View {
                     }
                 });
             },
-        ))
-        .child(when(
-            move || muted.with(Option::is_some),
-            move || ui::hint(move || muted.get().map(|until| quiet::label(until.as_deref())).unwrap_or_default()),
-        ))
-        .child(view().items_start().child(ui::text_button("Tìm trong cuộc trò chuyện", search)))
+        ));
+    view()
+        .gap_2()
+        .child(ui::section("Thiết lập tin nhắn"))
+        .child(
+            ui::card()
+                .px_4()
+                .py_1()
+                .child(notifies)
+                .child(when(
+                    move || muted.with(Option::is_some),
+                    move || {
+                        ui::hint(move || muted.get().map(|until| quiet::label(until.as_deref())).unwrap_or_default())
+                    },
+                ))
+                .child(look)
+                .child(timer)
+                .child(
+                    button()
+                        .on_press(search)
+                        .flex_row()
+                        .items_center()
+                        .gap_3()
+                        .py_3()
+                        .active(|s| s.opacity(0.6))
+                        .child(ui::icon(icons::MAGNIFYING_GLASS, 22.0).text_color(move || theme().muted_foreground))
+                        .child(
+                            text("Tìm trong cuộc trò chuyện")
+                                .flex_1()
+                                .text_size(px(16.0))
+                                .text_color(move || theme().card_foreground),
+                        )
+                        .child(ui::icon(icons::CARET_RIGHT, 16.0).text_color(move || theme().muted_foreground)),
+                ),
+        )
         .child(ui::section("File đã gửi"))
-        .child(files)
+        .child(ui::card().child(files))
+}
+
+/// The colors of the conversation; pressing it shows them all.
+fn look_row(id: String) -> impl IntoElement {
+    let asked = id.clone();
+    let of = computed(move || chat::conversation(&asked));
+    let allowed = computed(move || of.with(|of| of.as_ref().is_some_and(Conversation::can_set_up)));
+    let now = move || of.with(|of| Look::of(of.as_ref().and_then(|of| of.theme.as_deref())));
+    button()
+        .disabled(move || !allowed.get())
+        .accessibility_label(move || Some(SharedString::from(format!("Chủ đề: {}", now().label))))
+        .on_press(move || nav::push(Route::Look(id.clone())))
+        .flex_row()
+        .items_center()
+        .gap_3()
+        .py_3()
+        .active(|s| s.opacity(0.6))
+        .child(ui::icon(icons::PALETTE, 22.0).text_color(move || theme().muted_foreground))
+        .child(text("Chủ đề").flex_1().text_size(px(16.0)).text_color(move || theme().foreground))
+        .child(ui::hint(move || now().label))
+        .child(
+            view()
+                .size(px(20.0))
+                .rounded(px(10.0))
+                .bg_linear_to_br()
+                .gradient_from(move || now().from())
+                .gradient_to(move || now().to()),
+        )
+}
+
+/// After how long new messages delete themselves, and the times to choose from.
+const TIMERS: [(Option<u32>, &str); 5] = [
+    (None, "Tắt"),
+    (Some(3600), "1 giờ"),
+    (Some(86_400), "1 ngày"),
+    (Some(604_800), "7 ngày"),
+    (Some(2_592_000), "30 ngày"),
+];
+
+fn timer_row(id: String, Status { busy, error }: Status) -> impl IntoElement {
+    let asked = id.clone();
+    let of = computed(move || chat::conversation(&asked));
+    let allowed = computed(move || of.with(|of| of.as_ref().is_some_and(Conversation::can_set_up)));
+    let now = move || {
+        let after = of.with(|of| of.as_ref().and_then(|of| of.expire_after));
+        TIMERS.iter().find(|(seconds, _)| *seconds == after).map_or("Đang bật", |(_, label)| label)
+    };
+    button()
+        .disabled(move || !allowed.get())
+        .accessibility_label(move || Some(SharedString::from(format!("Tin nhắn tự xóa: {}", now()))))
+        .on_press(move || {
+            let id = id.clone();
+            ui::attempt(busy, error, async move {
+                match ask_timer().await {
+                    Some(seconds) => chat::set_timer(&id, seconds).await,
+                    None => Ok(()),
+                }
+            });
+        })
+        .flex_row()
+        .items_center()
+        .gap_3()
+        .py_3()
+        .active(|s| s.opacity(0.6))
+        .child(ui::icon(icons::TIMER, 22.0).text_color(move || theme().muted_foreground))
+        .child(text("Tin nhắn tự xóa").flex_1().text_size(px(16.0)).text_color(move || theme().foreground))
+        .child(ui::hint(now))
+}
+
+/// `None`: the user changed their mind.
+async fn ask_timer() -> Option<Option<u32>> {
+    let mut sheet = alert_dialog()
+        .title("Tin nhắn tự xóa")
+        .description("Áp dụng cho tin gửi từ bây giờ, với mọi người trong cuộc trò chuyện.")
+        .action_sheet();
+    for (_, label) in TIMERS {
+        sheet = sheet.action(label, label);
+    }
+    let answer = sheet.cancel("cancel", "Hủy").show().await.ok()?.action?;
+    TIMERS.iter().find(|(_, label)| answer == *label).map(|(seconds, _)| *seconds)
 }
 
 /// How many files of each kind there are; pressing one shows them.
@@ -107,9 +218,8 @@ fn sent_files(id: String) -> impl IntoElement {
             .flex_row()
             .items_center()
             .gap_3()
-            .px_2()
+            .px_4()
             .py_3()
-            .rounded(move || theme().radius)
             .active(|s| s.bg(move || theme().muted))
             .child(ui::icon(icon, 22.0).text_color(move || theme().muted_foreground))
             .child(text(label).flex_1().text_size(px(16.0)).text_color(move || theme().foreground))
@@ -122,17 +232,75 @@ fn sent_files(id: String) -> impl IntoElement {
         .child(line(icons::MICROPHONE, "Tin thoại", Kind::Voice))
 }
 
+/// What the user calls the other person, which only they see.
+fn nickname(peer: String, Status { busy, error }: Status) -> impl IntoElement {
+    let known = {
+        let peer = peer.clone();
+        computed(move || people::nickname(&peer).unwrap_or_default())
+    };
+    let name = signal(known.get_untracked());
+    let changed = move || name.with(|name| name.trim() != known.get());
+    // The button goes as soon as the name is known; the work goes on.
+    let page = Owner::current();
+    let save = move || {
+        let peer = peer.clone();
+        dismiss_keyboard();
+        page.run(|| {
+            ui::attempt(busy, error, async move {
+                people::set_nickname(&peer, &name.get_untracked()).await?;
+                chat::refresh_conversations().await
+            });
+        });
+    };
+    view()
+        .gap_1()
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .child(ui::field("Biệt danh", name).max_length(50_u32).flex_1())
+                .child(when(changed, move || ui::text_button("Lưu biệt danh", save.clone()))),
+        )
+        .child(ui::hint("Chỉ bạn thấy tên này. Để trống để dùng lại tên của họ."))
+}
+
 fn direct(of: Conversation, settings: View, Status { busy, error }: Status) -> View {
-    let content = view().child(ui::error_line(error)).child(ui::section(of.title)).child(settings);
+    let (id, title) = (of.id, of.title);
+    let name = move || chat::conversation(&id).map_or_else(|| title.clone(), |of| of.title);
+    let is_saved = of.is_saved;
+    let asked = of.peer_id.clone();
+    let (face, seen) = (asked.clone(), asked);
+    let shown = name.clone();
+    let seen = computed(move || seen.as_ref().map(|peer| people::last_seen(peer)).unwrap_or_default());
+    let content = view()
+        .gap_3()
+        .child(
+            view()
+                .items_center()
+                .gap_1()
+                .child((!is_saved).then(|| ui::small_avatar(shown, move || face.clone(), 96.0)))
+                .child(
+                    text(name)
+                        .pt_2()
+                        .text_size(px(22.0))
+                        .font_weight(FontWeight::BOLD)
+                        .text_center()
+                        .text_color(move || theme().foreground),
+                )
+                .child(when(move || seen.with(|seen| !seen.is_empty()), move || ui::hint(move || seen.get()))),
+        )
+        .child(ui::error_line(error));
     // Their account may be gone.
     let Some(peer) = of.peer_id else {
-        return content;
+        return content.child(settings);
     };
     let relation = {
         let peer = peer.clone();
         computed(move || people::relation(&peer))
     };
-    content.child(ui::section("Bạn bè")).child(view().items_start().child(dynamic(move || {
+    let content = content.child(ui::card().p_4().child(nickname(peer.clone(), Status { busy, error }))).child(settings);
+    content.child(ui::section("Bạn bè")).child(ui::card().px_2().py_1().items_start().child(dynamic(move || {
         let change = |label: &'static str, question: Option<&'static str>, change: Change| {
             let peer = peer.clone();
             ui::text_button(label, move || {

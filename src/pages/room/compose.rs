@@ -11,9 +11,12 @@ use nsh_core::{
     time::unix_ms,
 };
 
+use super::panel;
 use crate::{
     chat, icons,
+    look::Look,
     media::{self, recorder},
+    nav::{self, Route},
     supabase::db::Kind,
     ui,
 };
@@ -27,11 +30,36 @@ const MAX_RECORDING: f64 = 300.0;
 /// What the composer writes to.
 #[derive(Clone, Copy)]
 pub(super) struct Composer {
+    pub(super) look: Memo<Look>,
     pub(super) draft: Signal<String>,
     pub(super) reply: Signal<Option<String>>,
     pub(super) error: Signal<Option<&'static str>>,
+    pub(super) editing: Signal<Option<Editing>>,
+    /// Polls are for groups.
+    pub(super) is_group: Memo<bool>,
+    /// The user's messages to themselves, where a message for later is a
+    /// reminder.
+    pub(super) is_saved: Memo<bool>,
     /// The id of the voice message being recorded.
     pub(super) recording: Signal<Option<String>>,
+}
+
+/// A message being changed.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Editing {
+    pub(super) id: String,
+    /// What was in the field, to go on with afterwards.
+    pub(super) before: String,
+}
+
+/// Puts back what was being written.
+pub(super) fn stop_editing(draft: Signal<String>, editing: Signal<Option<Editing>>) {
+    if let Some(Editing { before, .. }) = editing.get_untracked() {
+        batch(|| {
+            draft.set(before);
+            editing.set(None);
+        });
+    }
 }
 
 pub(super) fn composer(conversation: SharedString, state: Composer) -> impl IntoElement {
@@ -47,50 +75,109 @@ fn bar() -> View {
     view()
         .flex_row()
         .items_end()
-        .gap_2()
-        .px_3()
+        .gap(px(6.0))
+        .px_2()
         .pt_2()
         .pb_safe_area_plus(px(8.0))
-        .border_t_1()
-        .border_color(move || theme().border)
+        .bg(move || theme().background)
 }
 
 fn write_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
-    let Composer { draft, reply, .. } = state;
+    let Composer { look, draft, reply, error, editing, is_group, .. } = state;
+    let busy = signal(false);
+    let emoji = signal(false);
+    let (named_in, sent_to) = (conversation.clone(), conversation.clone());
     let written = computed(move || draft.with(|draft| !draft.trim().is_empty()));
     let submit = {
         let conversation = conversation.clone();
         move || {
+            if let Some(Editing { id, .. }) = editing.get_untracked() {
+                let (conversation, body) = (conversation.clone(), draft.get_untracked());
+                ui::attempt(busy, error, async move {
+                    chat::edit(&conversation, &id, &body).await?;
+                    stop_editing(draft, editing);
+                    Ok(())
+                });
+                return;
+            }
             chat::send(&conversation, &draft.get_untracked(), reply.get_untracked());
             draft.set(String::new());
             reply.set(None);
         }
     };
-    bar()
+    let line = bar()
+        .child(when(
+            move || editing.with(Option::is_none),
+            move || {
+                let conversation = conversation.clone();
+                round_button(icons::PLUS, "Gửi ảnh hoặc file", look, move || {
+                    spawn(attach(conversation.clone(), state));
+                })
+            },
+        ))
         .child(
-            round_button(icons::PLUS, "Gửi ảnh hoặc file", move || {
-                spawn(attach(conversation.clone(), state));
-            }),
-        )
-        .child(
-            ui::field("Nhắn tin", draft)
-                .multiline(true)
-                .max_length(MAX_LENGTH)
-                .max_h(px(132.0))
-                .flex_1(),
+            view()
+                .flex_1()
+                .child(
+                    ui::field("Nhắn tin", draft)
+                        .multiline(true)
+                        .max_length(MAX_LENGTH)
+                        .max_h(px(132.0))
+                        .rounded(px(23.0))
+                        .pr(px(48.0)),
+                )
+                .child(when(
+                    move || editing.with(Option::is_none),
+                    move || {
+                        button()
+                            .on_press(move || emoji.update(|shown| *shown = !*shown))
+                            .accessibility_label("Biểu cảm")
+                            .absolute()
+                            .right(px(2.0))
+                            .bottom(px(1.0))
+                            .p(px(10.0))
+                            .active(|s| s.opacity(0.6))
+                            .child(ui::icon(icons::SMILEY, 24.0).text_color(move || {
+                                if emoji.get() { look.get().strong() } else { theme().muted_foreground }
+                            }))
+                    },
+                )),
         )
         .child(
             when(
-                move || recorder::AVAILABLE && !written.get(),
-                move || round_button(icons::MICROPHONE, "Ghi tin thoại", move || {
+                move || recorder::AVAILABLE && !written.get() && editing.with(Option::is_none),
+                move || round_button(icons::MICROPHONE, "Ghi tin thoại", look, move || {
                     spawn(record(state));
                 }),
             )
-            .otherwise(move || ui::send_button(move || written.get(), submit.clone())),
-        )
+            .otherwise(move || ui::send_button(look, move || written.get() && !busy.get(), submit.clone())),
+        );
+    view()
+        .child(when(is_group, move || panel::people(named_in.clone(), draft)))
+        .child(when(
+            move || emoji.get() && editing.with(Option::is_none),
+            move || {
+                let conversation = sent_to.clone();
+                // Android's back button closes it first.
+                on_back_press(move || {
+                    emoji.set(false);
+                    true
+                });
+                panel::emoji(move |emoji| {
+                    chat::send(&conversation, emoji, reply.get_untracked());
+                    reply.set(None);
+                })
+            },
+        ))
+        .child(line)
 }
 
-fn round_button(icon: &'static str, label: &'static str, on_press: impl Fn() + 'static) -> impl IntoElement {
+fn round_button(
+    icon: &'static str,
+    label: &'static str,
+    look: Memo<Look>,
+    on_press: impl Fn() + 'static,
+) -> impl IntoElement {
     button()
         .on_press(on_press)
         .accessibility_label(label)
@@ -98,14 +185,17 @@ fn round_button(icon: &'static str, label: &'static str, on_press: impl Fn() + '
         .rounded(px(23.0))
         .items_center()
         .justify_center()
-        .bg(move || theme().muted)
-        .active(|s| s.opacity(0.6))
-        .child(ui::icon(icon, 24.0).text_color(move || theme().primary))
+        .active(|s| s.bg(move || theme().muted))
+        .child(ui::icon(icon, 26.0).text_color(move || look.get().strong()))
 }
 
 /// Lets the user pick pictures or files, and sends them.
-async fn attach(conversation: SharedString, Composer { reply, error, .. }: Composer) {
-    let menu = alert_dialog().title("Gửi").action_sheet().action("image", "Ảnh").action("file", "File");
+async fn attach(conversation: SharedString, Composer { reply, error, is_group, is_saved, .. }: Composer) {
+    let mut menu = alert_dialog().title("Gửi").action_sheet().action("image", "Ảnh").action("file", "File");
+    if is_group.get_untracked() {
+        menu = menu.action("poll", "Bình chọn");
+    }
+    menu = menu.action("later", if is_saved.get_untracked() { "Nhắc hẹn" } else { "Hẹn giờ gửi" });
     let Ok(answer) = menu.cancel("cancel", "Hủy").show().await else {
         return;
     };
@@ -119,6 +209,16 @@ async fn attach(conversation: SharedString, Composer { reply, error, .. }: Compo
         Some("file") => {
             let request = FilePickRequest::new(true, MAX_FILES).max_size(media::MAX_BYTES);
             (pick_files(request).await, Kind::File)
+        }
+        Some("poll") => {
+            dismiss_keyboard();
+            nav::push(Route::NewPoll(conversation.to_string()));
+            return;
+        }
+        Some("later") => {
+            dismiss_keyboard();
+            nav::push(Route::Schedule(conversation.to_string(), None));
+            return;
         }
         _ => return,
     };
@@ -224,5 +324,5 @@ fn record_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
                 ),
         )
         .child(ui::text_button("Hủy", move || recording.set(None)))
-        .child(ui::send_button(|| true, send))
+        .child(ui::send_button(state.look, || true, send))
 }

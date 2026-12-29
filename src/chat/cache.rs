@@ -1,13 +1,17 @@
 //! What is kept on the device: the list, the end of recent conversations and
 //! the messages not sent yet. Signing out removes all of it.
 
+use std::collections::HashMap;
+
 use nsh_core::storage::Storage;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-use crate::supabase::db::{Attachment, Conversation, Row};
+use super::expiry::is_over;
+use crate::supabase::db::{Attachment, Conversation, Poll, Row};
 
 const LIST: &str = "chat:list";
 const UNSENT: &str = "chat:unsent";
+const DRAFTS: &str = "chat:drafts";
 const THREAD: &str = "chat:thread:";
 /// Of the 5 MB the app may keep: at most 40 conversations of about 64 KB.
 const THREADS: usize = 40;
@@ -23,6 +27,15 @@ pub(super) struct Unsent {
     pub(super) reply_to: Option<String>,
     #[serde(default)]
     pub(super) attachment: Option<Attachment>,
+    #[serde(default)]
+    pub(super) forwarded: bool,
+    /// The file it forwards.
+    #[serde(default)]
+    pub(super) copy_of: Option<String>,
+    #[serde(default)]
+    pub(super) poll: Option<Poll>,
+    #[serde(default)]
+    pub(super) mentions: Vec<String>,
     pub(super) created_at: String,
     /// The server said no: only the user sends it again.
     pub(super) refused: bool,
@@ -63,6 +76,21 @@ pub(super) fn save_thread(conversation: &str, rows: &[Row]) {
     save(&format!("{THREAD}{conversation}"), &&rows[rows.len() - fitting..]);
 }
 
+/// Forgets the messages that have deleted themselves since.
+pub(super) fn drop_expired(now: f64) {
+    for key in Storage::get_all_keys() {
+        let Some(conversation) = key.strip_prefix(THREAD) else {
+            continue;
+        };
+        let mut rows = thread(conversation);
+        let before = rows.len();
+        rows.retain(|row| !is_over(row.expires_at.as_deref(), now));
+        if rows.len() < before {
+            save_thread(conversation, &rows);
+        }
+    }
+}
+
 pub(super) fn unsent() -> Vec<Unsent> {
     load(UNSENT).unwrap_or_default()
 }
@@ -72,6 +100,19 @@ pub(super) fn save_unsent(unsent: &[Unsent]) {
         Storage::remove_item(UNSENT);
     } else {
         save(UNSENT, &unsent);
+    }
+}
+
+/// What was written and not sent, by conversation.
+pub(super) fn drafts() -> HashMap<String, String> {
+    load(DRAFTS).unwrap_or_default()
+}
+
+pub(super) fn save_drafts(drafts: &HashMap<String, String>) {
+    if drafts.is_empty() {
+        Storage::remove_item(DRAFTS);
+    } else {
+        save(DRAFTS, drafts);
     }
 }
 
