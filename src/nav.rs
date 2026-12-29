@@ -15,6 +15,8 @@ pub(crate) enum Route {
     Contacts,
     /// Light or dark.
     Theme,
+    /// The app's lock on this device.
+    Lock,
     /// Where the account is signed in.
     Devices,
     /// Choosing friends: for a new group, or to add to this one.
@@ -62,6 +64,7 @@ impl Route {
             | Self::Contacts
             | Self::Theme
             | Self::Devices
+            | Self::Lock
             | Self::Share
             | Self::Join(_)
             | Self::Picture(_)

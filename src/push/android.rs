@@ -14,11 +14,13 @@ use nsh::{
 };
 use nsh_core::prelude::*;
 
+use super::Pressed;
+
 pub(super) const AVAILABLE: bool = true;
 
 /// The channels the server names in its notifications, and what the system's
-/// settings call them.
-const CHANNELS: [(&str, &str); 2] = [("messages", "Tin nhắn"), ("calls", "Cuộc gọi")];
+/// settings call them. That of calls is made by `Ringing.java`.
+const CHANNELS: [(&str, &str); 1] = [("messages", "Tin nhắn")];
 /// `NotificationManager.IMPORTANCE_HIGH`: they show over other apps.
 const IMPORTANCE_HIGH: i32 = 4;
 const TIMEOUT_SECONDS: i64 = 30;
@@ -45,12 +47,12 @@ pub(super) async fn drop_token() -> bool {
     .is_some()
 }
 
-/// Takes away a conversation's notification: the SDK shows it with the tag
-/// the server gave and the id 0.
-pub(super) fn dismiss(conversation: &str) {
+/// Takes away the notification of a conversation or of a call: its id is the
+/// tag, which the server gives the SDK, or `Ringing.java`; the number is 0.
+pub(super) fn dismiss(id: &str) {
     let done = nsh::with_env(|env| {
         let manager = manager(env)?;
-        let tag = env.new_string(conversation)?;
+        let tag = env.new_string(id)?;
         let arguments = [JValue::Object(&tag), JValue::Int(0)];
         env.call_method(&manager, "cancel", "(Ljava/lang/String;I)V", &arguments).map(drop)
     });
@@ -61,28 +63,28 @@ pub(super) fn dismiss(conversation: &str) {
 
 // --- Presses ----------------------------------------------------------------
 
-fn presses() -> &'static (Sender<String>, Receiver<String>) {
-    static PRESSES: OnceLock<(Sender<String>, Receiver<String>)> = OnceLock::new();
+fn presses() -> &'static (Sender<Pressed>, Receiver<Pressed>) {
+    static PRESSES: OnceLock<(Sender<Pressed>, Receiver<Pressed>)> = OnceLock::new();
     PRESSES.get_or_init(async_channel::unbounded)
 }
 
-struct Pressed;
+struct Handler;
 
-impl ForeignNotificationHandler for Pressed {
+impl ForeignNotificationHandler for Handler {
     fn pressed(&self, notification: &ForeignNotification) {
         if let Some(id) = notification.extras["conversation_id"].as_str() {
-            let _ = presses().0.try_send(id.to_owned());
+            let answers = notification.extras["answer"].as_str().map(str::to_owned);
+            let _ = presses().0.try_send(Pressed { conversation: id.to_owned(), answers });
         }
     }
 }
 
-/// The conversation of the next notification pressed, also of the one that
-/// started the app.
-pub(super) async fn next_pressed() -> String {
+/// The next notification pressed, also the one that started the app.
+pub(super) async fn next_pressed() -> Pressed {
     static HANDLER: Once = Once::new();
-    let _ = run_on_main_thread(|| HANDLER.call_once(|| set_foreign_handler(Pressed))).await;
+    let _ = run_on_main_thread(|| HANDLER.call_once(|| set_foreign_handler(Handler))).await;
     match presses().1.recv().await {
-        Ok(id) => id,
+        Ok(pressed) => pressed,
         Err(_) => std::future::pending().await,
     }
 }

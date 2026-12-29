@@ -13,6 +13,7 @@ use nsh_engine::{EngineConfig, Root};
 use nsh_testing::{DialogAnswer, DragOptions, Headless, MemoryStorage, StubNetwork, StubResponse};
 
 mod invites;
+mod lock;
 mod stickers;
 
 const SOON: Duration = Duration::from_secs(5);

@@ -72,6 +72,8 @@ struct State {
     call: Option<Call>,
     /// The calls going on in the user's groups.
     ongoing: Vec<GroupCall>,
+    /// The call the user answered before the app knew of it.
+    answers: Option<String>,
     /// The last call that was here: it does not ring again.
     past: Option<String>,
     /// Outlives the screen of a call.
@@ -93,6 +95,11 @@ pub(crate) fn reset() {
 
 pub(crate) fn current() -> Option<Call> {
     state().with(|state| state.call.clone())
+}
+
+/// Whether there is a call, or one answered outside the app is about to show.
+pub(crate) fn busy() -> bool {
+    state().with(|state| state.call.is_some() || state.answers.is_some())
 }
 
 fn set_phase(id: &str, phase: Phase) {
@@ -227,6 +234,20 @@ pub(crate) fn check() {
     }
 }
 
+/// The user answered a call outside the app.
+pub(crate) fn answer_soon(id: String) {
+    state().update(|state| state.answers = Some(id));
+    check();
+}
+
+/// Whether the call that rings here was answered outside the app.
+fn answered_outside() -> bool {
+    state().with(|state| {
+        let ringing = state.call.as_ref().filter(|call| call.phase == Phase::Incoming);
+        ringing.is_some_and(|call| state.answers.as_ref() == Some(&call.id))
+    })
+}
+
 /// Tells the server, after the screen of the call is gone too.
 fn end(what: End) {
     if let Some(ends) = state().with_untracked(|state| state.ends.clone()) {
@@ -252,8 +273,11 @@ pub(crate) fn run() {
     spawn(async move {
         while checks.recv().await.is_ok() {
             while checks.try_recv().is_ok() {}
-            let _ = look().await;
-            let _ = look_in_groups().await;
+            let looked = (look().await, look_in_groups().await);
+            // The call answered outside may be over by now.
+            if matches!(looked, (Ok(()), Ok(()))) && !untracked(answered_outside) {
+                state().update(|state| state.answers = None);
+            }
         }
     });
     spawn(async move {
@@ -295,7 +319,7 @@ async fn look() -> Result<(), ApiError> {
     };
     // It rings here now.
     if untracked(lifecycle) == Lifecycle::Active {
-        push::dismiss(&incoming.conversation_id);
+        push::dismiss(&incoming.id);
     }
     state().update(|state| {
         if state.call.is_none() {
@@ -319,7 +343,7 @@ async fn look_in_groups() -> Result<(), ApiError> {
     let (past, here) = state().with_untracked(|state| (state.past.clone(), state.call.clone()));
     let ringing = ongoing.iter().find(|call| call.ringing && past.as_ref() != Some(&call.id)).cloned();
     if let Some(call) = ringing.as_ref().filter(|_| untracked(lifecycle) == Lifecycle::Active) {
-        push::dismiss(&call.conversation_id);
+        push::dismiss(&call.id);
     }
     // It ended, or the user answered or declined on another device.
     let silent = here.filter(|call| {

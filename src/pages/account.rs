@@ -14,7 +14,7 @@ use nsh_core::{
 };
 
 use crate::{
-    appearance, chat, icons,
+    appearance, chat, icons, lock,
     nav::{self, Route},
     people, quiet, session, ui,
 };
@@ -76,6 +76,13 @@ pub(super) fn account() -> impl IntoElement {
                         "Quyền riêng tư",
                         || "Trạng thái hoạt động, tài khoản đã chặn".to_owned(),
                         || nav::push(Route::Blocked),
+                    ))
+                    .child(ui::setting(
+                        icons::SHIELD_CHECK_FILL,
+                        ui::tile::BLUE,
+                        "Khóa ứng dụng",
+                        || if lock::on() { "Đang bật" } else { "Đang tắt" }.to_owned(),
+                        || nav::push(Route::Lock),
                     ))
                     .child(ui::setting(
                         icons::DEVICES_FILL,

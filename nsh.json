@@ -29,8 +29,11 @@
   },
   "android": {
     "allowBackup": false,
-    "permissions": ["RECORD_AUDIO", "MODIFY_AUDIO_SETTINGS", "CAMERA", "READ_CONTACTS"],
+    "permissions": [
+      "RECORD_AUDIO", "MODIFY_AUDIO_SETTINGS", "CAMERA", "READ_CONTACTS", "VIBRATE", "USE_FULL_SCREEN_INTENT"
+    ],
     "libraries": [
+      "android/chatwave.jar",
       "android/libs/activity-1.0.0.aar",
       "android/libs/annotation-experimental-1.3.0.aar",
       "android/libs/annotation-jvm-1.8.1.jar",
@@ -99,7 +102,10 @@
       "android/libs/annotations-23.0.0.jar"
     ],
     "application": [
-      "<meta-data android:name=\"com.google.firebase.messaging.default_notification_icon\" android:resource=\"@drawable/ic_notification\"/>"
+      "<meta-data android:name=\"com.google.firebase.messaging.default_notification_icon\" android:resource=\"@drawable/ic_notification\"/>",
+      "<service android:name=\"com.chatwave.app.PushService\" android:exported=\"false\"><intent-filter><action android:name=\"com.google.firebase.MESSAGING_EVENT\"/></intent-filter></service>",
+      "<receiver android:name=\"com.chatwave.app.DeclineReceiver\" android:exported=\"false\"/>",
+      "<activity android:name=\"com.chatwave.app.RingActivity\" android:exported=\"false\" android:showWhenLocked=\"true\" android:turnScreenOn=\"true\" android:launchMode=\"singleInstance\" android:taskAffinity=\"\" android:excludeFromRecents=\"true\" android:screenOrientation=\"portrait\" android:theme=\"@android:style/Theme.Material.NoActionBar\"/>"
     ]
   }
 }

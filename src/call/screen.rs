@@ -5,11 +5,11 @@ use std::{pin::pin, time::Duration};
 use async_channel::Sender;
 use futures_util::future::select;
 use nsh_base::button;
-use nsh_core::{element::ElementRef, prelude::*, time::unix_ms};
+use nsh_core::{element::ElementRef, platform::Lifecycle, prelude::*, time::unix_ms};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{Call, End, Phase, close, end, group, ring::{Ring, Sound}, set_phase, state};
+use super::{Call, End, Phase, answered_outside, close, end, group, ring::{Ring, Sound}, set_phase, state};
 use crate::{
     config, icons, session,
     supabase::{ApiError, db},
@@ -169,9 +169,11 @@ async fn place(id: &str, conversation: String, video: bool) -> Result<(), ApiErr
     made.recv().await.unwrap_or(Err(ApiError::Network))
 }
 
-/// Rings while `which` says so, with that sound.
+/// Rings while `which` says so, with that sound. While the app is not in front,
+/// Android rings for a call that comes (`Ringing.java`).
 pub(super) fn ring(which: impl Fn() -> Option<Sound> + 'static) {
-    let which = computed(which);
+    let system = || cfg!(target_os = "android") && lifecycle() == Lifecycle::Background;
+    let which = computed(move || which().filter(|sound| *sound != Sound::Here || !system()));
     effect(move || {
         if let Some(sound) = which.get() {
             spawn(async move {
@@ -202,6 +204,17 @@ pub(super) fn layout(
     hang_up: impl Fn() + Clone + 'static,
 ) -> impl IntoElement {
     let (mic, camera) = (signal(true), signal(true));
+    {
+        // What answering starts is the screen's, not this effect's.
+        let (owner, answer) = (Owner::current(), answer.clone());
+        let answered = computed(answered_outside);
+        effect(move || {
+            if answered.get() {
+                state().update(|state| state.answers = None);
+                owner.run(|| untracked(&answer));
+            }
+        });
+    }
     view()
         .flex_1()
         .bg(rgb(DARK))

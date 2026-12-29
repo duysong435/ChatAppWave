@@ -2581,6 +2581,7 @@ dependencies = [
  "nsh-platform-windows",
  "nsh-testing",
  "qrcodegen",
+ "ring",
  "rustls",
  "serde",
  "serde_json",

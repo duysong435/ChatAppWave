@@ -50,9 +50,11 @@ Các máy nối thẳng với nhau bằng WebRTC, chạy trong web view (`src/ca
 - Gọi nhóm: mỗi máy gửi tiếng và hình đến từng máy khác, nên tối đa 8 người (thoại) hoặc 4 người (video). Đổi số này trong `private.group_call_limit`. Muốn đông hơn cần máy chủ chuyển tiếp (SFU, ví dụ LiveKit).
 - Mỗi nhóm có một cuộc gọi tại một thời điểm. Chuông reo 1 phút; sau đó thành viên vẫn vào được từ dòng "Đang có cuộc gọi nhóm" trong phòng. Người cuối rời đi thì cuộc gọi kết thúc. Máy mất liên lạc 45 giây thì coi như đã rời.
 - Ai được nhắn tin trong nhóm thì được bắt đầu cuộc gọi; mọi thành viên đều vào được. Nhóm đã tắt thông báo thì không đổ chuông.
-- Người gọi nghe một trong hai tiếng: chuông hai nốt khi máy bên kia đã nhận được cuộc gọi (màn hình ghi "Đang đổ chuông…"), hoặc một tiếng "tút" trầm mỗi 3 giây khi chưa máy nào nhận được (ghi "Đang gọi…"). Máy bên kia nhận được nghĩa là app đang chạy và đang đổ chuông; chỉ có thông báo đẩy thì chưa tính. Trong nhóm, chỉ cần một người nhận được. Tiếng do `src/call/ring.rs` tạo.
+- Người gọi nghe một trong hai tiếng: chuông hai nốt khi máy bên kia đã nhận được cuộc gọi (màn hình ghi "Đang đổ chuông…"), hoặc một tiếng "tút" trầm mỗi 3 giây khi chưa máy nào nhận được (ghi "Đang gọi…"). Máy bên kia nhận được nghĩa là máy đó đang đổ chuông, kể cả khi app đóng. Trong nhóm, chỉ cần một người nhận được. Tiếng do `src/call/ring.rs` tạo.
 - Tắt camera thì ô hình của mình biến mất trên cả hai máy; máy kia hiện "Camera đang tắt" (trong nhóm: chữ cái đầu của tên).
-- App đóng thì chỉ có thông báo, không đổ chuông toàn màn hình. Phòng đã tắt thông báo thì cuộc gọi cũng không báo khi app đóng.
+- App đóng, ở nền hoặc máy đang khóa: máy đổ chuông và hiện màn hình cuộc gọi đến (`android/java/`). "Nghe" mở app rồi vào cuộc gọi, máy đang khóa thì phải mở khóa trước; "Từ chối" không cần mở app. Phòng đã tắt thông báo thì không đổ chuông.
+- Android 14 trở lên có thể chưa cho app hiện toàn màn hình; khi đó cuộc gọi hiện ở dạng thông báo có chuông. Bật trong Cài đặt → Ứng dụng → ChatWave → Thông báo toàn màn hình. Máy Xiaomi, Oppo, Vivo có thể chặn app chạy nền; cần cho phép tự khởi chạy.
+- Sửa Java trong `android/java/` thì chạy lại `node android/build-java.mjs` để tạo `android/chatwave.jar`.
 - NSH 0.11.x chưa áp dụng `capabilities.webview.media` cho app Rust trên Android; `src/call/android.rs` làm thay. Bỏ đi khi NSH sửa.
 - `nsh.json` có `capabilities`: quyền nào không liệt kê thì bị chặn. Đổi sang tên miền Supabase riêng thì thêm vào `network.hosts`.
 
@@ -77,6 +79,7 @@ Các máy nối thẳng với nhau bằng WebRTC, chạy trong web view (`src/ca
 - **Ai đã xem**: nhấn giữ tin của mình trong nhóm. Chỉ tính người đã ở trong nhóm lúc tin được gửi.
 - **Sticker**: 30 hình Fluent Emoji của Microsoft (giấy phép MIT) trong `assets/stickers/`, danh sách ở `src/stickers.rs`. Tin sticker mang tên hình, nội dung là emoji tương ứng để app bản cũ và thông báo vẫn hiện được. Không đổi tên hình đã phát hành.
 - **Biệt danh**: đặt trong trang chi tiết của một người; chỉ mình thấy, giống nhau trên mọi thiết bị.
+- **Khóa ứng dụng** (Tài khoản → Khóa ứng dụng): mã PIN 6 số, chỉ trên máy này; mở được bằng vân tay hoặc khóa máy của Android. Khóa khi mở app lại từ đầu, hoặc khi rời app quá thời gian đã chọn. Sai từ lần thứ 5 phải chờ, mỗi lần sai chờ gấp đôi. Quên PIN thì đăng xuất rồi đăng nhập lại. Khóa chặn người cầm máy đang mở; nó không mã hóa dữ liệu của app, và không ẩn nội dung thông báo hay cuộc gọi đến.
 - **Xem trước liên kết**: Edge Function `link-preview` tải trang và trả về tiêu đề, mô tả. Trang web đó không biết ai đọc tin, nhưng máy chủ biết địa chỉ được hỏi. Function không gọi vào địa chỉ mạng nội bộ.
 
 ## Cấu trúc
@@ -92,9 +95,11 @@ Các máy nối thẳng với nhau bằng WebRTC, chạy trong web view (`src/ca
 | `src/preview.rs`, `supabase/functions/link-preview/` | Xem trước liên kết |
 | `src/push.rs`, `src/push/android.rs` | Đăng ký thiết bị, mở phòng từ thông báo |
 | `supabase/functions/push/` | Gửi thông báo qua Firebase |
+| `android/java/` | Đổ chuông khi app đóng: nhận tin đẩy, màn hình cuộc gọi đến |
 | `src/call.rs`, `src/call/` | Cuộc gọi: trạng thái, chuông, màn hình, trang WebRTC |
 | `src/media.rs`, `src/media/` | File trên máy, tải lên, ghi âm, phát tin thoại |
 | `src/invite.rs`, `supabase/functions/join/` | Link mời vào nhóm, mã QR |
+| `src/lock.rs`, `src/lock/android.rs` | Khóa ứng dụng: PIN, vân tay |
 | `src/share.rs` | Nhận những gì app khác chia sẻ |
 | `src/people.rs` | Bạn bè, lời mời, chặn, ai đang online, ảnh đại diện |
 | `src/pages/`, `src/ui.rs` | Các màn hình và control dùng chung |

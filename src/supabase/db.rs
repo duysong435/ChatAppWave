@@ -503,9 +503,10 @@ pub(crate) async fn set_nickname(token: &str, user_id: &str, name: &str) -> Resu
 
 // --- Devices ----------------------------------------------------------------
 
-/// Notifies this device of the user's messages from now on.
+/// Notifies this device of the user's messages and calls from now on. It shows
+/// calls by itself (`android/java`).
 pub(crate) async fn register_device(token: &str, device: &str) -> Result<(), ApiError> {
-    call(token, "register_device", json!({ "p_token": device })).await
+    call(token, "register_device", json!({ "p_token": device, "p_rings": true })).await
 }
 
 pub(crate) async fn unregister_device(token: &str, device: &str) -> Result<(), ApiError> {

@@ -16,10 +16,10 @@ mod platform {
     pub(super) async fn drop_token() -> bool {
         true
     }
-    pub(super) async fn next_pressed() -> String {
+    pub(super) async fn next_pressed() -> super::Pressed {
         std::future::pending().await
     }
-    pub(super) fn dismiss(_conversation: &str) {}
+    pub(super) fn dismiss(_id: &str) {}
 }
 
 use std::time::Duration;
@@ -32,6 +32,13 @@ use crate::{
     session,
     supabase::{ApiError, db},
 };
+
+/// A notification the user pressed.
+pub(crate) struct Pressed {
+    conversation: String,
+    /// The call they answered with it.
+    answers: Option<String>,
+}
 
 /// The token this device is registered with.
 const TOKEN: &str = "push:token";
@@ -95,9 +102,12 @@ async fn register() -> Result<(), ApiError> {
 }
 
 /// Opens a conversation, unless the user is no longer in it.
-async fn open(conversation: String) {
+async fn open(Pressed { conversation, answers }: Pressed) {
     // It may have been about a call.
-    call::check();
+    match answers {
+        Some(id) => call::answer_soon(id),
+        None => call::check(),
+    }
     if chat::conversation(&conversation).is_none() {
         let _ = chat::refresh_conversations().await;
     }
@@ -106,9 +116,9 @@ async fn open(conversation: String) {
     }
 }
 
-/// The user sees a conversation: its notification goes.
-pub(crate) fn dismiss(conversation: &str) {
-    platform::dismiss(conversation);
+/// The user sees a conversation, or a call that rings: its notification goes.
+pub(crate) fn dismiss(id: &str) {
+    platform::dismiss(id);
 }
 
 /// The user signed out: the token the server is to forget, if there is one.

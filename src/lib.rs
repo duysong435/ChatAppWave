@@ -8,6 +8,7 @@ mod contacts;
 mod devices;
 mod icons;
 mod invite;
+mod lock;
 mod look;
 mod media;
 mod nav;
@@ -42,6 +43,7 @@ fn native(registry: &mut Registry) {
 pub fn App() -> impl IntoElement {
     appearance::restore();
     session::restore();
+    lock::restore();
     session::run_farewells();
     let content = || {
         let body = if config::configured() {
@@ -73,7 +75,8 @@ fn SignedIn() -> impl IntoElement {
     call::run();
     share::run();
     invite::run();
-    view().flex_1().child(pages_stack()).child(call::screen())
+    lock::run();
+    view().flex_1().child(pages_stack()).child(pages::lock_screen()).child(call::screen())
 }
 
 fn pages_stack() -> impl IntoElement {
@@ -88,6 +91,7 @@ fn pages_stack() -> impl IntoElement {
                 Route::Contacts => pages::from_contacts(),
                 Route::Theme => pages::theme_choice(),
                 Route::Devices => pages::devices(),
+                Route::Lock => pages::lock_settings(),
                 Route::Search(conversation) => pages::search(conversation),
                 Route::Picture(message) => pages::picture(message),
                 Route::Video(message) => pages::video(message),

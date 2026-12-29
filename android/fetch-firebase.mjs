@@ -110,7 +110,9 @@ for (const old of readdirSync(LIBS)) rmSync(`${LIBS}/${old}`);
 for (const { file, bytes } of files) writeFileSync(`${LIBS}/${file}`, bytes);
 
 const app = JSON.parse(readFileSync("nsh.json", "utf8"));
-app.android.libraries = files.map(({ file }) => `${LIBS}/${file}`);
+// The app's own (android/build-java.mjs) stay.
+const own = app.android.libraries.filter((file) => !file.startsWith(`${LIBS}/`));
+app.android.libraries = [...own, ...files.map(({ file }) => `${LIBS}/${file}`)];
 writeFileSync("nsh.json", `${JSON.stringify(app, null, 2)}\n`);
 
 const services = JSON.parse(readFileSync("google-services.json", "utf8"));
