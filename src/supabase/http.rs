@@ -61,6 +61,8 @@ impl ApiError {
                 ("CW008", _) => "Người này đang có cuộc gọi khác.",
                 ("CW009", _) => "Trưởng nhóm chưa cho thành viên làm việc này.",
                 ("CW010", _) => "Bạn đã tìm quá nhiều số hôm nay. Thử lại vào ngày mai.",
+                ("CW011", _) => "Bạn đang có cuộc gọi khác.",
+                ("CW012", _) => "Cuộc gọi đã đủ người.",
                 ("PGRST202" | "PGRST205", _) => "Máy chủ chưa chạy migration của ChatWave.",
                 ("InvalidMimeType" | "invalid_mime_type", _) => "Loại ảnh này không dùng được. Chọn ảnh JPEG hoặc PNG.",
                 ("EntityTooLarge" | "Payload too large", _) | (_, 413) => "File quá lớn.",

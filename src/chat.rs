@@ -22,7 +22,7 @@ pub(crate) use thread::{Delivery, Message};
 use thread::Thread;
 
 use crate::{
-    call, media, nav, people, session,
+    call, media, nav, people, quiet, session,
     supabase::{
         ApiError,
         db::{self, Conversation, Kind, Member, Row, Sender as SenderName},
@@ -354,9 +354,11 @@ pub(crate) fn write(conversation: &str) {
     });
 }
 
-pub(crate) async fn set_muted(conversation: &str, muted: bool) -> Result<(), ApiError> {
-    db::set_muted(&session::token().await?, conversation, muted).await?;
-    refresh_conversations().await
+/// When the conversations muted for a while are not any more.
+pub(crate) fn mutes_end() -> Vec<String> {
+    chats().with(|chats| {
+        chats.conversations.iter().flatten().filter_map(|c| c.muted_until.clone()).collect()
+    })
 }
 
 /// Keeps a message on top of its conversation, or no longer.
@@ -837,6 +839,9 @@ async fn catch_up() {
 
 async fn refresh_all() -> Result<(), ApiError> {
     refresh_conversations().await?;
+    if let Err(error) = quiet::refresh().await {
+        log::warn!("whether notifications are off is not known: {error:?}");
+    }
     people::refresh().await
 }
 

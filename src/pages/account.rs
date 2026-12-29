@@ -9,14 +9,14 @@ pub(crate) use theme::theme_choice;
 
 use nsh_base::{button, theme};
 use nsh_core::{
-    element::ImageSrc, mobile::open_app_settings, notifications::NotificationPermission, platform::Lifecycle,
+    mobile::open_app_settings, notifications::NotificationPermission, platform::Lifecycle,
     prelude::*,
 };
 
 use crate::{
-    appearance,
+    appearance, icons,
     nav::{self, Route},
-    people, session, ui,
+    people, quiet, session, ui,
 };
 
 pub(super) fn account() -> impl IntoElement {
@@ -48,32 +48,32 @@ pub(super) fn account() -> impl IntoElement {
             )
             .child(ui::error_line(error))
             .child(row(
-                include_str!("account/devices.svg"),
+                icons::DEVICES,
                 "Thiết bị đăng nhập",
                 || "Xem và đăng xuất các thiết bị khác".to_owned(),
                 || nav::push(Route::Devices),
             ))
             .child(row(
-                include_str!("account/key.svg"),
+                icons::KEY,
                 "Tài khoản",
                 || "Email, mật khẩu, xóa tài khoản".to_owned(),
                 || nav::push(Route::Security),
             ))
             .child(row(
-                include_str!("account/lock.svg"),
+                icons::LOCK,
                 "Quyền riêng tư",
                 || "Tài khoản đã chặn".to_owned(),
                 || nav::push(Route::Blocked),
             ))
-            .child(notifications())
+            .child(notifications(error))
             .child(row(
-                include_str!("account/theme.svg"),
+                icons::CIRCLE_HALF,
                 "Giao diện",
                 || appearance::label().to_owned(),
                 || nav::push(Route::Theme),
             ))
             .child(row(
-                include_str!("account/leave.svg"),
+                icons::SIGN_OUT,
                 "Đăng xuất",
                 || "Tin chưa gửi được sẽ mất".to_owned(),
                 sign_out,
@@ -83,9 +83,7 @@ pub(super) fn account() -> impl IntoElement {
 
 /// In the header: the way to the profile.
 pub(super) fn edit_button() -> impl IntoElement {
-    button().on_press(|| nav::push(Route::Profile)).accessibility_label("Sửa hồ sơ").p_2().active(|s| s.opacity(0.6)).child(
-        svg(ImageSrc::svg_markup(include_str!("account/edit.svg"))).size(px(24.0)).text_color(move || theme().foreground),
-    )
+    ui::icon_button(icons::PENCIL_SIMPLE, "Sửa hồ sơ", || nav::push(Route::Profile))
 }
 
 /// A setting: its icon, its name, and what is in it or how it is set.
@@ -105,7 +103,7 @@ fn row(
         .py_3()
         .rounded(move || theme().radius)
         .active(|s| s.bg(move || theme().muted))
-        .child(svg(ImageSrc::svg_markup(icon)).size(px(26.0)).flex_shrink_0().text_color(move || theme().muted_foreground))
+        .child(ui::icon(icon, 26.0).text_color(move || theme().muted_foreground))
         .child(
             view()
                 .flex_1()
@@ -116,10 +114,12 @@ fn row(
         )
 }
 
-/// Whether notifications show; only the system's settings change that. Nothing
-/// where the app has none.
-fn notifications() -> impl IntoElement {
+/// Whether notifications show. A press turns them off for a while or on again;
+/// where the system blocks them, it leads to its settings. Nothing where the app
+/// has none.
+fn notifications(error: Signal<Option<&'static str>>) -> impl IntoElement {
     let permission = signal(NotificationPermission::Unavailable);
+    let busy = signal(false);
     // Again when the user comes back from the system's settings.
     effect(move || {
         if lifecycle() == Lifecycle::Active {
@@ -130,13 +130,30 @@ fn notifications() -> impl IntoElement {
         }
     });
     let note = move || match permission.get() {
-        NotificationPermission::Granted => "Đang bật".to_owned(),
+        NotificationPermission::Granted => match quiet::all() {
+            Some(until) => quiet::label(until.as_deref()),
+            None => "Đang bật".to_owned(),
+        },
         _ => "Đang tắt. Chạm để bật trong cài đặt máy".to_owned(),
     };
     when(
         move || permission.get() != NotificationPermission::Unavailable,
         move || {
-            row(include_str!("account/bell.svg"), "Thông báo", note, || {
+            row(icons::BELL, "Thông báo", note, move || {
+                if permission.get_untracked() == NotificationPermission::Granted {
+                    ui::attempt(busy, error, async {
+                        let minutes = match untracked(quiet::all) {
+                            Some(_) if ui::confirm("Bật lại thông báo?", "Bật lại").await => Some(Some(0)),
+                            Some(_) => None,
+                            None => quiet::ask().await,
+                        };
+                        match minutes {
+                            Some(minutes) => quiet::set(None, minutes).await,
+                            None => Ok(()),
+                        }
+                    });
+                    return;
+                }
                 spawn(async {
                     if !matches!(open_app_settings().await, Ok(true)) {
                         log::warn!("the system's settings did not open");

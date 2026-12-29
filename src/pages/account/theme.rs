@@ -3,7 +3,7 @@
 use nsh_base::{radio, radio_group, theme};
 use nsh_core::{element::NavPage, prelude::*};
 
-use crate::{appearance, ui};
+use crate::{appearance, icons, ui};
 
 pub(crate) fn theme_choice() -> NavPage {
     let choices = appearance::CHOICES.map(|(choice, _, label)| {
@@ -17,7 +17,9 @@ pub(crate) fn theme_choice() -> NavPage {
             .child(text(label).flex_1().text_size(px(17.0)).text_color(move || theme().foreground))
             .child(when(
                 move || appearance::chosen() == choice,
-                || text("✓").text_size(px(17.0)).text_color(move || theme().primary),
+                || {
+                    view().label("Đang chọn").child(ui::icon(icons::CHECK, 22.0).text_color(move || theme().primary))
+                },
             ))
     });
     ui::page().title("Giao diện").header(ui::header("Giao diện", true)).child(ui::scroll_body(

@@ -2,10 +2,13 @@
 
 use chrono::{DateTime, Local};
 use nsh_base::{alert_dialog, button, input, nav_page, switch, theme};
-use nsh_core::{element::NavPage, prelude::*};
+use nsh_core::{
+    element::{ImageSrc, NavPage},
+    prelude::*,
+};
 
 use crate::{
-    nav, people,
+    icons, nav, people,
     supabase::{
         ApiError,
         db::{Conversation, Profile},
@@ -36,6 +39,99 @@ pub(crate) fn field(placeholder: &'static str, value: Signal<String>) -> Input {
         .border_1()
         .border_color(move || theme().input)
         .focus(|s| s.border_color(move || theme().ring))
+}
+
+/// A field that searches as the user writes, with a way to empty it.
+pub(crate) fn search_field(placeholder: &'static str, value: Signal<String>) -> impl IntoElement {
+    view()
+        .flex_row()
+        .items_center()
+        .h(px(44.0))
+        .pl_3()
+        .rounded(px(22.0))
+        .bg(move || theme().muted)
+        .child(icon(icons::MAGNIFYING_GLASS, 20.0).text_color(move || theme().muted_foreground))
+        .child(
+            input()
+                .value(move || value.get())
+                .on_change(move |text: &str| value.set(text.to_owned()))
+                .placeholder(placeholder)
+                .placeholder_color(|| color(theme().muted_foreground))
+                .caret_color(|| color(theme().primary))
+                .text_color(move || theme().foreground)
+                .text_size(px(16.0))
+                .max_length(100_u32)
+                .auto_correct(false)
+                .flex_1()
+                .px_3()
+                .py_2(),
+        )
+        .child(when(
+            move || value.with(|value| !value.is_empty()),
+            move || {
+                button()
+                    .on_press(move || value.set(String::new()))
+                    .accessibility_label("Xóa tìm kiếm")
+                    .p_3()
+                    .active(|s| s.opacity(0.6))
+                    .child(icon(icons::X, 18.0).text_color(move || theme().muted_foreground))
+            },
+        ))
+}
+
+/// One of [`icons`], in the color of its text.
+pub(crate) fn icon(source: &'static str, size: f32) -> Svg {
+    changing_icon(move || source, size)
+}
+
+pub(crate) fn changing_icon(source: impl Fn() -> &'static str + 'static, size: f32) -> Svg {
+    svg(move || ImageSrc::svg_markup(source())).size(px(size)).flex_shrink_0()
+}
+
+/// A line of small text after its icon.
+pub(crate) fn icon_hint(
+    source: impl Fn() -> &'static str + 'static,
+    label: impl IntoReactive<SharedString>,
+) -> View {
+    view()
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .child(changing_icon(source, 16.0).text_color(move || theme().muted_foreground))
+        .child(hint(label).number_of_lines(1).flex_shrink(1.0))
+}
+
+/// Sends what was written or recorded.
+pub(crate) fn send_button(
+    enabled: impl Fn() -> bool + 'static,
+    on_press: impl Fn() + 'static,
+) -> impl IntoElement {
+    button()
+        .disabled(move || !enabled())
+        .on_press(on_press)
+        .accessibility_label("Gửi")
+        .size(px(46.0))
+        .rounded(px(23.0))
+        .items_center()
+        .justify_center()
+        .bg(move || theme().primary)
+        .active(|s| s.opacity(0.7))
+        .disabled_style(|s| s.opacity(0.4))
+        .child(icon(icons::PAPER_PLANE_RIGHT_FILL, 22.0).text_color(move || theme().primary_foreground))
+}
+
+/// An action in a header, as an icon that `label` names.
+pub(crate) fn icon_button(
+    source: &'static str,
+    label: &'static str,
+    on_press: impl Fn() + 'static,
+) -> impl IntoElement {
+    button()
+        .on_press(on_press)
+        .accessibility_label(label)
+        .p_2()
+        .active(|s| s.opacity(0.6))
+        .child(icon(source, 24.0).text_color(move || theme().foreground))
 }
 
 /// The main action of a page.

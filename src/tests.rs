@@ -361,7 +361,7 @@ fn lines_about_the_group_and_its_pinned_message_show() -> Result<(), String> {
     app.wait_for("text:Lan đã ghim một tin nhắn")?;
     open_group(&mut app)?;
     app.wait_for("text:Lan đã ghim một tin nhắn")?;
-    app.wait_for("text:📌 Lan: Khỏe không?")
+    app.wait_for("text:Lan: Khỏe không?")
 }
 
 #[test]
@@ -373,7 +373,7 @@ fn the_files_of_a_conversation_are_listed() -> Result<(), String> {
     app.wait_for("text:12 · 2,0 MB")?;
     assert_eq!(app.screen().count("text:0")?, 2);
     app.press("text:12 · 2,0 MB")?;
-    app.wait_for("text:📎 cv.pdf")?;
+    app.wait_for("text:cv.pdf")?;
     app.press("role:button[Ảnh]")?;
     app.wait_for("Chưa có ảnh nào.")?;
     app.press("role:button[Tin thoại]")?;
@@ -561,8 +561,8 @@ fn back_closes_the_actions_of_a_message_only() -> Result<(), String> {
 fn a_found_message_opens_in_its_conversation() -> Result<(), String> {
     let hits = r#"[{"id":"m1","seq":1,"conversation_id":"c1","sender_id":"u2","sender_name":"Lan","body":"Khỏe không?","created_at":"2026-12-28T10:00:00+00:00"}]"#;
     let mut app = start(true, &[LIST, FRIENDS, READ, HISTORY, ("POST /rest/v1/rpc/search_messages", 200, hits)]);
-    app.press("role:button[Tìm]")?;
-    app.type_text("text:Nội dung tin nhắn", "khoe")?;
+    app.wait_for("Chào bạn")?;
+    app.type_text("text:Tìm kiếm", "khoe")?;
     app.wait_for("Khỏe không?")?;
     app.press("Khỏe không?")?;
     app.wait_for("text:Nhắn tin")?;
@@ -570,17 +570,54 @@ fn a_found_message_opens_in_its_conversation() -> Result<(), String> {
     // Back to the results.
     app.back()?;
     app.wait_for_gone("role:button[Gửi]", SOON)?;
-    app.wait_for("Khỏe không?")
+    app.wait_for("Khỏe không?")?;
+    // Back once more, to the list.
+    app.back()?;
+    app.wait_for("Chào bạn")?;
+    assert!(!app.shows("Khỏe không?"));
+    Ok(())
+}
+
+#[test]
+fn a_conversation_is_found_by_its_name() -> Result<(), String> {
+    let mut app = start(true, &[LIST, FRIENDS, READ, IN_GROUP, HISTORY, ("POST /rest/v1/rpc/search_messages", 200, "[]")]);
+    app.wait_for("Chào bạn")?;
+    app.type_text("text:Tìm kiếm", "nhom he")?;
+    app.wait_for("Không tìm thấy tin nhắn nào.")?;
+    app.wait_for("Cuộc trò chuyện")?;
+    assert!(app.shows("Nhóm Hè") && !app.shows("Chào bạn"));
+    app.press("role:button[Xóa tìm kiếm]")?;
+    app.wait_for("Chào bạn")?;
+    app.type_text("text:Tìm kiếm", "nhom")?;
+    app.wait_for_gone("Chào bạn", SOON)?;
+    app.press("Nhóm Hè")?;
+    app.wait_for("role:button[Chi tiết]")
 }
 
 #[test]
 fn a_conversation_is_muted() -> Result<(), String> {
-    let muted = CONVERSATIONS.replacen("\"unread\":3", "\"unread\":3,\"muted\":true", 1);
-    let mut app = start(true, &[("POST /rest/v1/rpc/list_conversations", 200, &muted), FRIENDS, READ, HISTORY, ("POST /rest/v1/rpc/set_muted", 400, r#"{"code":"CW005"}"#)]);
-    app.wait_for("text:🔕")?;
+    let muted = CONVERSATIONS.replacen("\"unread\":3", "\"unread\":3,\"muted\":true,\"muted_until\":\"2099-01-01T00:00:00+00:00\"", 1);
+    let mut app = start(true, &[("POST /rest/v1/rpc/list_conversations", 200, &muted), FRIENDS, READ, HISTORY, ("POST /rest/v1/rpc/mute_for", 400, r#"{"code":"CW005"}"#)]);
+    app.wait_for("Đã tắt thông báo")?;
     open_lan(&mut app)?;
     app.press("role:button[Chi tiết]")?;
     app.wait_for("text:Thiết lập tin nhắn")?;
+    app.wait_for(&*format!("text:{}", crate::quiet::label(Some("2099-01-01T00:00:00+00:00"))))?;
+    app.press("role:switch[Thông báo tin nhắn]")?;
+    app.wait_for("Không tìm thấy, hoặc bạn không còn quyền.")
+}
+
+#[test]
+fn a_conversation_is_muted_for_a_while() -> Result<(), String> {
+    let mut app = start(true, &[LIST, FRIENDS, READ, HISTORY, ("POST /rest/v1/rpc/mute_for", 400, r#"{"code":"CW005"}"#)]);
+    open_lan(&mut app)?;
+    app.press("role:button[Chi tiết]")?;
+    app.wait_for("text:Thiết lập tin nhắn")?;
+    // Asked first: nothing is sent without an answer.
+    choose(&mut app, "Hủy");
+    app.press("role:switch[Thông báo tin nhắn]")?;
+    app.wait_for_gone("Không tìm thấy, hoặc bạn không còn quyền.", SOON)?;
+    choose(&mut app, "30 phút");
     app.press("role:switch[Thông báo tin nhắn]")?;
     app.wait_for("Không tìm thấy, hoặc bạn không còn quyền.")
 }
@@ -633,9 +670,9 @@ fn files_of_others_show_and_signing_out_removes_them() -> Result<(), String> {
         ("GET /storage/v1/object/authenticated/chat-media/*", 200, "sound"),
     ], Some(&folder));
     open_lan(&mut app)?;
-    app.wait_for("text:📎 cv.pdf")?;
+    app.wait_for("text:cv.pdf")?;
     app.wait_for("text:2 KB · Chạm để tải")?;
-    app.wait_for("text:▶  Tin thoại 1:05")?;
+    app.wait_for("text:Tin thoại 1:05")?;
     assert_eq!(folder.files(), 1);
     app.back()?;
     choose(&mut app, "Đăng xuất");
@@ -648,7 +685,7 @@ fn files_of_others_show_and_signing_out_removes_them() -> Result<(), String> {
 
 fn pick(app: &mut Headless, what: &'static str) -> Result<(), String> {
     choose(app, what);
-    app.press("text:＋")
+    app.press("role:button[Gửi ảnh hoặc file]")
 }
 
 #[test]
@@ -659,7 +696,7 @@ fn a_file_waits_for_the_network_across_a_restart() -> Result<(), String> {
     ], Some(&folder));
     open_lan(&mut app)?;
     pick(&mut app, "File")?;
-    app.wait_for("text:📎 cv.pdf")?;
+    app.wait_for("text:cv.pdf")?;
     app.wait_for("Chờ kết nối, sẽ tự gửi lại.")?;
     drop(app);
     assert_eq!(folder.files(), 1);
@@ -677,7 +714,7 @@ fn a_file_waits_for_the_network_across_a_restart() -> Result<(), String> {
     ], Some(&folder));
     open_lan(&mut app)?;
     app.wait_until("the file is sent", SOON, |_| !storage.entries().contains_key("chat:unsent"))?;
-    app.wait_for("text:📎 cv.pdf")?;
+    app.wait_for("text:cv.pdf")?;
     // A sent file is the server's to keep.
     assert_eq!(folder.files(), 0);
     app.back()?;
@@ -764,7 +801,7 @@ fn a_call_to_somebody_busy_says_so_and_goes() -> Result<(), String> {
     let busy = r#"{"code":"CW008","message":"busy"}"#;
     let mut app = start(true, &[LIST, FRIENDS, READ, HISTORY, NO_CALL, ("POST /rest/v1/rpc/start_call", 400, busy)]);
     open_lan(&mut app)?;
-    app.press("text:📞")?;
+    app.press("Gọi thoại")?;
     app.wait_for("Người này đang có cuộc gọi khác.")?;
     app.wait_for_gone("Người này đang có cuộc gọi khác.", SOON)
 }
@@ -782,9 +819,105 @@ fn an_unanswered_call_ends() -> Result<(), String> {
         ("POST /rest/v1/rpc/end_call", 204, ""),
     ]);
     open_lan(&mut app)?;
-    app.press("text:📞")?;
+    app.press("Gọi thoại")?;
     app.wait_for("Không trả lời.")?;
     app.wait_for_gone("Không trả lời.", SOON)
+}
+
+const GROUP_RINGS: &str = r#"[{"id":"k2","conversation_id":"g1","title":"Nhóm Hè","starter_name":"Lan","video":true,"ringing":true}]"#;
+const GROUP_GOES_ON: &str = r#"[{"id":"k2","conversation_id":"g1","title":"Nhóm Hè","starter_name":"Lan","video":false,"ringing":false}]"#;
+const NOBODY: &str = r#"{"state":"on","people":[],"signals":[]}"#;
+const WITH_LAN: &str = r#"{"state":"on","people":[{"seat":4,"name":"Lan"}],"signals":[]}"#;
+
+#[test]
+fn a_group_call_rings_and_is_declined() -> Result<(), String> {
+    let mut app = start(true, &[
+        LIST,
+        FRIENDS,
+        NO_CALL,
+        ("POST /rest/v1/rpc/my_group_calls", 200, GROUP_RINGS),
+        ("POST /rest/v1/rpc/decline_group_call", 204, ""),
+    ]);
+    app.wait_for("Lan gọi video nhóm")?;
+    app.press("text:Từ chối")?;
+    app.wait_for_gone("Lan gọi video nhóm", SOON)
+}
+
+#[test]
+fn a_group_call_is_answered() -> Result<(), String> {
+    let mut app = start(true, &[
+        LIST,
+        FRIENDS,
+        NO_CALL,
+        ("POST /rest/v1/rpc/my_group_calls", 200, GROUP_RINGS),
+        ("POST /rest/v1/rpc/join_group_call", 200, "5"),
+        ("POST /rest/v1/rpc/follow_group_call", 200, WITH_LAN),
+        ("POST /rest/v1/rpc/leave_group_call", 204, ""),
+    ]);
+    app.wait_for("Lan gọi video nhóm")?;
+    app.press("text:Nghe")?;
+    app.wait_for("Đang kết nối…")?;
+    app.wait_for("text:Đổi camera")?;
+    app.press("text:Kết thúc")?;
+    app.wait_for_gone("Đang kết nối…", SOON)
+}
+
+#[test]
+fn a_group_is_called() -> Result<(), String> {
+    let mut app = start(true, &[
+        LIST,
+        FRIENDS,
+        READ,
+        IN_GROUP,
+        ("GET /rest/v1/messages*", 200, "[]"),
+        NO_CALL,
+        ("POST /rest/v1/rpc/my_group_calls", 200, "[]"),
+        ("POST /rest/v1/rpc/start_group_call", 200, "4"),
+        ("POST /rest/v1/rpc/follow_group_call", 200, NOBODY),
+        ("POST /rest/v1/rpc/leave_group_call", 204, ""),
+    ]);
+    app.wait_for("Nhóm Hè")?;
+    app.press("Nhóm Hè")?;
+    app.press("Gọi thoại nhóm")?;
+    app.wait_for("Đang gọi…")?;
+    app.press("text:Kết thúc")?;
+    app.wait_for_gone("Đang gọi…", SOON)
+}
+
+#[test]
+fn a_group_call_going_on_is_joined_from_its_room() -> Result<(), String> {
+    let mut app = start(true, &[
+        LIST,
+        FRIENDS,
+        READ,
+        IN_GROUP,
+        ("GET /rest/v1/messages*", 200, "[]"),
+        NO_CALL,
+        ("POST /rest/v1/rpc/my_group_calls", 200, GROUP_GOES_ON),
+        ("POST /rest/v1/rpc/join_group_call", 400, r#"{"code":"CW012","message":"full"}"#),
+    ]);
+    app.wait_for("Nhóm Hè")?;
+    app.press("Nhóm Hè")?;
+    app.wait_for("Đang có cuộc gọi nhóm")?;
+    app.press("role:button[Tham gia]")?;
+    app.wait_for("Cuộc gọi đã đủ người.")?;
+    app.wait_for_gone("Cuộc gọi đã đủ người.", SOON)
+}
+
+#[test]
+fn a_group_call_that_ended_says_so() -> Result<(), String> {
+    let mut app = start(true, &[
+        LIST,
+        FRIENDS,
+        NO_CALL,
+        ("POST /rest/v1/rpc/my_group_calls", 200, GROUP_RINGS),
+        ("POST /rest/v1/rpc/join_group_call", 200, "5"),
+        ("POST /rest/v1/rpc/follow_group_call", 200, r#"{"state":"ended","people":[],"signals":[]}"#),
+    ]);
+    app.wait_for("Lan gọi video nhóm")?;
+    app.press("text:Nghe")?;
+    app.wait_for("Cuộc gọi đã kết thúc.")?;
+    app.wait_for_gone("Cuộc gọi đã kết thúc.", SOON)
 }
 
 #[test]
@@ -863,7 +996,7 @@ fn the_appearance_is_kept_across_a_restart() -> Result<(), String> {
     open_tab(&mut app, ACCOUNT)?;
     app.press("role:button[Giao diện]")?;
     app.press("role:radio[Tối]")?;
-    app.wait_for("role:radio[Tối] >> text:✓")?;
+    app.wait_for("role:radio[Tối] >> Đang chọn")?;
     assert_eq!(storage.entries()["appearance"], "dark");
     drop(app);
 

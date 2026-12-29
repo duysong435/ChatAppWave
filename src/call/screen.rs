@@ -2,15 +2,16 @@
 
 use std::{pin::pin, time::Duration};
 
+use async_channel::Sender;
 use futures_util::future::select;
 use nsh_base::button;
 use nsh_core::{element::ElementRef, prelude::*, time::unix_ms};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{Call, Phase, close, end, ring::Ring, set_phase, state};
+use super::{Call, End, Phase, close, end, group, ring::Ring, set_phase, state};
 use crate::{
-    config, session,
+    config, icons, session,
     supabase::{ApiError, db},
     ui,
 };
@@ -27,9 +28,9 @@ const GREEN: u32 = 0x0016_a34a;
 /// What the page says ([`PAGE`] documents it).
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
-enum Said {
+pub(super) enum Said {
     Ready,
-    Signal { kind: String, data: String },
+    Signal { seat: i64, kind: String, data: String },
     State { value: String },
     Error { name: String },
 }
@@ -37,7 +38,14 @@ enum Said {
 pub(crate) fn screen() -> impl IntoElement {
     let id = computed(|| super::current().map(|call| call.id));
     dynamic(move || match id.get().and_then(|_| untracked(super::current)) {
-        Some(call) => overlay().absolute().inset_0().child(calling(call)).into_element(),
+        Some(call) => {
+            let shown = overlay().absolute().inset_0();
+            if call.group.is_some() {
+                shown.child(group::calling(call)).into_element()
+            } else {
+                shown.child(calling(call)).into_element()
+            }
+        }
         None => view().into_element(),
     })
 }
@@ -54,7 +62,6 @@ fn calling(call: Call) -> impl IntoElement {
     // answered.
     let open = signal(false);
     let busy = signal(false);
-    let (mic, camera) = (signal(true), signal(true));
 
     let ready = signal(false);
 
@@ -87,7 +94,7 @@ fn calling(call: Call) -> impl IntoElement {
                 }
                 open.set(true);
             }
-            follow(&id, page, (ready, busy), nudged, finish).await;
+            follow((&id, mine), page, (ready, busy), nudged, finish).await;
         });
     }
     // The page: its signals go in order, one by one.
@@ -99,23 +106,16 @@ fn calling(call: Call) -> impl IntoElement {
             }
         });
     }
-    // Rings until answered.
-    effect(move || {
-        let there = match phase.get() {
-            Some(Phase::Incoming) => false,
-            Some(Phase::Calling) => true,
-            _ => return,
-        };
-        spawn(async move {
-            let _ring = Ring::start(there);
-            std::future::pending::<()>().await;
-        });
+    ring(move || match phase.get() {
+        Some(Phase::Incoming) => Some(false),
+        Some(Phase::Calling) => Some(true),
+        _ => None,
     });
 
     let hang_up = {
         let id = id.clone();
         move || {
-            end(&id);
+            end(End::Call(id.to_string()));
             close(&id);
         }
     };
@@ -141,6 +141,51 @@ fn calling(call: Call) -> impl IntoElement {
     };
 
     let initial = name.clone();
+    layout(
+        ui::avatar(move || initial.clone(), move || peer.clone()),
+        name,
+        status(phase, video),
+        Parts { page, says: page_says, open: open.into_reactive(), video },
+        move || phase.get() == Some(Phase::Incoming),
+        answer,
+        hang_up,
+    )
+}
+
+/// Rings while `which` says so: here (`false`), or as it sounds to the one
+/// who calls.
+pub(super) fn ring(which: impl Fn() -> Option<bool> + 'static) {
+    let which = computed(which);
+    effect(move || {
+        if let Some(there) = which.get() {
+            spawn(async move {
+                let _ring = Ring::start(there);
+                std::future::pending::<()>().await;
+            });
+        }
+    });
+}
+
+/// The page of a call, and what it needs.
+pub(super) struct Parts {
+    pub(super) page: ElementRef,
+    pub(super) says: Sender<Said>,
+    /// Whether the page is there, and with it the microphone and the camera.
+    pub(super) open: Reactive<bool>,
+    pub(super) video: bool,
+}
+
+/// Who it is with, the page, and the buttons.
+pub(super) fn layout(
+    avatar: impl IntoElement,
+    name: String,
+    status: impl IntoElement,
+    Parts { page, says, open, video }: Parts,
+    rings: impl Fn() -> bool + 'static,
+    answer: impl Fn() + Clone + 'static,
+    hang_up: impl Fn() + Clone + 'static,
+) -> impl IntoElement {
+    let (mic, camera) = (signal(true), signal(true));
     view()
         .flex_1()
         .bg(rgb(DARK))
@@ -151,12 +196,12 @@ fn calling(call: Call) -> impl IntoElement {
                 .gap_2()
                 .pt_6()
                 .pb_3()
-                .child(ui::avatar(move || initial.clone(), move || peer.clone()))
+                .child(avatar)
                 .child(light(name).text_size(px(24.0)).font_weight(FontWeight::SEMIBOLD))
-                .child(status(phase, video)),
+                .child(status),
         )
         .child(view().flex_1().child(when(open, move || {
-            let says = page_says.clone();
+            let says = says.clone();
             web_view_html(PAGE, Some(ORIGIN))
                 .element_ref(&page)
                 .flex_1()
@@ -167,13 +212,13 @@ fn calling(call: Call) -> impl IntoElement {
         })))
         .child(
             when(
-                move || phase.get() == Some(Phase::Incoming),
+                rings,
                 {
                     let hang_up = hang_up.clone();
                     move || {
                         buttons()
-                            .child(round("✕", "Từ chối", || RED, hang_up.clone()))
-                            .child(round("📞", "Nghe", || GREEN, answer.clone()))
+                            .child(round(|| icons::PHONE_DISCONNECT_FILL, "Từ chối", || RED, hang_up.clone()))
+                            .child(round(|| icons::PHONE_FILL, "Nghe", || GREEN, answer.clone()))
                     }
                 },
             )
@@ -186,14 +231,14 @@ fn calling(call: Call) -> impl IntoElement {
                 };
                 let shade = |on: Signal<bool>| move || if on.get() { 0x0033_4f4c } else { 0x009a_a5a4 };
                 buttons()
-                    .child(round("🎤", "Micro", shade(mic), toggle(mic, "mic")))
-                    .child(video.then(|| round("🎥", "Camera", shade(camera), toggle(camera, "camera"))))
+                    .child(round(on_off(mic, icons::MICROPHONE_FILL, icons::MICROPHONE_SLASH_FILL), "Micro", shade(mic), toggle(mic, "mic")))
+                    .child(video.then(|| round(on_off(camera, icons::VIDEO_CAMERA_FILL, icons::VIDEO_CAMERA_SLASH_FILL), "Camera", shade(camera), toggle(camera, "camera"))))
                     .child(video.then(|| {
-                        round("🔄", "Đổi camera", || 0x0033_4f4c, move || {
+                        round(|| icons::CAMERA_ROTATE_FILL, "Đổi camera", || 0x0033_4f4c, move || {
                             page.post_message(json!({ "flip": true }).to_string());
                         })
                     }))
-                    .child(round("✕", "Kết thúc", || RED, hang_up.clone()))
+                    .child(round(|| icons::PHONE_DISCONNECT_FILL, "Kết thúc", || RED, hang_up.clone()))
             }),
         )
 }
@@ -201,7 +246,7 @@ fn calling(call: Call) -> impl IntoElement {
 /// Asks the server about the call until it is over: at once when told, and
 /// now and then in case a word was lost.
 async fn follow(
-    id: &str,
+    (id, mine): (&str, bool),
     page: ElementRef,
     (ready, answering): (Signal<bool>, Signal<bool>),
     nudged: async_channel::Receiver<()>,
@@ -219,7 +264,7 @@ async fn follow(
         };
         if phase == Some(Phase::Connecting) {
             if unix_ms() - *connecting_since.get_or_insert_with(unix_ms) > CONNECTING_MS {
-                end(id);
+                end(End::Call(id.to_owned()));
                 finish("Không kết nối được hai máy.");
                 return;
             }
@@ -236,7 +281,7 @@ async fn follow(
             _ if matches!(phase, None | Some(Phase::Over(_))) => return,
             Ok(call) if call.state == "ended" => {
                 // It may have rung out: the server is told, for the missed call.
-                end(id);
+                end(End::Call(id.to_owned()));
                 finish(if phase == Some(Phase::Calling) { "Không trả lời." } else { "Cuộc gọi đã kết thúc." });
                 return;
             }
@@ -254,7 +299,8 @@ async fn follow(
                 }
                 for signal in call.signals {
                     after = signal.id;
-                    page.post_message(json!({ "signal": { "kind": signal.kind, "data": signal.data } }).to_string());
+                    let signal = json!({ "seat": seats(mine).1, "kind": signal.kind, "data": signal.data });
+                    page.post_message(json!({ "signal": signal }).to_string());
                 }
             }
             Err(error) => log::warn!("call: {error:?}"),
@@ -275,12 +321,13 @@ async fn hear(
 ) {
     match said {
         Said::Ready => {
-            let start = json!({ "start": { "caller": mine, "video": video, "ice": ice() } });
-            page.post_message(start.to_string());
+            let (me, other) = seats(mine);
+            page.post_message(json!({ "start": { "me": me, "video": video, "group": false, "ice": ice() } }).to_string());
+            page.post_message(json!({ "people": [{ "seat": other, "name": "" }] }).to_string());
             ready.set(true);
             super::told(id);
         }
-        Said::Signal { kind, data } => {
+        Said::Signal { kind, data, .. } => {
             for _ in 0..5 {
                 let sent = async {
                     db::send_call_signal(&session::token().await?, id, &kind, &data).await
@@ -304,19 +351,29 @@ async fn hear(
         }
         Said::Error { name } => {
             log::warn!("call: no media: {name}");
-            end(id);
-            finish(if name == "NotAllowedError" {
-                "Cần quyền micro và camera. Bật trong Cài đặt của máy."
-            } else {
-                "Không mở được micro hoặc camera."
-            });
+            end(End::Call(id.to_owned()));
+            finish(no_media(&name));
         }
+    }
+}
+
+/// The user's number in the page of a call between two, and the other's. The
+/// one who called has the higher, and so makes the offers.
+fn seats(mine: bool) -> (i64, i64) {
+    if mine { (1, 0) } else { (0, 1) }
+}
+
+pub(super) fn no_media(error: &str) -> &'static str {
+    if error == "NotAllowedError" {
+        "Cần quyền micro và camera. Bật trong Cài đặt của máy."
+    } else {
+        "Không mở được micro hoặc camera."
     }
 }
 
 /// The servers that help two devices find each other; the second, if the app
 /// was built with one, also carries the media where they cannot.
-fn ice() -> Value {
+pub(super) fn ice() -> Value {
     let mut servers = vec![json!({ "urls": config::STUN_URL })];
     if !config::TURN_URL.is_empty() {
         servers.push(json!({
@@ -328,11 +385,12 @@ fn ice() -> Value {
     Value::Array(servers)
 }
 
-fn light(label: impl IntoReactive<SharedString>) -> Text {
+pub(super) fn light(label: impl IntoReactive<SharedString>) -> Text {
     text(label).number_of_lines(1).text_color(rgb(0x00ff_ffff))
 }
 
-fn status(phase: Memo<Option<Phase>>, video: bool) -> impl IntoElement {
+/// The time, by the second while a call is on.
+pub(super) fn ticking(phase: Memo<Option<Phase>>) -> Signal<f64> {
     let now = signal(unix_ms());
     effect(move || {
         if matches!(phase.get(), Some(Phase::Connected(_))) {
@@ -344,6 +402,11 @@ fn status(phase: Memo<Option<Phase>>, video: bool) -> impl IntoElement {
             });
         }
     });
+    now
+}
+
+fn status(phase: Memo<Option<Phase>>, video: bool) -> impl IntoElement {
+    let now = ticking(phase);
     light(move || match phase.get() {
         Some(Phase::Incoming) if video => "Gọi video cho bạn".to_owned(),
         Some(Phase::Incoming) => "Gọi cho bạn".to_owned(),
@@ -361,8 +424,12 @@ fn buttons() -> View {
     view().flex_row().justify_center().gap_4().py_6()
 }
 
+fn on_off(on: Signal<bool>, yes: &'static str, no: &'static str) -> impl Fn() -> &'static str {
+    move || if on.get() { yes } else { no }
+}
+
 fn round(
-    sign: &'static str,
+    icon: impl Fn() -> &'static str + 'static,
     label: &'static str,
     shade: impl Fn() -> u32 + 'static,
     on_press: impl Fn() + 'static,
@@ -379,7 +446,7 @@ fn round(
                 .items_center()
                 .justify_center()
                 .bg(move || rgb(shade()))
-                .child(light(sign).text_size(px(24.0))),
+                .child(ui::changing_icon(icon, 28.0).text_color(rgb(0x00ff_ffff))),
         )
         .child(light(label).text_xs())
 }

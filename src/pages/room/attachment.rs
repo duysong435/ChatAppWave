@@ -4,6 +4,7 @@ use nsh_base::theme;
 use nsh_core::prelude::*;
 
 use crate::{
+    icons,
     media::{self, File},
     nav::{self, Route},
     supabase::db::{Attachment, Kind},
@@ -91,34 +92,51 @@ fn picture(attachment: Attachment) -> impl IntoElement {
 }
 
 fn line(label: impl IntoReactive<SharedString>, mine: Memo<bool>) -> Text {
-    text(label).text_size(px(16.0)).text_color(move || {
-        if mine.get() { theme().primary_foreground } else { theme().foreground }
-    })
+    text(label).text_size(px(16.0)).text_color(ink(mine))
+}
+
+/// The color of what is written in a bubble.
+fn ink(mine: Memo<bool>) -> impl Fn() -> AdaptiveColor + Copy + 'static {
+    move || if mine.get() { theme().primary_foreground } else { theme().foreground }
 }
 
 fn voice(attachment: &Attachment, mine: Memo<bool>) -> impl IntoElement {
     media::want(attachment);
     let id = attachment.message_id().to_owned();
     let length = ui::clock(attachment.duration.unwrap_or(0.0));
+    let (of, at) = (attachment.clone(), id.clone());
+    let sign = move || match (media::file(&of), media::played(&at)) {
+        (File::Failed | File::Loading, _) => icons::MICROPHONE,
+        (_, Some(now)) if now.playing => icons::PAUSE_FILL,
+        _ => icons::PLAY_FILL,
+    };
     let attachment = attachment.clone();
-    line(
-        move || match (media::file(&attachment), media::played(&id)) {
-            (File::Failed, _) => "🎤 Không tải được. Chạm để thử lại.".to_owned(),
-            (File::Loading, _) => format!("🎤 {length} · Đang tải…"),
-            (_, None) => format!("▶  Tin thoại {length}"),
-            (_, Some(now)) => {
-                let sign = if now.playing { "⏸" } else { "▶" };
-                format!("{sign}  {} / {length}", ui::clock(now.position.as_secs_f64()))
-            }
-        },
-        mine,
-    )
+    let words = move || match (media::file(&attachment), media::played(&id)) {
+        (File::Failed, _) => "Không tải được. Chạm để thử lại.".to_owned(),
+        (File::Loading, _) => format!("{length} · Đang tải…"),
+        (_, None) => format!("Tin thoại {length}"),
+        (_, Some(now)) => format!("{} / {length}", ui::clock(now.position.as_secs_f64())),
+    };
+    view()
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .child(ui::changing_icon(sign, 20.0).text_color(ink(mine)))
+        .child(line(words, mine).flex_shrink(1.0))
 }
 
 fn file(attachment: &Attachment, mine: Memo<bool>) -> impl IntoElement {
     view()
-        .child(line(format!("📎 {}", attachment.name), mine).number_of_lines(2))
-        .child(line(format!("{} · Chạm để tải", bytes(attachment.size)), mine).text_sm().opacity(0.75))
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .child(ui::icon(icons::FILE_TEXT, 26.0).text_color(ink(mine)))
+        .child(
+            view()
+                .flex_shrink(1.0)
+                .child(line(attachment.name.clone(), mine).number_of_lines(2))
+                .child(line(format!("{} · Chạm để tải", bytes(attachment.size)), mine).text_sm().opacity(0.75)),
+        )
 }
 
 pub(in crate::pages) fn bytes(size: f64) -> String {

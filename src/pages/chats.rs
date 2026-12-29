@@ -1,10 +1,11 @@
-//! The conversations, latest first.
+//! The conversations, latest first, and a field that searches them.
 
 use nsh_base::{button, theme};
-use nsh_core::{element::Position, prelude::*};
+use nsh_core::prelude::*;
 
+use super::search;
 use crate::{
-    chat,
+    chat, icons,
     nav::{self, Route},
     session,
     supabase::db::Conversation,
@@ -22,11 +23,84 @@ pub(crate) fn chats() -> impl IntoElement {
         });
     };
     load();
-    list(chat::conversation_count, row)
-        .keys(chat::conversation_ids)
-        .estimated_item_size(px(74.0))
-        .empty(empty(error, load))
+    let query = signal(String::new());
+    let searching = computed(move || query.with(|query| !query.trim().is_empty()));
+    view()
         .flex_1()
+        .child(view().px_4().pt_2().pb_2().child(ui::search_field("Tìm kiếm", query)))
+        // Kept while results show, so the list stays where it was.
+        .child(
+            list(chat::conversation_count, |at| row(computed(move || chat::conversation_at(at.index()))))
+                .keys(chat::conversation_ids)
+                .estimated_item_size(px(74.0))
+                .empty(empty(error, load))
+                .flex_1()
+                .style_when(move || searching.get(), |s| s.hidden()),
+        )
+        .child(when(searching, move || results(query)))
+}
+
+/// The conversations whose name holds `query`, then the messages that do.
+fn results(query: Signal<String>) -> impl IntoElement {
+    // Android's back button ends the search first.
+    on_back_press(move || {
+        let here = untracked(nav::routes).is_empty();
+        if here {
+            dismiss_keyboard();
+            query.set(String::new());
+        }
+        here
+    });
+    let named = computed(move || {
+        let wanted = query.with(|query| plain(query.trim()));
+        (0..chat::conversation_count())
+            .filter_map(chat::conversation_at)
+            .filter(|conversation| plain(&conversation.title).contains(&wanted))
+            .map(|conversation| conversation.id)
+            .collect::<Vec<_>>()
+    });
+    ui::tab_body(
+        view()
+            .child(when(
+                move || named.with(|named| !named.is_empty()),
+                move || {
+                    view().child(ui::section("Cuộc trò chuyện")).child(
+                        // The rows have the margins of the page themselves.
+                        view().mx(px(-16.0)).child(each(
+                            move || named.get(),
+                            String::clone,
+                            |id: ReadSignal<String>, _| row(computed(move || chat::conversation(&id.get()))),
+                        )),
+                    )
+                },
+            ))
+            .child(when(
+                move || query.with(|query| query.trim().chars().count() > 1),
+                || ui::section("Tin nhắn"),
+            ))
+            .child(search::messages(query, None)),
+    )
+}
+
+/// In small letters and without marks, so that "da nang" finds "Đà Nẵng".
+fn plain(text: &str) -> String {
+    const LETTERS: [(char, &str); 7] = [
+        ('a', "àáảãạăằắẳẵặâầấẩẫậ"),
+        ('d', "đ"),
+        ('e', "èéẻẽẹêềếểễệ"),
+        ('i', "ìíỉĩị"),
+        ('o', "òóỏõọôồốổỗộơờớởỡợ"),
+        ('u', "ùúủũụưừứửữự"),
+        ('y', "ỳýỷỹỵ"),
+    ];
+    text.to_lowercase()
+        .chars()
+        // Marks that some keyboards write apart from their letter.
+        .filter(|letter| !('\u{300}'..='\u{36f}').contains(letter))
+        .map(|letter| {
+            LETTERS.iter().find(|(_, marked)| marked.contains(letter)).map_or(letter, |(plain, _)| *plain)
+        })
+        .collect()
 }
 
 fn empty(error: Signal<Option<&'static str>>, load: impl Fn() + Copy + 'static) -> impl IntoElement {
@@ -45,8 +119,7 @@ fn empty(error: Signal<Option<&'static str>>, load: impl Fn() + Copy + 'static) 
         ))
 }
 
-fn row(at: Position) -> impl IntoElement {
-    let conversation = computed(move || chat::conversation_at(at.index()));
+fn row(conversation: Memo<Option<Conversation>>) -> impl IntoElement {
     let unread = move || conversation.with(|c| c.as_ref().map_or(0, |c| c.unread));
     let name = move || {
         conversation.with(|c| c.as_ref().map(|c| c.title.clone()).unwrap_or_default())
@@ -64,6 +137,7 @@ fn row(at: Position) -> impl IntoElement {
         .active(|s| s.bg(move || theme().muted))
         .on_press(move || {
             if let Some(conversation) = conversation.get_untracked() {
+                dismiss_keyboard();
                 nav::push(Route::Room(conversation.id));
             }
         })
@@ -97,7 +171,12 @@ fn row(at: Position) -> impl IntoElement {
                     view()
                         .flex_row()
                         .gap_1()
-                        .child(when(muted, || ui::hint("🔕")))
+                        .items_center()
+                        .child(when(muted, || {
+                            view().label("Đã tắt thông báo").child(
+                                ui::icon(icons::BELL_SLASH, 15.0).text_color(move || theme().muted_foreground),
+                            )
+                        }))
                         .child(ui::hint(move || {
                             conversation
                                 .with(|c| c.as_ref().map(|c| ui::short_time(&c.last_at)).unwrap_or_default())
@@ -136,5 +215,16 @@ fn preview(conversation: &Conversation) -> String {
         _ if mine => format!("Bạn: {body}"),
         Some(name) if conversation.is_group => format!("{name}: {body}"),
         _ => body.to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::plain;
+
+    #[test]
+    fn names_are_found_without_marks() {
+        assert_eq!(plain("Đà NẴNG Ưu Ỹ"), "da nang uu y");
+        assert_eq!(plain("e\u{302}\u{301}m"), "em");
     }
 }

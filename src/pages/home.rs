@@ -2,7 +2,7 @@
 
 use nsh_base::{tab, tabs, theme};
 use nsh_core::{
-    element::{ImageSrc, NavPage},
+    element::NavPage,
     geometry::Axis,
     mobile::{TabBarItem, TabIcon, tab_bar},
     platform::Os,
@@ -11,7 +11,7 @@ use nsh_core::{
 
 use super::{account, chats, edit_button, friends};
 use crate::{
-    chat,
+    chat, icons,
     nav::{self, Route},
     people, ui,
 };
@@ -41,11 +41,12 @@ impl Tab {
         }
     }
 
-    fn icon(self) -> &'static str {
+    /// Its icon, and the one while it shows.
+    fn icons(self) -> (&'static str, &'static str) {
         match self {
-            Self::Chats => include_str!("home/chats.svg"),
-            Self::Friends => include_str!("home/friends.svg"),
-            Self::Account => include_str!("home/account.svg"),
+            Self::Chats => (icons::CHAT_CIRCLE_DOTS, icons::CHAT_CIRCLE_DOTS_FILL),
+            Self::Friends => (icons::USERS, icons::USERS_FILL),
+            Self::Account => (icons::USER_CIRCLE, icons::USER_CIRCLE_FILL),
         }
     }
 
@@ -119,10 +120,7 @@ fn back_to_chats(current: Signal<Tab>) {
 }
 
 fn chat_actions() -> impl IntoElement {
-    view()
-        .flex_row()
-        .child(ui::text_button("Tìm", || nav::push(Route::Search(None))))
-        .child(ui::text_button("Tạo nhóm", || nav::push(Route::PickFriends(None))))
+    ui::text_button("Tạo nhóm", || nav::push(Route::PickFriends(None)))
 }
 
 fn select(current: Signal<Tab>, tab: Tab) {
@@ -140,7 +138,10 @@ fn bar(current: Signal<Tab>) -> AnyElement {
     let items = || {
         Tab::ALL
             .map(|tab| {
-                let item = TabBarItem::new(tab.label()).icon(TabIcon::svg(tab.icon()));
+                let (icon, chosen) = tab.icons();
+                let item = TabBarItem::new(tab.label())
+                    .icon(TabIcon::svg(icon))
+                    .selected_icon(TabIcon::svg(chosen));
                 match tab.badge() {
                     Some(count) => item.badge(count),
                     None => item,
@@ -191,7 +192,13 @@ fn desktop_tab(item: Tab, current: Signal<Tab>) -> impl IntoElement {
         .py_2()
         .child(
             view()
-                .child(svg(ImageSrc::svg_markup(item.icon())).size(px(24.0)).text_color(color))
+                .child(ui::changing_icon(
+                    move || {
+                        let (icon, chosen) = item.icons();
+                        if current.get() == item { chosen } else { icon }
+                    },
+                    24.0,
+                ).text_color(color))
                 .child(when(
                     move || badge.with(Option::is_some),
                     move || {

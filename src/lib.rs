@@ -6,12 +6,14 @@ mod chat;
 mod config;
 mod contacts;
 mod devices;
+mod icons;
 mod media;
 mod nav;
 mod pages;
 mod people;
 mod phone;
 mod push;
+mod quiet;
 mod session;
 mod supabase;
 #[cfg(test)]
@@ -57,6 +59,7 @@ fn SignedIn() -> impl IntoElement {
     session::keep_fresh();
     chat::run();
     people::follow();
+    quiet::follow();
     push::run();
     devices::run();
     call::run();

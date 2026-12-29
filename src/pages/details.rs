@@ -7,10 +7,10 @@ use nsh_core::{element::NavPage, prelude::*};
 
 use super::room::attachment::bytes;
 use crate::{
-    chat,
+    chat, icons,
     nav::{self, Route},
     people::{self, Change},
-    session,
+    quiet, session,
     supabase::db::{self, Conversation, FilesOfKind, Kind, Relation},
     ui,
 };
@@ -39,11 +39,11 @@ pub(crate) fn details(conversation: String) -> NavPage {
 fn settings(id: String, Status { busy, error }: Status) -> View {
     let muted = {
         let id = id.clone();
-        computed(move || chat::conversation(&id).is_some_and(|c| c.muted))
+        computed(move || chat::conversation(&id).filter(|c| c.muted).map(|c| c.muted_until))
     };
     let search = {
         let id = id.clone();
-        move || nav::push(Route::Search(Some(id.clone())))
+        move || nav::push(Route::Search(id.clone()))
     };
     let files = sent_files(id.clone());
     view()
@@ -51,11 +51,21 @@ fn settings(id: String, Status { busy, error }: Status) -> View {
         .child(ui::section("Thiết lập tin nhắn"))
         .child(ui::switch_row(
             "Thông báo tin nhắn",
-            move || !muted.get(),
+            move || muted.with(Option::is_none),
             move |on| {
                 let id = id.clone();
-                ui::attempt(busy, error, async move { chat::set_muted(&id, !on).await });
+                ui::attempt(busy, error, async move {
+                    let minutes = if on { Some(Some(0)) } else { quiet::ask().await };
+                    match minutes {
+                        Some(minutes) => quiet::set(Some(&id), minutes).await,
+                        None => Ok(()),
+                    }
+                });
             },
+        ))
+        .child(when(
+            move || muted.with(Option::is_some),
+            move || ui::hint(move || muted.get().map(|until| quiet::label(until.as_deref())).unwrap_or_default()),
         ))
         .child(view().items_start().child(ui::text_button("Tìm trong cuộc trò chuyện", search)))
         .child(ui::section("File đã gửi"))
@@ -81,7 +91,7 @@ fn sent_files(id: String) -> impl IntoElement {
             }
         });
     }
-    let line = |label: &'static str, kind: Kind| {
+    let line = |icon: &'static str, label: &'static str, kind: Kind| {
         let id = id.clone();
         let count = move || {
             found.with(|found| {
@@ -101,14 +111,15 @@ fn sent_files(id: String) -> impl IntoElement {
             .py_3()
             .rounded(move || theme().radius)
             .active(|s| s.bg(move || theme().muted))
+            .child(ui::icon(icon, 22.0).text_color(move || theme().muted_foreground))
             .child(text(label).flex_1().text_size(px(16.0)).text_color(move || theme().foreground))
             .child(ui::hint(move || count().unwrap_or_default()))
-            .child(ui::hint("›"))
+            .child(ui::icon(icons::CARET_RIGHT, 16.0).text_color(move || theme().muted_foreground))
     };
     view()
-        .child(line("Ảnh", Kind::Image))
-        .child(line("File", Kind::File))
-        .child(line("Tin thoại", Kind::Voice))
+        .child(line(icons::IMAGE, "Ảnh", Kind::Image))
+        .child(line(icons::FILE_TEXT, "File", Kind::File))
+        .child(line(icons::MICROPHONE, "Tin thoại", Kind::Voice))
 }
 
 fn direct(of: Conversation, settings: View, Status { busy, error }: Status) -> View {

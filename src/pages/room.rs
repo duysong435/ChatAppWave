@@ -18,6 +18,7 @@ use compose::{Composer, composer};
 use crate::{
     call,
     chat::{self, Delivery, Message},
+    icons,
     nav::{self, Route},
     people, push, session,
     supabase::db::Kind,
@@ -165,21 +166,40 @@ pub(crate) fn room(conversation: String) -> NavPage {
         let id = id.clone();
         computed(move || chat::conversation(&id).is_none_or(|c| c.can_write()))
     };
+    // A call going on is joined from its line instead.
+    let can_call_group = {
+        let id = id.clone();
+        computed(move || {
+            chat::conversation(&id).is_some_and(|c| c.is_group && c.member_count > 1 && c.can_write())
+                && call::ongoing(&id).is_none()
+        })
+    };
     let shared = Shared { is_group, error, reply, menu, found };
     let details = {
         let id = id.clone();
         move || {
-            let (id, call) = (id.to_string(), id.clone());
+            let (id, call, group_call) = (id.to_string(), id.clone(), id.clone());
             view()
                 .flex_row()
                 .items_center()
                 .child(when(move || peer.get().is_some(), move || {
                     view()
                         .flex_row()
-                        .child(call_button("📞", "Gọi thoại", call.clone(), false))
-                        .child(call_button("🎥", "Gọi video", call.clone(), true))
+                        .child(call_button(icons::PHONE, "Gọi thoại", call.clone(), false))
+                        .child(call_button(icons::VIDEO_CAMERA, "Gọi video", call.clone(), true))
                 }))
-                .child(ui::text_button("Chi tiết", move || nav::push(Route::Details(id.clone()))))
+                .child(when(can_call_group, {
+                    let call = group_call.clone();
+                    move || {
+                        view()
+                            .flex_row()
+                            .child(call_button(icons::PHONE, "Gọi thoại nhóm", call.clone(), false))
+                            .child(call_button(icons::VIDEO_CAMERA, "Gọi video nhóm", call.clone(), true))
+                    }
+                }))
+                .child(ui::icon_button(icons::INFO, "Chi tiết", move || {
+                    nav::push(Route::Details(id.clone()));
+                }))
         }
     };
 
@@ -235,6 +255,7 @@ pub(crate) fn room(conversation: String) -> NavPage {
                     move || seen.with(|seen| !seen.is_empty()),
                     move || view().items_center().py_1().child(ui::hint(move || seen.get())),
                 ))
+                .child(call_bar(id.clone()))
                 .child(pinned_bar(id.clone(), pinned))
                 .child(when(
                     move || error.get().is_some(),
@@ -281,6 +302,37 @@ pub(crate) fn room(conversation: String) -> NavPage {
         )
 }
 
+/// On top: the call going on in the group, which a press joins.
+fn call_bar(conversation: SharedString) -> impl IntoElement {
+    let asked = conversation.clone();
+    let ongoing = computed(move || call::ongoing(&asked).map(|call| call.video));
+    when(
+        move || ongoing.with(Option::is_some),
+        move || {
+            let conversation = conversation.clone();
+            view()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .px_4()
+                .border_b_1()
+                .border_color(move || theme().border)
+                .child(ui::icon_hint(
+                    move || if ongoing.get() == Some(true) { icons::VIDEO_CAMERA_FILL } else { icons::PHONE_FILL },
+                    move || {
+                        if ongoing.get() == Some(true) { "Đang có cuộc gọi video nhóm" } else { "Đang có cuộc gọi nhóm" }
+                    },
+                ))
+                .child(ui::text_button("Tham gia", move || {
+                    if let Some(with) = untracked(|| chat::conversation(&conversation)) {
+                        dismiss_keyboard();
+                        call::start_group(&conversation, &with.title, false);
+                    }
+                }))
+        },
+    )
+}
+
 /// On top: the pinned message, which a press leads to.
 fn pinned_bar(conversation: SharedString, pinned: Memo<Option<String>>) -> impl IntoElement {
     let asked = conversation.clone();
@@ -303,30 +355,30 @@ fn pinned_bar(conversation: SharedString, pinned: Memo<Option<String>>) -> impl 
                         chat::show(Some(chat::Jump { conversation: target.to_string(), id, seq }));
                     }
                 })
-                .child(
-                    ui::hint(move || format!("📌 {}", quoted(&line, &shown.get().unwrap_or_default())))
-                        .number_of_lines(1),
-                )
+                .child(ui::icon_hint(
+                    || icons::PUSH_PIN_FILL,
+                    move || quoted(&line, &shown.get().unwrap_or_default()),
+                ))
         },
     )
 }
 
 fn call_button(
-    sign: &'static str,
+    icon: &'static str,
     label: &'static str,
     conversation: SharedString,
     video: bool,
 ) -> impl IntoElement {
-    button()
-        .p_2()
-        .active(|s| s.opacity(0.6))
-        .on_press(move || {
-            if let Some(with) = untracked(|| chat::conversation(&conversation)) {
-                dismiss_keyboard();
+    ui::icon_button(icon, label, move || {
+        if let Some(with) = untracked(|| chat::conversation(&conversation)) {
+            dismiss_keyboard();
+            if with.is_group {
+                call::start_group(&conversation, &with.title, video);
+            } else {
                 call::start(&conversation, &with.title, with.peer_id, video);
             }
-        })
-        .child(view().label(label).child(text(sign).text_size(px(20.0))))
+        }
+    })
 }
 
 /// Shows the messages a search leads to: loads back to them, scrolls there

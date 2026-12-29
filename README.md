@@ -41,11 +41,14 @@ Cần SMTP riêng: Supabase chỉ gửi email mặc định cho thành viên c�
 
 ## Gọi thoại, gọi video
 
-Hai máy nối thẳng với nhau bằng WebRTC, chạy trong web view (`src/call/page.html`). Database đổ chuông và chuyển tín hiệu; tiếng và hình không đi qua Supabase.
+Các máy nối thẳng với nhau bằng WebRTC, chạy trong web view (`src/call/page.html`). Database đổ chuông và chuyển tín hiệu; tiếng và hình không đi qua Supabase.
 
 - App hỏi địa chỉ mạng của mình qua STUN công khai của Google (`STUN_URL` trong `src/config.rs`).
 - Nhiều mạng di động và mạng công ty chặn nối thẳng. Muốn gọi được ở đó cần máy chủ TURN: điền `TURN_*` trong `.env` rồi build lại.
-- Chỉ gọi 1-1. App đóng thì chỉ có thông báo, không đổ chuông toàn màn hình. Phòng đã tắt thông báo thì cuộc gọi cũng không báo khi app đóng.
+- Gọi nhóm: mỗi máy gửi tiếng và hình đến từng máy khác, nên tối đa 8 người (thoại) hoặc 4 người (video). Đổi số này trong `private.group_call_limit`. Muốn đông hơn cần máy chủ chuyển tiếp (SFU, ví dụ LiveKit).
+- Mỗi nhóm có một cuộc gọi tại một thời điểm. Chuông reo 1 phút; sau đó thành viên vẫn vào được từ dòng "Đang có cuộc gọi nhóm" trong phòng. Người cuối rời đi thì cuộc gọi kết thúc. Máy mất liên lạc 45 giây thì coi như đã rời.
+- Ai được nhắn tin trong nhóm thì được bắt đầu cuộc gọi; mọi thành viên đều vào được. Nhóm đã tắt thông báo thì không đổ chuông.
+- App đóng thì chỉ có thông báo, không đổ chuông toàn màn hình. Phòng đã tắt thông báo thì cuộc gọi cũng không báo khi app đóng.
 - NSH 0.11.x chưa áp dụng `capabilities.webview.media` cho app Rust trên Android; `src/call/android.rs` làm thay. Bỏ đi khi NSH sửa.
 - `nsh.json` có `capabilities`: quyền nào không liệt kê thì bị chặn. Đổi sang tên miền Supabase riêng thì thêm vào `network.hosts`.
 

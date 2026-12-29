@@ -20,7 +20,7 @@ pub(crate) enum Route {
     /// Choosing friends: for a new group, or to add to this one.
     PickFriends(Option<String>),
     /// Messages of this conversation, or of all.
-    Search(Option<String>),
+    Search(String),
     /// The picture of this message.
     Picture(Attachment),
     Room(String),
@@ -43,8 +43,8 @@ impl Route {
             | Self::Theme
             | Self::Devices
             | Self::Picture(_) => None,
-            Self::PickFriends(id) | Self::Search(id) => id.as_ref(),
-            Self::Room(id) | Self::Details(id) | Self::Files(id, _) => Some(id),
+            Self::PickFriends(id) => id.as_ref(),
+            Self::Room(id) | Self::Details(id) | Self::Search(id) | Self::Files(id, _) => Some(id),
         }
     }
 }

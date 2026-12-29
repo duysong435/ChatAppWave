@@ -12,7 +12,7 @@ use nsh_core::{
 };
 
 use crate::{
-    chat,
+    chat, icons,
     media::{self, recorder},
     supabase::db::Kind,
     ui,
@@ -68,7 +68,7 @@ fn write_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
     };
     bar()
         .child(
-            round_button("＋", "Gửi ảnh hoặc file", move || {
+            round_button(icons::PLUS, "Gửi ảnh hoặc file", move || {
                 spawn(attach(conversation.clone(), state));
             }),
         )
@@ -82,28 +82,25 @@ fn write_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
         .child(
             when(
                 move || recorder::AVAILABLE && !written.get(),
-                move || round_button("🎤", "Ghi tin thoại", move || {
+                move || round_button(icons::MICROPHONE, "Ghi tin thoại", move || {
                     spawn(record(state));
                 }),
             )
-            .otherwise(move || ui::primary_button("Gửi", move || written.get(), submit.clone())),
+            .otherwise(move || ui::send_button(move || written.get(), submit.clone())),
         )
 }
 
-fn round_button(sign: &'static str, label: &'static str, on_press: impl Fn() + 'static) -> impl IntoElement {
+fn round_button(icon: &'static str, label: &'static str, on_press: impl Fn() + 'static) -> impl IntoElement {
     button()
         .on_press(on_press)
+        .accessibility_label(label)
         .size(px(46.0))
         .rounded(px(23.0))
         .items_center()
         .justify_center()
         .bg(move || theme().muted)
         .active(|s| s.opacity(0.6))
-        .child(
-            view()
-                .label(label)
-                .child(text(sign).text_size(px(20.0)).text_color(move || theme().primary)),
-        )
+        .child(ui::icon(icon, 24.0).text_color(move || theme().primary))
 }
 
 /// Lets the user pick pictures or files, and sends them.
@@ -210,15 +207,22 @@ fn record_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
     bar()
         .items_center()
         .child(
-            text(move || {
-                let sign = if stopped.get() { "■" } else { "●" };
-                format!("{sign}  {}", ui::clock(elapsed.get()))
-            })
-            .flex_1()
-            .px_2()
-            .text_size(px(16.0))
-            .text_color(move || theme().destructive),
+            view()
+                .flex_1()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .px_2()
+                .child(
+                    ui::changing_icon(move || if stopped.get() { icons::STOP_FILL } else { icons::RECORD_FILL }, 20.0)
+                        .text_color(move || theme().destructive),
+                )
+                .child(
+                    text(move || ui::clock(elapsed.get()))
+                        .text_size(px(16.0))
+                        .text_color(move || theme().destructive),
+                ),
         )
         .child(ui::text_button("Hủy", move || recording.set(None)))
-        .child(ui::primary_button("Gửi", || true, send))
+        .child(ui::send_button(|| true, send))
 }

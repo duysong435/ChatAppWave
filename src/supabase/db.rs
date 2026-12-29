@@ -111,6 +111,9 @@ pub(crate) struct Conversation {
     pub(crate) unread: i64,
     #[serde(default)]
     pub(crate) muted: bool,
+    /// None while muted: until turned on again.
+    #[serde(default)]
+    pub(crate) muted_until: Option<String>,
     /// Whether the last message is a line about the group.
     #[serde(default)]
     pub(crate) last_event: bool,
@@ -250,6 +253,41 @@ pub(crate) struct CallState {
 #[derive(Debug, Deserialize)]
 pub(crate) struct CallSignal {
     pub(crate) id: i64,
+    pub(crate) kind: String,
+    pub(crate) data: String,
+}
+
+/// A call in one of the user's groups.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub(crate) struct GroupCall {
+    pub(crate) id: String,
+    pub(crate) conversation_id: String,
+    pub(crate) title: String,
+    pub(crate) starter_name: String,
+    pub(crate) video: bool,
+    /// Whether it rings for the user.
+    pub(crate) ringing: bool,
+}
+
+/// Who else is in a group call, and what their devices say. "on" or "ended".
+#[derive(Debug, Deserialize)]
+pub(crate) struct GroupCallState {
+    pub(crate) state: String,
+    pub(crate) people: Vec<Seated>,
+    pub(crate) signals: Vec<GroupSignal>,
+}
+
+/// Somebody in a group call; a seat is of one device, for one stay.
+#[derive(Debug, Serialize, Deserialize)]
+pub(crate) struct Seated {
+    pub(crate) seat: i64,
+    pub(crate) name: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub(crate) struct GroupSignal {
+    pub(crate) id: i64,
+    pub(crate) seat: i64,
     pub(crate) kind: String,
     pub(crate) data: String,
 }
@@ -434,8 +472,24 @@ pub(crate) async fn mark_read(token: &str, conversation: &str, seq: i64) -> Resu
     call(token, "mark_read", json!({ "p_conversation_id": conversation, "p_seq": seq })).await
 }
 
-pub(crate) async fn set_muted(token: &str, conversation: &str, muted: bool) -> Result<(), ApiError> {
-    call(token, "set_muted", json!({ "p_conversation_id": conversation, "p_muted": muted })).await
+/// Turns off the notifications of a conversation, or all, for these minutes;
+/// `None`: until turned on, 0: turns them on.
+pub(crate) async fn mute_for(
+    token: &str,
+    conversation: Option<&str>,
+    minutes: Option<u32>,
+) -> Result<(), ApiError> {
+    call(token, "mute_for", json!({ "p_conversation_id": conversation, "p_minutes": minutes })).await
+}
+
+/// Until when all notifications are off, if they are.
+pub(crate) async fn my_quiet(token: &str) -> Result<Option<Option<String>>, ApiError> {
+    #[derive(Deserialize)]
+    struct Quiet {
+        muted_until: Option<String>,
+    }
+    let rows: Vec<Quiet> = http::post("/rest/v1/rpc/my_quiet", Some(token), &json!({})).await?;
+    Ok(rows.into_iter().next().map(|quiet| quiet.muted_until))
 }
 
 /// Tells the others in a conversation that the user is writing.
@@ -593,4 +647,54 @@ pub(crate) async fn follow_call(token: &str, id: &str, after: i64) -> Result<Cal
 /// The call ringing for the user, if there is one.
 pub(crate) async fn incoming_call(token: &str) -> Result<Vec<Incoming>, ApiError> {
     http::post("/rest/v1/rpc/incoming_call", Some(token), &json!({})).await
+}
+
+/// Rings a group, or joins the call it has; the user's seat in it.
+pub(crate) async fn start_group_call(
+    token: &str,
+    id: &str,
+    conversation: &str,
+    video: bool,
+) -> Result<i64, ApiError> {
+    let body = json!({ "p_id": id, "p_conversation_id": conversation, "p_video": video });
+    http::post("/rest/v1/rpc/start_group_call", Some(token), &body).await
+}
+
+/// The user's seat in the call.
+pub(crate) async fn join_group_call(token: &str, id: &str) -> Result<i64, ApiError> {
+    http::post("/rest/v1/rpc/join_group_call", Some(token), &json!({ "p_id": id })).await
+}
+
+/// A seat already given up stays as it is.
+pub(crate) async fn leave_group_call(token: &str, seat: i64) -> Result<(), ApiError> {
+    call(token, "leave_group_call", json!({ "p_seat": seat })).await
+}
+
+pub(crate) async fn decline_group_call(token: &str, id: &str) -> Result<(), ApiError> {
+    call(token, "decline_group_call", json!({ "p_id": id })).await
+}
+
+pub(crate) async fn send_group_signal(
+    token: &str,
+    seat: i64,
+    to: i64,
+    kind: &str,
+    data: &str,
+) -> Result<(), ApiError> {
+    call(token, "send_group_signal", json!({ "p_seat": seat, "p_to": to, "p_kind": kind, "p_data": data })).await
+}
+
+/// How a group call is, with the signals after number `after`, or without
+/// any. Asking also keeps the seat.
+pub(crate) async fn follow_group_call(
+    token: &str,
+    seat: i64,
+    after: Option<i64>,
+) -> Result<GroupCallState, ApiError> {
+    http::post("/rest/v1/rpc/follow_group_call", Some(token), &json!({ "p_seat": seat, "p_after": after })).await
+}
+
+/// The calls going on in the user's groups.
+pub(crate) async fn my_group_calls(token: &str) -> Result<Vec<GroupCall>, ApiError> {
+    http::post("/rest/v1/rpc/my_group_calls", Some(token), &json!({})).await
 }

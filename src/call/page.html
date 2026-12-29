@@ -5,34 +5,48 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src blob: mediastream:">
 <style>
-  html, body { margin: 0; height: 100%; background: #0b1f1d; overflow: hidden }
-  #remote { width: 100%; height: 100%; object-fit: contain }
+  html, body { margin: 0; height: 100%; background: #0b1f1d; overflow: hidden; font-family: sans-serif }
+  #others { display: grid; gap: 4px; height: 100%; grid-auto-rows: minmax(0, 1fr) }
+  .tile { position: relative; min-width: 0; min-height: 0; overflow: hidden; display: flex; align-items: center; justify-content: center }
+  .tile video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain }
+  .group .tile { background: #16302d; border-radius: 12px }
+  .group .tile video { object-fit: cover }
+  .face { width: 72px; height: 72px; border-radius: 50%; background: #0f766e; color: #fff; font-size: 30px; line-height: 72px; text-align: center }
+  .name { position: absolute; left: 8px; right: 8px; bottom: 8px; color: #fff; font-size: 14px; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 1px 3px #000 }
   #local { position: fixed; right: 12px; top: 12px; width: 28%; max-width: 160px; border-radius: 12px; background: #000 }
+  .group #local { top: auto; bottom: 12px; width: 22%; max-width: 110px }
   #local.front { transform: scaleX(-1) }
   .voice video { visibility: hidden }
 </style>
 </head>
 <body class="voice">
-<video id="remote" autoplay playsinline></video>
+<div id="others"></div>
 <video id="local" class="front" autoplay playsinline muted></video>
 <script>
 "use strict";
-// One end of a call. The app carries the signals to the other end and back:
-//   app -> page  {start: {caller, video, ice}}, {signal: {kind, data}},
+// One device in a call. It talks to each other device by itself; the app
+// carries the signals between them. A device is known by its seat, a number:
+// of two, the one with the higher makes the offers.
+//   app -> page  {start: {me, video, group, ice}}, {people: [{seat, name}]},
+//                {signal: {seat, kind, data}},
 //                {mic: bool}, {camera: bool}, {flip: true}
-//   page -> app  {type: "ready"}, {type: "signal", kind, data},
-//                {type: "state", value}, {type: "error", name}
+//   page -> app  {type: "ready"}, {type: "signal", seat, kind, data},
+//                {type: "state", seat, value}, {type: "error", name}
 const tell = (message) => window.nsh.postMessage(JSON.stringify(message));
-const remote = document.getElementById("remote");
+const others = document.getElementById("others");
 const local = document.getElementById("local");
-let peer, stream, caller = false, front = true;
-let early = [];
+const peers = new Map();
+let options, stream, front = true;
 
-const camera = () => ({ facingMode: front ? "user" : "environment", width: { ideal: 640 }, height: { ideal: 480 } });
+// In a group every device sends its picture several times: a smaller one.
+const size = () => options.group
+  ? { width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 15 } }
+  : { width: { ideal: 640 }, height: { ideal: 480 } };
+const camera = () => ({ facingMode: front ? "user" : "environment", ...size() });
 
-async function start(options) {
-  caller = options.caller;
-  document.body.className = options.video ? "" : "voice";
+async function start(with_) {
+  options = with_;
+  document.body.className = (options.video ? "" : "voice") + (options.group ? " group" : "");
   try {
     stream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
@@ -43,41 +57,93 @@ async function start(options) {
     return;
   }
   local.srcObject = stream;
-  peer = new RTCPeerConnection({ iceServers: options.ice });
-  for (const track of stream.getTracks()) peer.addTrack(track, stream);
-  peer.ontrack = (event) => {
-    remote.srcObject = event.streams[0];
-    remote.play().catch(() => {});
-  };
-  peer.onicecandidate = (event) => {
-    if (event.candidate) tell({ type: "signal", kind: "candidate", data: JSON.stringify(event.candidate) });
-  };
-  peer.onconnectionstatechange = () => {
-    tell({ type: "state", value: peer.connectionState });
-    // The network changed: the one who called finds a new way.
-    if (peer.connectionState === "failed" && caller) next(() => offer(true));
-  };
-  if (caller) await offer(false);
 }
 
-async function offer(iceRestart) {
-  await peer.setLocalDescription(await peer.createOffer({ iceRestart }));
-  tell({ type: "signal", kind: "offer", data: JSON.stringify(peer.localDescription) });
+function element(kind, className, text) {
+  const made = document.createElement(kind);
+  made.className = className;
+  if (text) made.textContent = text;
+  return made;
 }
 
-async function signal({ kind, data }) {
+// Everybody else in the call: meets those who came, lets go of those who left.
+async function people(list) {
+  if (!stream) return;
+  for (const [seat, peer] of peers) {
+    if (list.some((person) => person.seat === seat)) continue;
+    peer.link.close();
+    peer.tile.remove();
+    peers.delete(seat);
+  }
+  const came = list.filter((person) => !peers.has(person.seat)).map(meet);
+  others.style.gridTemplateColumns = `repeat(${peers.size > 2 ? 2 : 1}, minmax(0, 1fr))`;
+  for (const peer of came) if (options.me > peer.seat) next(() => offer(peer, false));
+}
+
+function meet({ seat, name }) {
+  const tile = element("div", "tile");
+  const video = element("video", "");
+  video.autoplay = video.playsInline = true;
+  if (name) tile.append(element("div", "face", [...name][0].toUpperCase()));
+  tile.append(video);
+  const label = name && element("div", "name", `${name} · đang kết nối…`);
+  if (label) tile.append(label);
+  others.append(tile);
+
+  const link = new RTCPeerConnection({ iceServers: options.ice });
+  const peer = { seat, link, tile, early: [] };
+  peers.set(seat, peer);
+  for (const track of stream.getTracks()) link.addTrack(track, stream);
+  link.ontrack = (event) => {
+    video.srcObject = event.streams[0];
+    video.play().catch(() => {});
+  };
+  link.onicecandidate = (event) => {
+    if (event.candidate) send(peer, "candidate", event.candidate);
+  };
+  link.onconnectionstatechange = () => {
+    const value = link.connectionState;
+    tell({ type: "state", seat, value });
+    if (label) label.textContent = value === "connected" ? name : `${name} · đang kết nối…`;
+    if (value === "connected" && options.group) thrift(link);
+    // The network changed: the one who makes the offers finds a new way.
+    if (value === "failed" && options.me > seat) next(() => peers.get(seat) === peer && offer(peer, true));
+  };
+  return peer;
+}
+
+const send = (peer, kind, data) => tell({ type: "signal", seat: peer.seat, kind, data: JSON.stringify(data) });
+
+async function offer(peer, iceRestart) {
+  await peer.link.setLocalDescription(await peer.link.createOffer({ iceRestart }));
+  send(peer, "offer", peer.link.localDescription);
+}
+
+// What a phone's network can send to each of a group.
+async function thrift(link) {
+  for (const sender of link.getSenders()) {
+    if (sender.track?.kind !== "video") continue;
+    const parameters = sender.getParameters();
+    for (const encoding of parameters.encodings) encoding.maxBitrate = 250_000;
+    await sender.setParameters(parameters).catch(() => {});
+  }
+}
+
+async function signal({ seat, kind, data }) {
+  const peer = peers.get(seat);
   if (!peer) return;
+  const { link, early } = peer;
   const value = JSON.parse(data);
   if (kind === "candidate") {
-    if (peer.remoteDescription) await peer.addIceCandidate(value);
+    if (link.remoteDescription) await link.addIceCandidate(value);
     else early.push(value);
     return;
   }
-  await peer.setRemoteDescription(value);
-  for (const candidate of early.splice(0)) await peer.addIceCandidate(candidate);
+  await link.setRemoteDescription(value);
+  for (const candidate of early.splice(0)) await link.addIceCandidate(candidate);
   if (kind === "offer") {
-    await peer.setLocalDescription(await peer.createAnswer());
-    tell({ type: "signal", kind: "answer", data: JSON.stringify(peer.localDescription) });
+    await link.setLocalDescription(await link.createAnswer());
+    send(peer, "answer", link.localDescription);
   }
 }
 
@@ -95,7 +161,9 @@ async function flip() {
   stream.removeTrack(old);
   stream.addTrack(track);
   local.className = front ? "front" : "";
-  await peer?.getSenders().find((s) => s.track === old)?.replaceTrack(track);
+  for (const { link } of peers.values()) {
+    await link.getSenders().find((s) => s.track === old)?.replaceTrack(track);
+  }
 }
 
 // One thing at a time, in the order it came.
@@ -106,6 +174,7 @@ window.addEventListener("message", (event) => {
   let message;
   try { message = JSON.parse(event.data); } catch { return; }
   if (message.start) next(() => start(message.start));
+  if (message.people) next(() => people(message.people));
   if (message.signal) next(() => signal(message.signal));
   if ("mic" in message) next(() => enable("audio", message.mic));
   if ("camera" in message) next(() => enable("video", message.camera));

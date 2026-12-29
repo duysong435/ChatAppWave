@@ -5,7 +5,7 @@ use nsh_core::{element::NavPage, prelude::*};
 
 use super::room::attachment::{bytes, press};
 use crate::{
-    chat,
+    chat, icons,
     media::{self, File},
     session,
     supabase::{
@@ -185,18 +185,28 @@ fn line(
         media::want(&attachment);
     }
     let length = ui::clock(attachment.duration.unwrap_or(0.0));
-    let title = if voice { format!("🎤 Tin thoại {length}") } else { format!("📎 {}", attachment.name) };
+    let title = if voice { format!("Tin thoại {length}") } else { attachment.name.clone() };
+    let icon = if voice { icons::MICROPHONE } else { icons::FILE_TEXT };
     let sender = match &row.sender {
         Some(sender) if row.sender_id != session::user_id() => sender.display_name.clone(),
         _ => untracked(|| chat::who(conversation, &row.sender_id)),
     };
     let about = format!("{sender} · {} · {}", ui::moment(&row.created_at), bytes(attachment.size));
     button()
+        .flex_row()
+        .items_center()
+        .gap_3()
         .py_2()
         .active(|s| s.opacity(0.6))
         .on_press(move || press(&attachment, error))
+        .child(ui::icon(icon, 26.0).text_color(move || theme().muted_foreground))
         .child(
-            text(title).number_of_lines(1).text_size(px(16.0)).text_color(move || theme().foreground),
+            view()
+                .flex_1()
+                .min_w(px(0.0))
+                .child(
+                    text(title).number_of_lines(1).text_size(px(16.0)).text_color(move || theme().foreground),
+                )
+                .child(ui::hint(about).number_of_lines(1)),
         )
-        .child(ui::hint(about).number_of_lines(1))
 }

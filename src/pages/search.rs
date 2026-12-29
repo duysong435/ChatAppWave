@@ -12,8 +12,18 @@ use crate::{
     ui,
 };
 
-pub(crate) fn search(conversation: Option<String>) -> NavPage {
+/// The page that searches one conversation.
+pub(crate) fn search(conversation: String) -> NavPage {
     let query = signal(String::new());
+    ui::page().title("Tìm tin nhắn").header(ui::header("Tìm tin nhắn", true)).child(ui::scroll_body(
+        view()
+            .child(ui::field("Nội dung tin nhắn", query).max_length(100_u32).auto_correct(false))
+            .child(messages(query, Some(conversation))),
+    ))
+}
+
+/// The messages that hold `query`, in one conversation or all.
+pub(super) fn messages(query: Signal<String>, conversation: Option<String>) -> impl IntoElement {
     let found = signal(None::<Vec<Hit>>);
     let error = signal(None::<&'static str>);
     let everywhere = conversation.is_none();
@@ -41,20 +51,18 @@ pub(crate) fn search(conversation: Option<String>) -> NavPage {
         });
     });
 
-    ui::page().title("Tìm tin nhắn").header(ui::header("Tìm tin nhắn", true)).child(ui::scroll_body(
-        view()
-            .child(ui::field("Nội dung tin nhắn", query).max_length(100_u32).auto_correct(false))
-            .child(ui::error_line(error))
-            .child(when(
-                move || found.with(|f| f.as_ref().is_some_and(Vec::is_empty)),
-                || ui::hint("Không tìm thấy tin nhắn nào."),
-            ))
-            .child(each(
-                move || found.get().unwrap_or_default(),
-                |hit: &Hit| hit.id.clone(),
-                move |hit, _| result(hit.get_untracked(), everywhere),
-            )),
-    ))
+    view()
+        .gap_3()
+        .child(ui::error_line(error))
+        .child(when(
+            move || found.with(|f| f.as_ref().is_some_and(Vec::is_empty)),
+            || ui::hint("Không tìm thấy tin nhắn nào."),
+        ))
+        .child(each(
+            move || found.get().unwrap_or_default(),
+            |hit: &Hit| hit.id.clone(),
+            move |hit, _| result(hit.get_untracked(), everywhere),
+        ))
 }
 
 fn result(hit: Hit, everywhere: bool) -> impl IntoElement {
