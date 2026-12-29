@@ -6,37 +6,45 @@ use nsh_core::{element::NavPage, prelude::*};
 use crate::{
     chat, icons,
     look::{LOOKS, Look},
+    nav,
     ui,
+    wallpaper::{self, Wallpaper},
 };
 
 pub(crate) fn look(conversation: String) -> NavPage {
     let busy = signal(false);
     let error = signal(None::<&'static str>);
+    let paper = {
+        let id = conversation.clone();
+        computed(move || wallpaper::of(&id))
+    };
     let known = {
         let id = conversation.clone();
         computed(move || chat::look(&id))
     };
-    // What was pressed, until the server has it.
+    // What was pressed: only shown here until the user confirms it.
     let pressed = signal(None::<Look>);
     let shown = computed(move || pressed.get().unwrap_or_else(|| known.get()));
-    let choose = move |look: Look| {
-        if busy.get_untracked() || shown.get_untracked() == look {
-            return;
-        }
-        let id = conversation.clone();
-        pressed.set(Some(look));
+    let apply = move || {
+        let (id, look) = (conversation.clone(), shown.get_untracked());
         ui::attempt(busy, error, async move {
-            let done = chat::set_look(&id, look).await;
-            let _ = pressed.try_set(None);
-            done
+            chat::set_look(&id, look).await?;
+            // The user may have left the page by now.
+            if pressed.try_set(None) {
+                nav::pop();
+            }
+            Ok(())
         });
     };
     let choices = LOOKS.map(|look| {
-        let choose = choose.clone();
         radio()
             .checked(move || shown.get() == look)
             .accessibility_label(SharedString::from(look.label))
-            .on_change(move |_: &bool| choose(look))
+            .on_change(move |_: &bool| {
+                if !busy.get_untracked() {
+                    pressed.set(Some(look));
+                }
+            })
             .w(percentage(0.25))
             .items_center()
             .gap(px(6.0))
@@ -67,20 +75,42 @@ pub(crate) fn look(conversation: String) -> NavPage {
                 if shown.get() == look { theme().card_foreground } else { theme().muted_foreground }
             }))
     });
-    ui::page().title("Chủ đề").header(ui::header("Chủ đề", true)).child(ui::grouped_body(
+    ui::page().title("Chủ đề").header(ui::header("Chủ đề", true)).child(
         view()
-            .child(preview(shown))
-            .child(ui::error_line(error))
-            .child(
-                ui::card().px_2().py_2().child(
-                    radio_group().accessibility_label("Chủ đề").flex_row().flex_wrap().children(choices),
-                ),
-            )
-            .child(ui::hint("Mọi người trong cuộc trò chuyện đều thấy chủ đề này.")),
-    ))
+            .flex_1()
+            .child(ui::grouped_body(
+                view()
+                    .child(preview(shown, paper))
+                    .child(ui::error_line(error))
+                    .child(
+                        ui::card().px_2().py_2().child(
+                            radio_group().accessibility_label("Chủ đề").flex_row().flex_wrap().children(choices),
+                        ),
+                    )
+                    .child(ui::hint("Mọi người trong cuộc trò chuyện đều thấy chủ đề này.")),
+            ))
+            .child(confirm_bar().child(ui::primary_button(
+                "Áp dụng",
+                move || !busy.get() && shown.get() != known.get(),
+                apply,
+            ))),
+    )
 }
 
-fn preview(shown: Memo<Look>) -> impl IntoElement {
+/// At the bottom of a page, always in view: what makes a choice count.
+pub(super) fn confirm_bar() -> View {
+    view()
+        .px_4()
+        .pt_3()
+        .pb_safe_area_plus(px(12.0))
+        .gap_1()
+        .border_t_1()
+        .border_color(move || theme().border)
+        .bg(move || theme().background)
+}
+
+/// A few bubbles as they will look.
+pub(super) fn preview(shown: Memo<Look>, paper: Memo<Wallpaper>) -> impl IntoElement {
     let theirs = |words: &'static str| {
         view().flex_row().child(
             view()
@@ -109,8 +139,9 @@ fn preview(shown: Memo<Look>) -> impl IntoElement {
         .rounded(px(16.0))
         .border_1()
         .border_color(move || theme().border)
-        .bg(move || shown.get().page())
-        .child(theirs("Chủ đề này đẹp không?"))
+        .overflow_hidden()
+        .child(wallpaper::backdrop(paper, shown, 1.0))
+        .child(theirs("Trông thế này đẹp không?"))
         .child(own("Đẹp đó!"))
         .child(own("Dùng luôn nhé 😍"))
 }

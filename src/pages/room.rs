@@ -27,6 +27,7 @@ use crate::{
     people, push, session,
     supabase::db::Kind,
     ui,
+    wallpaper::{self, Wallpaper},
 };
 
 /// The reactions the server takes.
@@ -36,6 +37,8 @@ const REACTIONS: [&str; 6] = ["👍", "❤️", "😂", "😮", "😢", "😡"];
 #[derive(Clone, Copy)]
 struct Shared {
     look: Memo<Look>,
+    /// Whether something other than a plain color is behind the messages.
+    papered: Memo<bool>,
     is_group: Memo<bool>,
     error: Signal<Option<&'static str>>,
     /// The message the next one answers.
@@ -228,7 +231,12 @@ pub(crate) fn room(conversation: String) -> NavPage {
         let id = id.clone();
         computed(move || chat::look(&id))
     };
-    let shared = Shared { look, is_group, error, reply, draft, editing, notice, menu, found };
+    let paper = {
+        let id = id.clone();
+        computed(move || wallpaper::of(&id))
+    };
+    let papered = computed(move || paper.with(|paper| *paper != Wallpaper::Plain));
+    let shared = Shared { look, papered, is_group, error, reply, draft, editing, notice, menu, found };
     // Who it is with, and what they do now; a press tells more.
     let status = {
         let id = id.clone();
@@ -329,6 +337,7 @@ pub(crate) fn room(conversation: String) -> NavPage {
                 .flex_1()
                 .bg(move || look.get().page())
                 .pb_keyboard()
+                .child(wallpaper::backdrop(paper, look, 1.0))
                 .child(call_bar(id.clone()))
                 .child(pinned_bar(id.clone(), pinned))
                 .child(when(
@@ -338,6 +347,7 @@ pub(crate) fn room(conversation: String) -> NavPage {
                             .flex_row()
                             .items_center()
                             .justify_center()
+                            .bg(move || theme().background)
                             .child(ui::error_line(error))
                             .child(ui::text_button("Thử lại", load.clone()))
                     },
@@ -452,7 +462,7 @@ fn heading(
 
 /// A few words between the messages: a day, or what was done to the group.
 fn note(words: impl Fn() -> SharedString + 'static) -> impl IntoElement {
-    view().max_w(percentage(0.86)).px_3().py(px(4.0)).rounded(px(13.0)).bg(move || theme().card.opacity(0.85)).child(
+    view().max_w(percentage(0.86)).px_3().py(px(4.0)).rounded(px(13.0)).bg(move || theme().card.opacity(0.9)).child(
         text(words)
             .text_size(px(13.0))
             .font_weight(FontWeight::MEDIUM)
@@ -878,6 +888,7 @@ fn bubble(
                                         .child(when(wordy, move || words::content(message, mine, large, hold, shared.error)))
                                         .child(foot(message, mine, read, move || {
                                             if framed() { Over::Picture }
+                                            else if large.get() && shared.papered.get() { Over::Paper }
                                             else if large.get() || recalled() || !mine.get() { Over::Page }
                                             else { Over::Wave }
                                         })),
@@ -908,7 +919,12 @@ fn bubble(
                                 })
                                 .text_xs()
                                 .px_2()
-                                .pt(px(2.0))
+                                .py(px(2.0))
+                                .rounded(px(10.0))
+                                .overflow_hidden()
+                                .bg(move || {
+                                    if shared.papered.get() { theme().card.opacity(0.9) } else { AdaptiveColor::TRANSPARENT }
+                                })
                                 .text_color(move || if failed() { theme().destructive } else { theme().muted_foreground })
                             },
                         )),
@@ -931,6 +947,8 @@ enum Over {
     Picture,
     Wave,
     Page,
+    /// The wallpaper, on which only a background of its own can be read.
+    Paper,
 }
 
 /// In the bubble's corner: when it was sent, and whether it was seen.
@@ -942,7 +960,7 @@ fn foot(
 ) -> impl IntoElement {
     let ink = move || match over() {
         Over::Picture | Over::Wave => ui::on_wave(),
-        Over::Page => theme().muted_foreground,
+        Over::Page | Over::Paper => theme().muted_foreground,
     };
     let words = move || {
         message.with(|m| {
@@ -973,6 +991,7 @@ fn foot(
                 .py(px(2.0))
                 .rounded(px(10.0))
                 .bg(rgba(0x0000_0080)),
+            Over::Paper => s.px(px(7.0)).py(px(2.0)).rounded(px(10.0)).bg(theme().card.opacity(0.9)),
             _ => s,
         })
         .child(text(words).text_size(px(11.0)).text_color(ink))

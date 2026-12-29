@@ -13,7 +13,7 @@ use crate::{
     people::{self, Change},
     quiet, session,
     supabase::db::{self, Conversation, FilesOfKind, Kind, Relation},
-    ui,
+    ui, wallpaper,
 };
 
 #[derive(Clone, Copy)]
@@ -49,6 +49,7 @@ fn settings(id: String, Status { busy, error }: Status) -> View {
     let files = sent_files(id.clone());
     let timer = timer_row(id.clone(), Status { busy, error });
     let look = look_row(id.clone());
+    let paper = wallpaper_row(id.clone());
     let is_saved = untracked(|| chat::conversation(&id)).is_some_and(|c| c.is_saved);
     // Nobody else writes in the user's own.
     let notifies = (!is_saved).then(|| ui::switch_row(
@@ -80,6 +81,7 @@ fn settings(id: String, Status { busy, error }: Status) -> View {
                     },
                 ))
                 .child(look)
+                .child(paper)
                 .child(timer)
                 .child(
                     button()
@@ -129,6 +131,24 @@ fn look_row(id: String) -> impl IntoElement {
                 .gradient_from(move || now().from())
                 .gradient_to(move || now().to()),
         )
+}
+
+/// What the user sees behind the messages; pressing it lets them change it.
+fn wallpaper_row(id: String) -> impl IntoElement {
+    let asked = id.clone();
+    let now = computed(move || wallpaper::of(&asked).label());
+    button()
+        .accessibility_label(move || Some(SharedString::from(format!("Hình nền: {}", now.get()))))
+        .on_press(move || nav::push(Route::Wallpaper(id.clone())))
+        .flex_row()
+        .items_center()
+        .gap_3()
+        .py_3()
+        .active(|s| s.opacity(0.6))
+        .child(ui::icon(icons::IMAGE_SQUARE, 22.0).text_color(move || theme().muted_foreground))
+        .child(text("Hình nền").flex_1().text_size(px(16.0)).text_color(move || theme().foreground))
+        .child(ui::hint(move || now.get()))
+        .child(ui::icon(icons::CARET_RIGHT, 16.0).text_color(move || theme().muted_foreground))
 }
 
 /// After how long new messages delete themselves, and the times to choose from.

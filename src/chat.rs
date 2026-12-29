@@ -38,7 +38,7 @@ use crate::{
         realtime::{self, Event},
         storage::{self, Bucket},
     },
-    ui,
+    ui, wallpaper,
 };
 
 /// What a reply shows of the message it answers.
@@ -99,6 +99,7 @@ pub(crate) fn reset() {
     drafts::reset();
     later::reset();
     preview::reset();
+    wallpaper::reset();
     cache::clear();
     media::clear();
 }
@@ -307,6 +308,7 @@ pub(crate) async fn refresh_conversations() -> Result<(), ApiError> {
                 chats.members.retain(|id, _| ids.contains(id));
             });
             nav::keep_conversations(&ids);
+            wallpaper::keep_conversations(&ids);
         });
         save_list();
         save_unsent();
@@ -907,6 +909,7 @@ pub(crate) fn run() {
     chats().update(|chats| chats.outbox = Some(outbox));
     media::run(&cache::unsent().into_iter().map(|unsent| unsent.id).collect::<Vec<_>>());
     drafts::run();
+    wallpaper::restore();
     restore();
     expiry::follow();
     spawn(async move {

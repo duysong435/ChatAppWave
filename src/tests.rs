@@ -1268,8 +1268,69 @@ fn a_conversation_has_its_theme() -> Result<(), String> {
     app.press("role:button[Chi tiết]")?;
     app.press("role:button[Chủ đề: Đại dương]")?;
     app.wait_for("Dùng luôn nhé 😍")?;
+    // Nothing changes until it is confirmed.
     app.press("role:radio[Hoa hồng]")?;
-    app.wait_for(NOT_ALLOWED)
+    let _ = app.wait_until("nothing is sent", Duration::from_secs(1), |_| false);
+    assert!(!app.shows(NOT_ALLOWED));
+    app.press("role:button[Áp dụng]")?;
+    app.wait_for(NOT_ALLOWED)?;
+    app.back()?;
+    app.wait_for("role:button[Chủ đề: Đại dương]")
+}
+
+#[test]
+fn a_confirmed_theme_closes_its_page() -> Result<(), String> {
+    let mut app = start(true, &[LIST, FRIENDS, READ, HISTORY, ("POST /rest/v1/rpc/set_theme", NO_CONTENT.0, NO_CONTENT.1)]);
+    open_lan(&mut app)?;
+    app.press("role:button[Chi tiết]")?;
+    app.press("role:button[Chủ đề: Mặc định]")?;
+    app.press("role:radio[Hoa hồng]")?;
+    app.press("role:button[Áp dụng]")?;
+    app.wait_for("role:button[Chủ đề: Mặc định]")?;
+    assert!(!app.shows("Dùng luôn nhé 😍"));
+    Ok(())
+}
+
+#[test]
+fn a_wallpaper_is_kept_until_signing_out() -> Result<(), String> {
+    let (folder, storage) = (Folder::new(), signed_in());
+    let pictures = || std::fs::read_dir(folder.0.join("wallpapers")).map_or(0, Iterator::count);
+    let routes = [LIST, FRIENDS, READ, HISTORY, LOGOUT];
+    let mut app = launch_with(storage.clone(), &routes, Some(&folder));
+    open_lan(&mut app)?;
+    app.press("role:button[Chi tiết]")?;
+    app.press("role:button[Hình nền: Không có]")?;
+    app.press("role:button[Chọn ảnh từ máy]")?;
+    app.wait_for("Đang chọn")?;
+    // Left without confirming it: nothing changes, and the picture goes.
+    app.back()?;
+    app.press("role:button[Hình nền: Không có]")?;
+    assert_eq!(pictures(), 0);
+    app.press("role:button[Chọn ảnh từ máy]")?;
+    app.wait_for("Đang chọn")?;
+    app.press("role:button[Áp dụng cho mọi cuộc trò chuyện]")?;
+    app.wait_for("role:button[Hình nền: Ảnh của bạn]")?;
+    assert_eq!(pictures(), 1);
+    drop(app);
+
+    let mut app = launch_with(storage.clone(), &routes, Some(&folder));
+    open_group(&mut app)?;
+    app.press("role:button[Chi tiết]")?;
+    app.press("role:button[Hình nền: Ảnh của bạn]")?;
+    app.press("role:radio[Bạc hà]")?;
+    app.press("role:button[Áp dụng]")?;
+    app.wait_for("role:button[Hình nền: Bạc hà]")?;
+    // Still behind the others.
+    assert_eq!(pictures(), 1);
+    app.back()?;
+    app.back()?;
+    choose(&mut app, "Đăng xuất");
+    open_tab(&mut app, ACCOUNT)?;
+    app.press("role:button[Đăng xuất]")?;
+    app.wait_for("Quên mật khẩu")?;
+    assert_eq!(pictures(), 0);
+    assert!(!storage.entries().contains_key("chat:wallpapers"));
+    Ok(())
 }
 
 #[test]

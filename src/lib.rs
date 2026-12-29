@@ -21,6 +21,7 @@ mod supabase;
 #[cfg(test)]
 mod tests;
 mod ui;
+mod wallpaper;
 
 use nav::Route;
 use nsh_base::{nav_stack, theme};
@@ -91,6 +92,7 @@ fn pages_stack() -> impl IntoElement {
                 Route::Details(conversation) => pages::details(conversation),
                 Route::Files(conversation, kind) => pages::files(conversation, kind),
                 Route::Look(conversation) => pages::look(conversation),
+                Route::Wallpaper(conversation) => pages::wallpaper(conversation),
             };
             page.on_dismiss(move || nav::truncate(depth.get_untracked()))
         },

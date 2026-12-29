@@ -18,6 +18,7 @@ mod room;
 mod schedule;
 mod search;
 mod security;
+mod wallpaper;
 
 use account::{account, edit_button};
 pub(crate) use account::{profile, theme_choice};
@@ -38,3 +39,4 @@ pub(crate) use room::room;
 pub(crate) use schedule::schedule;
 pub(crate) use search::search;
 pub(crate) use security::security;
+pub(crate) use wallpaper::wallpaper;

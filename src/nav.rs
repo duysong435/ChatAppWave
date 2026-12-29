@@ -33,6 +33,8 @@ pub(crate) enum Route {
     Details(String),
     /// The colors of this conversation.
     Look(String),
+    /// What the user sees behind this conversation.
+    Wallpaper(String),
     /// The files of this conversation, those of one kind first.
     Files(String, Kind),
 }
@@ -52,7 +54,7 @@ impl Route {
             | Self::Devices
             | Self::Picture(_) => None,
             Self::PickFriends(id) => id.as_ref(),
-            Self::Room(id) | Self::Details(id) | Self::Search(id) | Self::NewPoll(id) | Self::Look(id) => Some(id),
+            Self::Room(id) | Self::Details(id) | Self::Search(id) | Self::NewPoll(id) | Self::Look(id) | Self::Wallpaper(id) => Some(id),
             Self::Files(id, _) | Self::Forward(id, _) | Self::Schedule(id, _) => Some(id),
         }
     }
