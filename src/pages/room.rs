@@ -27,7 +27,7 @@ use crate::{
     people, push, session,
     supabase::db::Kind,
     ui,
-    wallpaper::{self, Wallpaper},
+    wallpaper,
 };
 
 /// The reactions the server takes.
@@ -235,7 +235,7 @@ pub(crate) fn room(conversation: String) -> NavPage {
         let id = id.clone();
         computed(move || wallpaper::of(&id))
     };
-    let papered = computed(move || paper.with(|paper| *paper != Wallpaper::Plain));
+    let papered = computed(move || paper.with(|paper| !paper.is_plain()));
     let shared = Shared { look, papered, is_group, error, reply, draft, editing, notice, menu, found };
     // Who it is with, and what they do now; a press tells more.
     let status = {

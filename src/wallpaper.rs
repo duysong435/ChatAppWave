@@ -21,6 +21,8 @@ const NONE: &str = "none";
 const PICTURE: &str = "picture:";
 /// The longer side of a picture.
 const PICTURE_SIZE: i32 = 1920;
+/// The radius of the whole blur, in points.
+const MOST_BLUR: f32 = 25.0;
 /// The side of the drawing that repeats.
 const TILE: f32 = 280.0;
 
@@ -61,7 +63,6 @@ impl Wallpaper {
         }
     }
 
-    /// As it is saved.
     fn key(&self) -> String {
         match self {
             Self::Plain => NONE.to_owned(),
@@ -72,6 +73,71 @@ impl Wallpaper {
             }
         }
     }
+}
+
+/// How much what is behind the messages is out of focus, in percent.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub(crate) struct Blur(u8);
+
+impl Blur {
+    pub(crate) const NONE: Self = Self(0);
+
+    /// Held between 0 and 100.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    pub(crate) fn new(percent: f64) -> Self {
+        Self(percent.round().clamp(0.0, 100.0) as u8)
+    }
+
+    pub(crate) fn percent(self) -> f64 {
+        f64::from(self.0)
+    }
+
+    /// Of a picture, in points.
+    fn radius(self) -> f32 {
+        MOST_BLUR * f32::from(self.0) / 100.0
+    }
+}
+
+/// A wallpaper as it is shown.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Paper {
+    pub(crate) of: Wallpaper,
+    pub(crate) blur: Blur,
+}
+
+impl Paper {
+    /// A plain color has nothing to blur.
+    pub(crate) fn new(of: Wallpaper, blur: Blur) -> Self {
+        let blur = if of == Wallpaper::Plain { Blur::NONE } else { blur };
+        Self { of, blur }
+    }
+
+    pub(crate) fn is_plain(&self) -> bool {
+        self.of == Wallpaper::Plain
+    }
+
+    pub(crate) fn label(&self) -> String {
+        let of = self.of.label();
+        if self.blur == Blur::NONE { of.to_owned() } else { format!("{of} · Mờ {}%", self.blur.0) }
+    }
+
+    /// As it is saved.
+    fn key(&self) -> String {
+        let of = self.of.key();
+        if self.blur == Blur::NONE { of } else { format!("{of}+{}", self.blur.0) }
+    }
+
+    fn read(saved: &str) -> Self {
+        let (of, blur) = parts(saved);
+        Self::new(read(of), blur)
+    }
+}
+
+/// The wallpaper and the blur in what was saved.
+fn parts(saved: &str) -> (&str, Blur) {
+    saved
+        .rsplit_once('+')
+        .map_or((saved, Blur::NONE), |(of, blur)| (of, blur.parse().map_or(Blur::NONE, Blur::new)))
 }
 
 /// By conversation, or [`ALL`]: what was chosen, as it is saved.
@@ -95,23 +161,24 @@ fn read(saved: &str) -> Wallpaper {
 }
 
 /// What is behind this conversation (tracked where it is read).
-pub(crate) fn of(conversation: &str) -> Wallpaper {
-    state().with(|chosen| chosen.0.get(conversation).or_else(|| chosen.0.get(ALL)).map(|saved| read(saved)))
-        .unwrap_or(Wallpaper::Plain)
+pub(crate) fn of(conversation: &str) -> Paper {
+    state()
+        .with(|chosen| chosen.0.get(conversation).or_else(|| chosen.0.get(ALL)).map(|saved| Paper::read(saved)))
+        .unwrap_or_else(|| Paper::new(Wallpaper::Plain, Blur::NONE))
 }
 
 /// Puts it behind this conversation, whatever the others have.
-pub(crate) fn choose(conversation: &str, wallpaper: &Wallpaper) {
+pub(crate) fn choose(conversation: &str, paper: &Paper) {
     change(|chosen| {
-        chosen.insert(conversation.to_owned(), wallpaper.key());
+        chosen.insert(conversation.to_owned(), paper.key());
     });
 }
 
 /// Puts it behind every conversation.
-pub(crate) fn use_for_all(wallpaper: &Wallpaper) {
+pub(crate) fn use_for_all(paper: &Paper) {
     change(|chosen| {
         chosen.clear();
-        chosen.insert(ALL.to_owned(), wallpaper.key());
+        chosen.insert(ALL.to_owned(), paper.key());
     });
 }
 
@@ -164,7 +231,7 @@ pub(crate) fn trim() {
         return;
     };
     let used: Vec<String> = state().with_untracked(|chosen| {
-        chosen.0.values().filter_map(|saved| saved.strip_prefix(PICTURE)).map(str::to_owned).collect()
+        chosen.0.values().filter_map(|saved| parts(saved).0.strip_prefix(PICTURE)).map(str::to_owned).collect()
     });
     for entry in entries.flatten() {
         if !used.iter().any(|id| entry.file_name() == id.as_str())
@@ -198,9 +265,12 @@ pub(crate) fn reset() {
 }
 
 /// Fills what it is in, which must cut off the rest. `scale`: of the drawing.
-pub(crate) fn backdrop(wallpaper: Memo<Wallpaper>, look: Memo<Look>, scale: f32) -> impl IntoElement {
+pub(crate) fn backdrop(paper: Memo<Paper>, look: Memo<Look>, scale: f32) -> impl IntoElement {
     let layer = || view().absolute().inset_0().overflow_hidden();
-    dynamic(move || match wallpaper.get() {
+    // Apart: while the blur is dragged, the rest stays as it is.
+    let of = computed(move || paper.with(|paper| paper.of.clone()));
+    let blur = computed(move || paper.with(|paper| paper.blur));
+    dynamic(move || match of.get() {
         Wallpaper::Plain => layer().bg(move || look.get().page()).into_element(),
         Wallpaper::Pattern(pattern) => {
             let color = move |at: usize| {
@@ -218,15 +288,53 @@ pub(crate) fn backdrop(wallpaper: Memo<Wallpaper>, look: Memo<Look>, scale: f32)
                 .bg_linear_to_b()
                 .gradient_from(move || color(0))
                 .gradient_to(move || color(1))
-                .child(dynamic(move || drawing(scale, ink).into_element()))
+                // Its lines are thin: they are gone long before a picture is.
+                .child(drawing(scale, ink).style_with(move |style| {
+                    let radius = blur.get().radius() * scale * 0.2;
+                    if radius > 0.0 { style.blur(px(radius)) } else { style }
+                }))
                 .into_element()
         }
         Wallpaper::Picture(path) => layer()
             .bg(move || look.get().page())
-            .child(image(path).absolute().inset_0().size_full().object_fit(ResizeMode::Cover))
+            .child(picture(path, blur, scale))
             // Bright pictures dazzle at night.
             .child(layer().bg(move || AdaptiveColor::new(rgba(0x0000_0000), rgba(0x0000_0066))))
             .into_element(),
+    })
+}
+
+/// Every blur of a picture is an image of its own, which takes a moment. The
+/// last one stays until the next one covers it, and only then does another one
+/// start: a drag does not flicker, and slow devices skip steps.
+fn picture(path: String, blur: Memo<Blur>, scale: f32) -> AnyElement {
+    let shown = signal(vec![blur.get_untracked()]);
+    let follow = move || {
+        let wanted = blur.get_untracked();
+        if shown.with_untracked(|shown| *shown != [wanted] && shown.len() == 1) {
+            shown.update(|shown| shown.push(wanted));
+        }
+    };
+    effect(move || {
+        blur.get();
+        untracked(follow);
+    });
+    each(shown, |blur| *blur, move |own, _| {
+        let own = own.get_untracked();
+        let covers = shown.with_untracked(|shown| shown.len() > 1);
+        image(path.clone())
+            .absolute()
+            .inset_0()
+            .size_full()
+            .object_fit(ResizeMode::Cover)
+            .blur_radius(px(own.radius() * scale))
+            .map(|image| if covers { image.fade_duration(0.0) } else { image })
+            .on_load_end(move || {
+                if shown.with_untracked(|shown| shown.len() > 1 && shown.last() == Some(&own)) {
+                    shown.set(vec![own]);
+                    follow();
+                }
+            })
     })
 }
 
@@ -242,4 +350,27 @@ fn drawing(scale: f32, ink: impl Fn() -> AdaptiveColor + Copy + 'static) -> View
             .children((0..across).map(|_| crate::ui::icon(icons::DOODLES, tile).flex_shrink_0().text_color(ink)).collect::<Vec<_>>())
     };
     view().absolute().top_0().left_0().children((0..down).map(|_| row()).collect::<Vec<_>>())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_blur_is_kept_with_the_wallpaper() {
+        for blur in [0.0, 1.0, 48.0, 100.0].map(Blur::new) {
+            for pattern in &PATTERNS {
+                let paper = Paper::new(Wallpaper::Pattern(pattern), blur);
+                assert_eq!(Paper::read(&paper.key()), paper);
+            }
+            let picture = Wallpaper::Picture("a/3f-1".to_owned());
+            assert_eq!(parts(&Paper::new(picture, blur).key()), ("picture:3f-1", blur));
+        }
+        // Saved before there was a blur.
+        assert_eq!(Paper::read("mint").blur, Blur::NONE);
+        assert_eq!(Paper::new(Wallpaper::Plain, Blur::new(50.0)).key(), NONE);
+        // Not a number, or too much.
+        assert_eq!(Paper::read("mint+strong").label(), "Bạc hà");
+        assert_eq!(Paper::read("mint+900").label(), "Bạc hà · Mờ 100%");
+    }
 }

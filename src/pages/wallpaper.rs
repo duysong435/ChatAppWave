@@ -3,13 +3,13 @@
 use nsh_base::{button, radio, radio_group, theme};
 use nsh_core::{element::NavPage, prelude::*};
 
-use super::look::{confirm_bar, preview};
+use super::look::{blur_card, confirm_bar, preview};
 use crate::{
     chat, icons,
     look::Look,
     nav,
     ui,
-    wallpaper::{self, PATTERNS, Wallpaper},
+    wallpaper::{self, Blur, PATTERNS, Paper, Wallpaper},
 };
 
 pub(crate) fn wallpaper(conversation: String) -> NavPage {
@@ -25,7 +25,11 @@ pub(crate) fn wallpaper(conversation: String) -> NavPage {
     };
     // What was chosen: only shown here until the user confirms it.
     let pressed = signal(None::<Wallpaper>);
-    let shown = computed(move || pressed.get().unwrap_or_else(|| known.get()));
+    let blur = signal(None::<Blur>);
+    let shown = computed(move || {
+        let known = known.get();
+        Paper::new(pressed.get().unwrap_or(known.of), blur.get().unwrap_or(known.blur))
+    });
     // Pictures that were tried and not taken.
     cleanup(wallpaper::trim);
     let pick = move || {
@@ -84,7 +88,7 @@ pub(crate) fn wallpaper(conversation: String) -> NavPage {
                                 .text_color(move || theme().primary),
                         )
                         .child(when(
-                            move || shown.with(|shown| matches!(shown, Wallpaper::Picture(_))),
+                            move || shown.with(|shown| matches!(shown.of, Wallpaper::Picture(_))),
                             || {
                                 view()
                                     .label("Đang chọn")
@@ -102,6 +106,10 @@ pub(crate) fn wallpaper(conversation: String) -> NavPage {
                         .children(choices.collect::<Vec<_>>()),
                 ),
             )
+            .child(when(
+                move || shown.with(|shown| !shown.is_plain()),
+                move || blur_card(shown, move |chosen| blur.set(Some(chosen))),
+            ))
             .child(ui::hint("Chỉ bạn thấy hình nền này, trên máy này. Đăng xuất sẽ xóa nó.")),
     )).child({
         let one = apply.clone();
@@ -119,14 +127,15 @@ pub(crate) fn wallpaper(conversation: String) -> NavPage {
 
 fn choice(
     of: Wallpaper,
-    shown: Memo<Wallpaper>,
+    shown: Memo<Paper>,
     look: Memo<Look>,
     choose: impl Fn() + 'static,
 ) -> impl IntoElement {
     let label = of.label();
     let mine = of.clone();
-    let chosen = computed(move || shown.with(|shown| *shown == mine));
-    let paper = computed(move || of.clone());
+    let chosen = computed(move || shown.with(|shown| shown.of == mine));
+    // In focus, whatever the blur: small, they could not be told apart.
+    let paper = computed(move || Paper::new(of.clone(), Blur::NONE));
     radio()
         .checked(move || chosen.get())
         .accessibility_label(SharedString::from(label))

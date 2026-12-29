@@ -3,12 +3,13 @@
 use std::{sync::Arc, time::Duration};
 
 use nsh_core::{
+    geometry::{point, px},
     image::ImageData,
     picker::{FilePickRequest, PickFuture, PickRequest, PickedFile, PickerBackend},
     platform::Os,
 };
 use nsh_engine::{EngineConfig, Root};
-use nsh_testing::{DialogAnswer, Headless, MemoryStorage, StubNetwork, StubResponse};
+use nsh_testing::{DialogAnswer, DragOptions, Headless, MemoryStorage, StubNetwork, StubResponse};
 
 const SOON: Duration = Duration::from_secs(5);
 const SERVER: &str = "https://test.supabase.co";
@@ -1292,6 +1293,31 @@ fn a_confirmed_theme_closes_its_page() -> Result<(), String> {
 }
 
 #[test]
+fn the_background_is_blurred_from_the_theme() -> Result<(), String> {
+    // The server would refuse a theme: the blur is not its business.
+    let storage = signed_in();
+    let mut app = launch(storage.clone(), &[LIST, FRIENDS, READ, HISTORY, ("POST /rest/v1/rpc/set_theme", 400, REFUSED)]);
+    open_lan(&mut app)?;
+    app.press("role:button[Chi tiết]")?;
+    app.press("role:button[Chủ đề: Mặc định]")?;
+    // There is nothing to blur yet.
+    assert!(!app.shows("Độ mờ hình nền"));
+    app.press("role:button[Chọn hình nền để làm mờ]")?;
+    app.press("role:radio[Hình vẽ]")?;
+    app.press("role:button[Áp dụng]")?;
+    app.wait_for("text:0%")?;
+    // Past the end of it.
+    app.drag("role:adjustable", point(px(900.0), px(0.0)), DragOptions::default())?;
+    app.wait_for("text:100%")?;
+    // Nothing is saved until it is confirmed.
+    assert!(!storage.entries()["chat:wallpapers"].contains('+'));
+    app.press("role:button[Áp dụng]")?;
+    app.wait_for("role:button[Hình nền: Hình vẽ · Mờ 100%]")?;
+    assert!(storage.entries()["chat:wallpapers"].contains("doodles+100"));
+    Ok(())
+}
+
+#[test]
 fn a_wallpaper_is_kept_until_signing_out() -> Result<(), String> {
     let (folder, storage) = (Folder::new(), signed_in());
     let pictures = || std::fs::read_dir(folder.0.join("wallpapers")).map_or(0, Iterator::count);
@@ -1320,6 +1346,15 @@ fn a_wallpaper_is_kept_until_signing_out() -> Result<(), String> {
     app.press("role:radio[Bạc hà]")?;
     app.press("role:button[Áp dụng]")?;
     app.wait_for("role:button[Hình nền: Bạc hà]")?;
+    // The picture stays when it is blurred.
+    app.back()?;
+    app.back()?;
+    open_lan(&mut app)?;
+    app.press("role:button[Chi tiết]")?;
+    app.press("role:button[Hình nền: Ảnh của bạn]")?;
+    app.drag("role:adjustable", point(px(900.0), px(0.0)), DragOptions::default())?;
+    app.press("role:button[Áp dụng]")?;
+    app.wait_for("role:button[Hình nền: Ảnh của bạn · Mờ 100%]")?;
     // Still behind the others.
     assert_eq!(pictures(), 1);
     app.back()?;
