@@ -5,7 +5,7 @@ use std::time::Duration;
 use nsh_base::{button, theme};
 use nsh_core::{element::NavPage, platform::Lifecycle, prelude::*};
 
-use crate::{call, icons, lock, session, ui};
+use crate::{call, icons, lock, push, session, ui};
 
 const BEFORE_ASKING: Duration = Duration::from_millis(500);
 
@@ -207,9 +207,16 @@ fn settings(step: Signal<Step>) -> impl IntoElement {
                 }))
                 .child(ui::text_button("Đổi mã PIN", move || step.set(Step::Current(true))))
         }))
-        .child(ui::hint(
-            "Quên mã PIN thì phải đăng nhập lại. Thông báo và cuộc gọi đến vẫn hiện khi ứng dụng đang khóa.",
-        ))
+        .child(when(lock::on, || ui::hint("Quên mã PIN thì phải đăng nhập lại.")))
+        .child(push::available().then(|| {
+            view()
+                .gap_2()
+                .child(ui::section("Khi ứng dụng đang đóng hoặc khóa"))
+                .child(ui::card().px_4().py_1().child(ui::switch_row("Ẩn nội dung thông báo", push::hides, push::set_hides)))
+                .child(ui::hint(
+                    "Thông báo chỉ ghi \"Bạn có tin nhắn mới\", không ghi ai gửi và gửi gì. Cuộc gọi đến vẫn hiện tên người gọi.",
+                ))
+        }))
 }
 
 fn asking(asked: Step, step: Signal<Step>) -> impl IntoElement {

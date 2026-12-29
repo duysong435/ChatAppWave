@@ -13,7 +13,7 @@ use crate::{
 #[derive(Clone, Default)]
 struct Me(Option<Profile>);
 
-pub(super) async fn refresh() -> Result<(), ApiError> {
+pub(in crate::pages) async fn refresh() -> Result<(), ApiError> {
     let token = session::token().await?;
     if let Some(me) = db::profile(&token, &session::user_id()).await? {
         people::learn_pictures(std::iter::once((me.id.clone(), me.avatar_path.clone())));
@@ -30,10 +30,10 @@ fn read(what: impl Fn(&Profile) -> &String) -> String {
         .unwrap_or_default()
 }
 
-pub(super) fn name() -> String {
+pub(in crate::pages) fn name() -> String {
     read(|me| &me.display_name)
 }
 
-pub(super) fn username() -> String {
+pub(in crate::pages) fn username() -> String {
     read(|me| &me.username)
 }

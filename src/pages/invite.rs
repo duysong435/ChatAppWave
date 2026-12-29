@@ -108,12 +108,7 @@ fn good(
     let link = invite::link(&invite.code);
     let (copied, sent) = (link.clone(), link.clone());
     let done = signal(false);
-    let code = invite::qr(&link).map(|drawing| {
-        // Dark on light whatever the theme: some scanners read nothing else.
-        view().p_2().rounded(px(16.0)).bg(rgb(0x00ff_ffff)).label("Mã QR của link mời").child(
-            svg(move || ImageSrc::svg_markup(&drawing)).size(px(QR)).text_color(rgb(0x0000_0000)),
-        )
-    });
+    let code = code(&link, "Mã QR của link mời");
     let revoke = move || {
         let group = group.clone();
         ui::attempt(busy, error, async move {
@@ -145,6 +140,16 @@ fn good(
         )
         .child(when(move || done.get(), || ui::hint("Đã sao chép.")))
         .child(when(move || admin.get(), move || ui::text_button("Hủy link", revoke.clone())))
+}
+
+/// A link as a code to scan.
+pub(super) fn code(link: &str, label: &'static str) -> Option<View> {
+    invite::qr(link).map(|drawing| {
+        // Dark on light whatever the theme: some scanners read nothing else.
+        view().p_2().rounded(px(16.0)).bg(rgb(0x00ff_ffff)).label(label).child(
+            svg(move || ImageSrc::svg_markup(&drawing)).size(px(QR)).text_color(rgb(0x0000_0000)),
+        )
+    })
 }
 
 /// Until when and for how many a link is good.

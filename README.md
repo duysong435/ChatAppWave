@@ -1,4 +1,4 @@
-# ChatWave
+# Wave
 
 App chat mobile viết bằng Rust trên [Native Shell](https://nsh.dev), server là Supabase.
 
@@ -55,7 +55,7 @@ Các máy nối thẳng với nhau bằng WebRTC, chạy trong web view (`src/ca
 - Người gọi nghe một trong hai tiếng: chuông hai nốt khi máy bên kia đã nhận được cuộc gọi (màn hình ghi "Đang đổ chuông…"), hoặc một tiếng "tút" trầm mỗi 3 giây khi chưa máy nào nhận được (ghi "Đang gọi…"). Máy bên kia nhận được nghĩa là máy đó đang đổ chuông, kể cả khi app đóng. Trong nhóm, chỉ cần một người nhận được. Tiếng do `src/call/ring.rs` tạo.
 - Tắt camera thì ô hình của mình biến mất trên cả hai máy; máy kia hiện "Camera đang tắt" (trong nhóm: chữ cái đầu của tên).
 - App đóng, ở nền hoặc máy đang khóa: máy đổ chuông và hiện màn hình cuộc gọi đến (`android/java/`). "Nghe" mở app rồi vào cuộc gọi, máy đang khóa thì phải mở khóa trước; "Từ chối" không cần mở app. Phòng đã tắt thông báo thì không đổ chuông.
-- Android 14 trở lên có thể chưa cho app hiện toàn màn hình; khi đó cuộc gọi hiện ở dạng thông báo có chuông. Bật trong Cài đặt → Ứng dụng → ChatWave → Thông báo toàn màn hình. Máy Xiaomi, Oppo, Vivo có thể chặn app chạy nền; cần cho phép tự khởi chạy.
+- Android 14 trở lên có thể chưa cho app hiện toàn màn hình; khi đó cuộc gọi hiện ở dạng thông báo có chuông. Bật trong Cài đặt → Ứng dụng → Wave → Thông báo toàn màn hình. Máy Xiaomi, Oppo, Vivo có thể chặn app chạy nền; cần cho phép tự khởi chạy.
 - Sửa Java trong `android/java/` thì chạy lại `node android/build-java.mjs` để tạo `android/chatwave.jar`.
 - NSH 0.11.x chưa áp dụng `capabilities.webview.media` cho app Rust trên Android; `src/call/android.rs` làm thay. Bỏ đi khi NSH sửa.
 - `nsh.json` có `capabilities`: quyền nào không liệt kê thì bị chặn. Đổi sang tên miền Supabase riêng thì thêm vào `network.hosts`.
@@ -64,7 +64,7 @@ Các máy nối thẳng với nhau bằng WebRTC, chạy trong web view (`src/ca
 
 - **Sửa tin**: tin chữ của mình, trong 48 giờ sau khi gửi; hiện "Đã sửa". Tin chuyển tiếp, file và bình chọn không sửa được.
 - **Ảnh gửi cùng lúc** thành một album: mỗi ảnh vẫn là một tin riêng (thả cảm xúc, trả lời, thu hồi từng ảnh), các tin mang cùng `messages.album`. App bản cũ hiện từng ảnh một.
-- **Video**: tối đa 25 MB, không nén lại. Máy chủ lưu như file, thêm kích thước và thời lượng do điện thoại người gửi đọc (`src/media/video_android.rs`); video không đọc được thì gửi như file thường. Video đến 5 MB tự tải khi hiện ra, lớn hơn thì bấm mới tải; phải tải xong mới xem được.
+- **Video**: chọn được đến 100 MB. Trước khi gửi, điện thoại nén về H.264 tối đa 720p, 30 hình/giây (`android/java/com/chatwave/app/Shrink.java`, chỉ dùng codec của máy); tiếng giữ nguyên. Nén xong phải dưới 25 MB, khoảng 5 phút trở lại; dài hơn thì báo không gửi được. Video từ 2 MB và trên 3,5 Mbit/giây mới nén. Nén không được (tiếng không phải AAC, HDR trên Android 11 trở xuống…) thì gửi file gốc nếu dưới 25 MB. Trên Windows không nén. Máy chủ lưu như file, thêm kích thước và thời lượng do điện thoại người gửi đọc (`src/media/video_android.rs`); video không đọc được thì gửi như file thường. Video đến 5 MB tự tải khi hiện ra, lớn hơn thì bấm mới tải; phải tải xong mới xem được.
 - **Nhận chia sẻ**: chữ, liên kết và file từ nút Chia sẻ của app khác (Android). Khai báo ở `fileTypes` trong `nsh.json`, code ở `src/share.rs`.
 - **Chuyển tiếp**: file được chép ngay trên máy chủ, không tải về điện thoại.
 - **Tin nhắn đã lưu**: cuộc trò chuyện chỉ có mình, mở từ tab Tài khoản hoặc "Lưu lại" khi nhấn giữ một tin.
@@ -81,8 +81,28 @@ Các máy nối thẳng với nhau bằng WebRTC, chạy trong web view (`src/ca
 - **Ai đã xem**: nhấn giữ tin của mình trong nhóm. Chỉ tính người đã ở trong nhóm lúc tin được gửi.
 - **Sticker**: 30 hình Fluent Emoji của Microsoft (giấy phép MIT) trong `assets/stickers/`, danh sách ở `src/stickers.rs`. Tin sticker mang tên hình, nội dung là emoji tương ứng để app bản cũ và thông báo vẫn hiện được. Không đổi tên hình đã phát hành.
 - **Biệt danh**: đặt trong trang chi tiết của một người; chỉ mình thấy, giống nhau trên mọi thiết bị.
-- **Khóa ứng dụng** (Tài khoản → Khóa ứng dụng): mã PIN 6 số, chỉ trên máy này; mở được bằng vân tay hoặc khóa máy của Android. Khóa khi mở app lại từ đầu, hoặc khi rời app quá thời gian đã chọn. Sai từ lần thứ 5 phải chờ, mỗi lần sai chờ gấp đôi. Quên PIN thì đăng xuất rồi đăng nhập lại. Khóa chặn người cầm máy đang mở; nó không mã hóa dữ liệu của app, và không ẩn nội dung thông báo hay cuộc gọi đến.
+- **Khóa ứng dụng** (Tài khoản → Khóa ứng dụng): mã PIN 6 số, chỉ trên máy này; mở được bằng vân tay hoặc khóa máy của Android. Khóa khi mở app lại từ đầu, hoặc khi rời app quá thời gian đã chọn. Sai từ lần thứ 5 phải chờ, mỗi lần sai chờ gấp đôi. Quên PIN thì đăng xuất rồi đăng nhập lại. Khóa chặn người cầm máy đang mở; nó không mã hóa dữ liệu của app, và không ẩn cuộc gọi đến.
+- **Ẩn nội dung thông báo** (cùng trang Khóa ứng dụng): thông báo chỉ ghi "Bạn có tin nhắn mới". Riêng từng máy. Máy chủ bỏ tên và nội dung trước khi gửi, nên Google cũng không nhận được.
+- **Trả lời, "Đã đọc" ngay trên thông báo**: không cần mở app. Máy đang khóa thì phải mở khóa mới trả lời được (Android 12 trở lên). Thông báo mang một khóa chỉ dùng cho tin đó, trong 7 ngày, và hết dùng được khi người nhận đã đăng xuất mọi thiết bị.
+- **Báo cáo** người hoặc tin nhắn: nhấn giữ tin, hoặc trang chi tiết của một người. Tối đa 20 báo cáo mỗi ngày. Bản sao của tin bị báo cáo được giữ 180 ngày, kể cả khi tin bị thu hồi.
+- **Mã QR của tôi** (tab Bạn bè): quét bằng camera của điện thoại thì mở trang kết bạn. Mã theo tên người dùng, nên đổi tên người dùng thì mã cũ hết dùng được.
+- **Tốc độ tin thoại**: 1x, 1,5x, 2x; hiện khi tin đang phát.
 - **Xem trước liên kết**: Edge Function `link-preview` tải trang và trả về tiêu đề, mô tả. Trang web đó không biết ai đọc tin, nhưng máy chủ biết địa chỉ được hỏi. Function không gọi vào địa chỉ mạng nội bộ.
+
+## Xử lý báo cáo
+
+Xem trong SQL Editor, không có trang quản trị:
+
+```sql
+select * from private.open_reports;
+update private.reports set handled_at = now() where id = 1;  -- đã xử lý
+```
+
+Khóa một tài khoản: dashboard → Authentication → Users → Ban user. Google Play yêu cầu báo cáo được xem xét, nên cần có người xem đều đặn.
+
+## Trang web
+
+`docs/` có chính sách quyền riêng tư và trang xóa tài khoản, hai thứ Google Play yêu cầu. Đưa lên bằng GitHub Pages: Settings → Pages → Deploy from a branch → `master`, `/docs`. Trước đó điền email liên hệ vào `CONTACT` trong `docs/config.js`. Đổi project Supabase thì sửa cả địa chỉ và publishable key ở file đó. Thu thập thêm dữ liệu gì thì sửa `docs/privacy.html`.
 
 ## Cấu trúc
 
@@ -97,10 +117,12 @@ Các máy nối thẳng với nhau bằng WebRTC, chạy trong web view (`src/ca
 | `src/preview.rs`, `supabase/functions/link-preview/` | Xem trước liên kết |
 | `src/push.rs`, `src/push/android.rs` | Đăng ký thiết bị, mở phòng từ thông báo |
 | `supabase/functions/push/` | Gửi thông báo qua Firebase |
-| `android/java/` | Đổ chuông khi app đóng: nhận tin đẩy, màn hình cuộc gọi đến |
+| `android/java/` | Khi app đóng: nhận tin đẩy, đổ chuông, thông báo trả lời được |
+| `src/report.rs` | Báo cáo người, tin nhắn |
+| `docs/` | Trang web: quyền riêng tư, xóa tài khoản |
 | `src/call.rs`, `src/call/` | Cuộc gọi: trạng thái, chuông, màn hình, trang WebRTC |
 | `src/media.rs`, `src/media/` | File trên máy, tải lên, ghi âm, phát tin thoại |
-| `src/invite.rs`, `supabase/functions/join/` | Link mời vào nhóm, mã QR |
+| `src/invite.rs`, `supabase/functions/join/` | Link và mã QR của nhóm, của người |
 | `src/lock.rs`, `src/lock/android.rs` | Khóa ứng dụng: PIN, vân tay |
 | `src/share.rs` | Nhận những gì app khác chia sẻ |
 | `src/people.rs` | Bạn bè, lời mời, chặn, ai đang online, ảnh đại diện |

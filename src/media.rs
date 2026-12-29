@@ -15,7 +15,7 @@ use std::{collections::HashMap, fs, path::PathBuf, time::SystemTime};
 use async_channel::Sender;
 use nsh_core::prelude::*;
 
-pub(crate) use player::{played, toggle};
+pub(crate) use player::{next_speed, played, speed, toggle};
 
 use crate::{
     session,
@@ -28,6 +28,13 @@ use crate::{
 
 /// What the server takes.
 pub(crate) const MAX_BYTES: u64 = 25 * 1024 * 1024;
+/// What a video may be before it is made smaller, where the app can do that. It
+/// is read into the memory whole when it is picked.
+pub(crate) const MAX_VIDEO_BYTES: u64 =
+    if cfg!(any(target_os = "android", test)) { 100 * 1024 * 1024 } else { MAX_BYTES };
+/// Videos under this size, or with fewer bits a second, are sent as they are.
+const SHRINK_FROM: f64 = 2.0 * 1024.0 * 1024.0;
+const SHRINK_BITS: f64 = 3_500_000.0;
 /// What is kept on the device; the files used longest ago go first.
 const KEPT_BYTES: u64 = 200 * 1024 * 1024;
 /// Videos up to this size are fetched when they are seen, larger ones when
@@ -51,6 +58,8 @@ struct Files {
     /// The pictures of videos, by message id; `None`: none can be made.
     posters: HashMap<String, Option<String>>,
     wanted: Option<Sender<Attachment>>,
+    /// The message whose video is being made smaller.
+    shrinking: Option<String>,
 }
 
 fn files() -> Signal<Files> {
@@ -137,6 +146,52 @@ pub(crate) async fn looked_at(attachment: &Attachment) -> Option<Attachment> {
         duration: Some(clip.seconds),
         ..attachment.clone()
     })
+}
+
+/// `attachment` with its video made smaller; `None`: it is sent as it is. Takes
+/// long, for a long video.
+pub(crate) async fn shrunk(attachment: &Attachment) -> Option<Attachment> {
+    let seconds = attachment.duration.filter(|seconds| *seconds > 0.0)?;
+    let worth = attachment.is_video()
+        && attachment.size >= SHRINK_FROM
+        && (attachment.size * 8.0 / seconds > SHRINK_BITS || is_too_large(attachment));
+    if !worth {
+        return None;
+    }
+    let id = attachment.message_id();
+    let path = path(id)?;
+    // Removed by the next start, if this one stops halfway.
+    let part = path.with_extension("part");
+    files().update(|files| files.shrinking = Some(id.to_owned()));
+    let made = video::shrink(path.clone(), part.clone(), MAX_BYTES).await;
+    files().update(|files| files.shrinking = None);
+    #[allow(clippy::cast_precision_loss)]
+    let size = fs::metadata(&part).map_or(0.0, |about| about.len() as f64);
+    // Without its video the message was given up meanwhile.
+    let better = made && size > 0.0 && size < attachment.size * 0.9 && path.exists();
+    if !better || fs::rename(&part, &path).is_err() {
+        let _ = fs::remove_file(part);
+        return None;
+    }
+    let name = attachment.name.rsplit_once('.').map_or(&*attachment.name, |(name, _)| name);
+    Some(Attachment { size, mime: "video/mp4".to_owned(), name: format!("{name}.mp4"), ..attachment.clone() })
+}
+
+/// Whether the video of this message is being made smaller (tracked).
+pub(crate) fn shrinking(id: &str) -> bool {
+    files().with(|files| files.shrinking.as_deref() == Some(id))
+}
+
+/// Whether the server would refuse it.
+pub(crate) fn is_too_large(attachment: &Attachment) -> bool {
+    #[allow(clippy::cast_precision_loss)]
+    let most = MAX_BYTES as f64;
+    attachment.size > most
+}
+
+/// How large a file with this name may be when it is picked.
+pub(crate) fn most_bytes(name: &str) -> u64 {
+    if video_type(name).is_some() { MAX_VIDEO_BYTES } else { MAX_BYTES }
 }
 
 fn set(id: &str, file: File) {

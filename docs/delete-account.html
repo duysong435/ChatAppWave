@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Xóa tài khoản · Wave</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+<h1>Xóa tài khoản Wave</h1>
+<p>Hồ sơ, bạn bè và mọi tin nhắn, ảnh, file bạn đã gửi sẽ bị xóa với tất cả mọi người. <strong>Không thể khôi phục.</strong></p>
+<p>Còn cài ứng dụng? Bạn cũng xóa được ở Tài khoản → Tài khoản → Xóa tài khoản.</p>
+
+<form id="form">
+<label>Email<input name="email" type="email" autocomplete="username" required></label>
+<label>Mật khẩu<input name="password" type="password" autocomplete="current-password" required></label>
+<label class="check"><input name="sure" type="checkbox" required><span>Tôi hiểu rằng tài khoản và mọi tin nhắn của tôi sẽ mất vĩnh viễn.</span></label>
+<button>Xóa tài khoản vĩnh viễn</button>
+<p role="status" id="status"></p>
+</form>
+
+<h2>Quên mật khẩu?</h2>
+<p id="contact" data-before="Đặt lại mật khẩu trong ứng dụng, hoặc viết từ email của tài khoản đến ">Đặt lại mật khẩu trong ứng dụng, rồi quay lại trang này.</p>
+<p>Dữ liệu nào được giữ lại: xem <a href="privacy.html">chính sách quyền riêng tư</a>.</p>
+</main>
+<script type="module" src="contact.js"></script>
+<script type="module">
+import { KEY, SERVER } from "./config.js";
+import { deleteAccount } from "./delete-account.js";
+
+const form = document.getElementById("form");
+const status = document.getElementById("status");
+form.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const { email, password } = Object.fromEntries(new FormData(form));
+  const button = form.querySelector("button");
+  button.disabled = true;
+  status.textContent = "Đang xóa… Đừng đóng trang này.";
+  try {
+    await deleteAccount(SERVER, KEY, email.trim(), password);
+    form.reset();
+    status.textContent = "Đã xóa tài khoản.";
+  } catch (error) {
+    status.textContent = error.told ?? "Không xóa được. Kiểm tra mạng rồi thử lại.";
+    button.disabled = false;
+  }
+});
+</script>
+</body>
+</html>

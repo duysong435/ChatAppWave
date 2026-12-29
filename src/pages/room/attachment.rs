@@ -1,6 +1,6 @@
 //! What a bubble shows of a message's file, and what pressing it does.
 
-use nsh_base::theme;
+use nsh_base::{button, theme};
 use nsh_core::{color::rgba, prelude::*};
 
 use super::{actions, counted, open_menu};
@@ -328,7 +328,7 @@ fn voice(attachment: &Attachment, mine: Memo<bool>, look: Memo<Look>) -> impl In
         (_, Some(now)) if now.playing => icons::PAUSE_FILL,
         _ => icons::PLAY_FILL,
     };
-    let attachment = attachment.clone();
+    let (attachment, playing) = (attachment.clone(), id.clone());
     let words = move || match (media::file(&attachment), media::played(&id)) {
         (File::Failed, _) => "Không tải được. Chạm để thử lại.".to_owned(),
         (File::Loading, _) => format!("{length} · Đang tải…"),
@@ -341,6 +341,26 @@ fn voice(attachment: &Attachment, mine: Memo<bool>, look: Memo<Look>) -> impl In
         .gap_2()
         .child(emblem(sign, mine, look))
         .child(line(words, mine).flex_shrink(1.0))
+        .child(when(move || media::played(&playing).is_some(), move || {
+            let ink = ui::ink(mine);
+            button()
+                .on_press(media::next_speed)
+                .accessibility_label("Tốc độ phát")
+                .h(px(30.0))
+                .min_w(px(44.0))
+                .items_center()
+                .justify_center()
+                .rounded(px(15.0))
+                .border_1()
+                .border_color(ink)
+                .active(|s| s.opacity(0.6))
+                .child(
+                    text(|| format!("{}x", media::speed()).replace('.', ","))
+                        .text_sm()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(ink),
+                )
+        }))
 }
 
 fn file(attachment: &Attachment, mine: Memo<bool>, look: Memo<Look>) -> impl IntoElement {

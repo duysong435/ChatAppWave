@@ -14,7 +14,9 @@ use nsh_testing::{DialogAnswer, DragOptions, Headless, MemoryStorage, StubNetwor
 
 mod invites;
 mod lock;
+mod safety;
 mod stickers;
+mod videos;
 
 const SOON: Duration = Duration::from_secs(5);
 const SERVER: &str = "https://test.supabase.co";
@@ -103,7 +105,7 @@ fn launch_against(
         // The lock hides the pages.
         kept if kept.contains_key("lock") => "Nhập mã PIN",
         kept if kept.contains_key("session") => "Tạo nhóm",
-        _ => "ChatWave",
+        _ => "Wave",
     };
     let mut config = EngineConfig {
         network: Some(network),

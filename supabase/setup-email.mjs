@@ -32,10 +32,12 @@ const response = await fetch(`https://api.supabase.com/v1/projects/${project}/co
     smtp_user: env.SMTP_USER,
     smtp_pass: env.SMTP_PASS,
     smtp_admin_email: env.SMTP_FROM,
-    smtp_sender_name: "ChatWave",
-    mailer_subjects_recovery: "Mã đặt lại mật khẩu ChatWave",
+    smtp_sender_name: "Wave",
+    // An hour, for all users together; 2 unless it is said.
+    rate_limit_email_sent: 30,
+    mailer_subjects_recovery: "Mã đặt lại mật khẩu Wave",
     mailer_templates_recovery_content:
-      "<h2>Đặt lại mật khẩu ChatWave</h2><p>Nhập mã này trong ứng dụng:</p>" +
+      "<h2>Đặt lại mật khẩu Wave</h2><p>Nhập mã này trong ứng dụng:</p>" +
       '<p style="font-size:24px"><b>{{ .Token }}</b></p>' +
       "<p>Mã dùng được một giờ. Nếu bạn không yêu cầu, hãy bỏ qua email này.</p>",
   }),

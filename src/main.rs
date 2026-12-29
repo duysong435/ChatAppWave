@@ -15,7 +15,7 @@ fn main() -> impl std::process::Termination {
     platform::run_app(
         platform::AppSource::Rust(platform::Root::of::<nsh_app_chatwave::App>()),
         platform::AppOptions {
-            title: "ChatWave".to_owned(),
+            title: "Wave".to_owned(),
             #[cfg(any(target_os = "linux", target_os = "windows"))]
             app_id: "com.chatwave.app".to_owned(),
             size: (480, 640),

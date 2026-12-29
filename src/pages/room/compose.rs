@@ -207,6 +207,7 @@ async fn attach(conversation: SharedString, Composer { reply, error, is_group, i
     let Ok(answer) = menu.cancel("cancel", "Hủy").show().await else {
         return;
     };
+    let video = answer.action.as_deref() == Some("video") && media::MAX_VIDEO_BYTES > media::MAX_BYTES;
     let (files, kind) = match answer.action.as_deref() {
         Some("image") => {
             let mut request = PickRequest::new(true, MAX_FILES);
@@ -220,7 +221,7 @@ async fn attach(conversation: SharedString, Composer { reply, error, is_group, i
         }
         Some("video") => {
             let videos = FileFilter::new("Video", ["mp4", "m4v", "mov", "webm", "3gp", "mkv"]);
-            let request = FilePickRequest::new(true, MAX_FILES).max_size(media::MAX_BYTES).filter(videos);
+            let request = FilePickRequest::new(true, MAX_FILES).max_size(media::MAX_VIDEO_BYTES).filter(videos);
             (pick_files(request).await, Kind::File)
         }
         Some("poll") => {
@@ -242,7 +243,11 @@ async fn attach(conversation: SharedString, Composer { reply, error, is_group, i
     let all = chat::send_files(&conversation, files, kind, answered);
     let _ = reply.try_set(None);
     if !all {
-        let _ = error.try_set(Some("Có file không gửi được: rỗng, hoặc lớn hơn 25 MB."));
+        let _ = error.try_set(Some(if video {
+            "Có video không gửi được: rỗng, hoặc lớn hơn 100 MB."
+        } else {
+            "Có file không gửi được: rỗng, hoặc lớn hơn 25 MB."
+        }));
     }
 }
 

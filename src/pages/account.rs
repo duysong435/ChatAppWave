@@ -1,6 +1,6 @@
 //! The user's own page: who they are, and the way to every setting.
 
-mod me;
+pub(super) mod me;
 mod profile;
 mod theme;
 
@@ -166,7 +166,7 @@ fn notifications(error: Signal<Option<&'static str>>) -> impl IntoElement {
 
 fn sign_out() {
     spawn(async {
-        if ui::confirm("Đăng xuất khỏi ChatWave? Tin chưa gửi được sẽ mất.", "Đăng xuất").await {
+        if ui::confirm("Đăng xuất khỏi Wave? Tin chưa gửi được sẽ mất.", "Đăng xuất").await {
             session::end();
         }
     });

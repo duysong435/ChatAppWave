@@ -96,7 +96,7 @@ pub(crate) fn from_contacts() -> NavPage {
                                 move || found.with(|f| f.as_ref().is_some_and(Vec::is_empty)),
                                 || {
                                     ui::hint(
-                                        "Chưa có ai trong danh bạ thêm số vào ChatWave.",
+                                        "Chưa có ai trong danh bạ thêm số vào Wave.",
                                     )
                                 },
                             ))
@@ -123,7 +123,7 @@ pub(crate) fn from_contacts() -> NavPage {
                     view()
                         .gap_3()
                         .child(ui::hint(
-                            "ChatWave gửi các số điện thoại trong danh bạ lên máy chủ để tìm ai đang dùng ứng dụng. Tên trong danh bạ không được gửi, và máy chủ không lưu các số này.",
+                            "Wave gửi các số điện thoại trong danh bạ lên máy chủ để tìm ai đang dùng ứng dụng. Tên trong danh bạ không được gửi, và máy chủ không lưu các số này.",
                         ))
                         .child(ui::primary_button(
                             move || if actions.busy.get() { "Đang tìm…" } else { "Tìm trong danh bạ" },

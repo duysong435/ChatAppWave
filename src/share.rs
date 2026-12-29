@@ -73,7 +73,8 @@ pub(crate) fn receive(text: &str, files: Vec<PathBuf>) {
         }
         for file in files {
             let size = fs::metadata(&file).map_or(0, |about| about.len());
-            if (1..=media::MAX_BYTES).contains(&size) {
+            let name = file.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+            if (1..=media::most_bytes(&name)).contains(&size) {
                 share.files.push(file);
             } else {
                 share.unfit += 1;

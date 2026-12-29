@@ -31,7 +31,7 @@ pub(super) fn available() -> bool {
 pub(super) async fn confirm() -> bool {
     let asked = nsh::with_env(|env| {
         let keyguard = keyguard(env)?;
-        let title = env.new_string("Mở khóa ChatWave")?;
+        let title = env.new_string("Mở khóa Wave")?;
         let intent = env
             .call_method(
                 &keyguard,

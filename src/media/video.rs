@@ -27,6 +27,12 @@ pub(super) async fn poster(video: PathBuf) -> Option<PathBuf> {
     .flatten()
 }
 
+/// Writes the video at `from` to `to`, smaller: at most about `bytes`. Whether
+/// that worked.
+pub(super) async fn shrink(from: PathBuf, to: PathBuf, bytes: u64) -> bool {
+    on_thread(move || system::shrink(&from, &to, bytes)).await == Some(true)
+}
+
 pub(super) fn poster_of(video: &Path) -> PathBuf {
     video.with_extension("jpg")
 }

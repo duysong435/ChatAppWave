@@ -48,7 +48,7 @@ pub(super) fn frame(title: impl IntoReactive<SharedString>, content: View) -> im
                                     .child(ui::icon(icons::CHAT_CIRCLE_DOTS_FILL, 50.0).text_color(ui::on_wave)),
                             )
                             .child(
-                                text("ChatWave")
+                                text("Wave")
                                     .pt_4()
                                     .text_size(px(32.0))
                                     .font_weight(FontWeight::BOLD)

@@ -36,7 +36,7 @@ impl Tab {
 
     fn title(self) -> &'static str {
         match self {
-            Self::Chats => "ChatWave",
+            Self::Chats => "Wave",
             _ => self.label(),
         }
     }

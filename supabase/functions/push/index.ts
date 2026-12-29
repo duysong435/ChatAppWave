@@ -1,8 +1,9 @@
 // Notifies the devices of a new message's readers, or of somebody who is
 // called, through Firebase Cloud Messaging. The database calls it (see the migration `push_notifications`),
-// so it checks a secret of theirs, not a user's token. A device that shows a
-// call by itself gets the call as data, with a key to say here that it
-// rings or was declined: the app, and with it the user's session, may not run.
+// so it checks a secret of theirs, not a user's token. A device that shows
+// calls or messages by itself gets them as data, with a key to say here that a
+// call rings or was declined, or to answer the message: the app, and with it
+// the user's session, may not run.
 //
 // Secrets: PUSH_HOOK_SECRET, and FIREBASE_SERVICE_ACCOUNT, the service
 // account's JSON file.
@@ -12,10 +13,17 @@ interface Target {
   conversation_id: string;
   title: string;
   body: string;
+  user_id: string;
+}
+
+interface MessageTarget extends Target {
+  /** Whether the device's app shows a message by itself. */
+  shows: boolean;
+  /** Whether it shows only that there is one. */
+  hides: boolean;
 }
 
 interface CallTarget extends Target {
-  user_id: string;
   /** Whether the device's app shows a call by itself. */
   rings: boolean;
 }
@@ -39,10 +47,10 @@ async function same(a: string, b: string): Promise<boolean> {
   return x.reduce((difference, byte, i) => difference | (byte ^ y[i]), 0) === 0;
 }
 
-/** Shows that this device was told of the call as this person's. */
-async function callKey(call: string, user: string): Promise<string> {
+/** Shows that this device was told of the call or the message as this person's. */
+async function keyOf(what: "call" | "message", id: string, user: string): Promise<string> {
   const key = await crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  return base64url(new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(`call:${call}:${user}`))));
+  return base64url(new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(`${what}:${id}:${user}`))));
 }
 
 async function rpc<T>(name: string, args: unknown): Promise<T | null> {
@@ -108,6 +116,26 @@ function notify(target: Target, token: string, call: boolean): Promise<Sent> {
   });
 }
 
+/** Tells one device of a message, which its app shows. */
+async function tell(target: MessageTarget, token: string, message: string): Promise<Sent> {
+  return send(token, {
+    token: target.token,
+    data: {
+      type: "message",
+      message_id: message,
+      conversation_id: target.conversation_id,
+      title: target.title,
+      body: target.body,
+      // What is not shown cannot be answered.
+      answers: target.hides ? "" : "1",
+      user_id: target.user_id,
+      key: await keyOf("message", message, target.user_id),
+      url: `${Deno.env.get("SUPABASE_URL")}/functions/v1/push?message`,
+    },
+    android: { priority: "HIGH" },
+  });
+}
+
 /** Rings on one device, whose app shows the call. */
 async function ring(target: CallTarget, token: string, call: string): Promise<Sent> {
   return send(token, {
@@ -120,7 +148,7 @@ async function ring(target: CallTarget, token: string, call: string): Promise<Se
       body: target.body,
       until: String(Date.now() + RINGS * 1000),
       user_id: target.user_id,
-      key: await callKey(call, target.user_id),
+      key: await keyOf("call", call, target.user_id),
       url: `${Deno.env.get("SUPABASE_URL")}/functions/v1/push?call`,
     },
     android: { priority: "HIGH", ttl: `${RINGS}s` },
@@ -167,15 +195,32 @@ async function toAll<T>(targets: T[], work: (target: T) => Promise<Sent>): Promi
 async function hear(request: Request): Promise<Response> {
   const { call, user, key, declined } = await request.json().catch(() => ({}));
   const known = secret && [call, user, key].every((part) => typeof part === "string") &&
-    await same(key, await callKey(call, user));
+    await same(key, await keyOf("call", call, user));
   if (!known) return new Response("forbidden", { status: 403 });
   await rpc(declined === true ? "decline_pushed_call" : "ring_pushed_call", { p_call_id: call, p_user_id: user });
   return new Response(null, { status: 204 });
 }
 
+/** A message was answered from its notification, or (without a text) read. */
+async function answer(request: Request): Promise<Response> {
+  const { message, user, key, id, text } = await request.json().catch(() => ({}));
+  const known = secret && [message, user, key].every((part) => typeof part === "string") &&
+    await same(key, await keyOf("message", message, user));
+  if (!known) return new Response("forbidden", { status: 403 });
+  const says = typeof text === "string" && typeof id === "string";
+  await rpc("answer_pushed_message", {
+    p_message_id: message,
+    p_user_id: user,
+    p_id: says ? id : null,
+    p_body: says ? text : null,
+  });
+  return new Response(null, { status: 204 });
+}
+
 Deno.serve(async (request) => {
-  if (new URL(request.url).searchParams.has("call")) {
-    return await hear(request).catch((error) => {
+  const { searchParams } = new URL(request.url);
+  if (searchParams.has("call") || searchParams.has("message")) {
+    return await (searchParams.has("call") ? hear : answer)(request).catch((error) => {
       console.error(error);
       return new Response("failed", { status: 500 });
     });
@@ -198,11 +243,11 @@ Deno.serve(async (request) => {
       const token = await accessToken();
       results = await toAll(targets, (t) => t.rings ? ring(t, token, call_id) : notify(t, token, true));
     } else {
-      const targets = await rpc<Target[]>("push_targets", { p_message_id: message_id }) ?? [];
+      const targets = await rpc<MessageTarget[]>("push_targets", { p_message_id: message_id }) ?? [];
       if (targets.length === 0) return Response.json({ sent: 0 });
       devices = targets.map((t) => t.token);
       const token = await accessToken();
-      results = await toAll(targets, (t) => notify(t, token, false));
+      results = await toAll(targets, (t) => t.shows ? tell(t, token, message_id) : notify(t, token, false));
     }
     const gone = devices.filter((_, i) => results[i] === "gone");
     if (gone.length > 0) await rpc("forget_devices", { p_tokens: gone });

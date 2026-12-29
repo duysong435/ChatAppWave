@@ -41,6 +41,10 @@ pub(crate) enum Route {
     Invite(String),
     /// Where the link with this code leads.
     Join(String),
+    /// The user's own link and code.
+    MyCode,
+    /// Who the link with this username leads to.
+    Person(String),
     /// Who has read this message of a group: its conversation and id.
     Readers(String, String),
     /// The colors of this conversation.
@@ -67,6 +71,8 @@ impl Route {
             | Self::Lock
             | Self::Share
             | Self::Join(_)
+            | Self::MyCode
+            | Self::Person(_)
             | Self::Picture(_)
             | Self::Video(_) => None,
             Self::PickFriends(id) => id.as_ref(),

@@ -422,6 +422,12 @@ pub(crate) async fn people(token: &str) -> Result<Vec<Person>, ApiError> {
     http::post("/rest/v1/rpc/list_people", Some(token), &json!({})).await
 }
 
+/// The user with this name. `username` as a link holds it: nothing of the filter's syntax.
+pub(crate) async fn user_named(token: &str, username: &str) -> Result<Option<Profile>, ApiError> {
+    let path = format!("/rest/v1/profiles?select={PROFILE}&username=eq.{username}");
+    Ok(http::get::<Vec<Profile>>(&path, token).await?.pop())
+}
+
 /// Users whose name starts with `prefix`, which holds only `[a-z0-9_]`.
 pub(crate) async fn find_users(token: &str, prefix: &str) -> Result<Vec<Profile>, ApiError> {
     let path = format!(
@@ -467,6 +473,11 @@ pub(crate) async fn remove_friend(token: &str, user_id: &str) -> Result<(), ApiE
     call(token, "remove_friend", json!({ "p_user_id": user_id })).await
 }
 
+/// Reports `user`, or this message, whose sender they are.
+pub(crate) async fn report(token: &str, user: &str, message: Option<&str>, reason: &str) -> Result<(), ApiError> {
+    call(token, "report", json!({ "p_user_id": user, "p_message_id": message, "p_reason": reason })).await
+}
+
 pub(crate) async fn set_blocked(token: &str, user_id: &str, blocked: bool) -> Result<(), ApiError> {
     call(token, "set_blocked", json!({ "p_user_id": user_id, "p_blocked": blocked })).await
 }
@@ -505,8 +516,11 @@ pub(crate) async fn set_nickname(token: &str, user_id: &str, name: &str) -> Resu
 
 /// Notifies this device of the user's messages and calls from now on. It shows
 /// calls by itself (`android/java`).
-pub(crate) async fn register_device(token: &str, device: &str) -> Result<(), ApiError> {
-    call(token, "register_device", json!({ "p_token": device, "p_rings": true })).await
+/// This app shows calls and messages by itself; `hides`: without saying whose
+/// or what.
+pub(crate) async fn register_device(token: &str, device: &str, hides: bool) -> Result<(), ApiError> {
+    let body = json!({ "p_token": device, "p_rings": true, "p_shows": true, "p_hides": hides });
+    call(token, "register_device", body).await
 }
 
 pub(crate) async fn unregister_device(token: &str, device: &str) -> Result<(), ApiError> {

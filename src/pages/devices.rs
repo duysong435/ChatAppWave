@@ -99,7 +99,7 @@ pub(crate) fn devices() -> NavPage {
                                 "Đăng xuất mọi thiết bị khác",
                                 move || !page.busy.get(),
                                 move || {
-                                    page.end(None, "Đăng xuất ChatWave trên mọi thiết bị khác?".to_owned());
+                                    page.end(None, "Đăng xuất Wave trên mọi thiết bị khác?".to_owned());
                                 },
                             )))
                     },
@@ -158,6 +158,6 @@ fn row(device: &Device) -> View {
 fn other(device: &Device, page: Page) -> View {
     let (id, name) = (device.id.clone(), name(device));
     row(device).child(ui::text_button("Đăng xuất", move || {
-        page.end(Some(id.clone()), format!("Đăng xuất ChatWave trên {name}?"));
+        page.end(Some(id.clone()), format!("Đăng xuất Wave trên {name}?"));
     }))
 }

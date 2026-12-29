@@ -54,7 +54,7 @@ final class Ringing {
         PendingIntent answered = PendingIntent.getActivity(context, number + 1, app(context, id, of), flags);
 
         int icon = context.getResources().getIdentifier("ic_notification", "drawable", context.getPackageName());
-        String title = data.get(TITLE) == null ? "ChatWave" : data.get(TITLE);
+        String title = data.get(TITLE) == null ? "Wave" : data.get(TITLE);
         Notification.Builder builder = new Notification.Builder(context, CHANNEL)
                 .setSmallIcon(icon)
                 .setContentTitle(title)

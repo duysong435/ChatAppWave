@@ -1139,22 +1139,32 @@ async fn until_reached<F: Future<Output = Result<(), ApiError>>>(request: impl F
     }
 }
 
-/// Finds out what the video of a message to be sent is.
+/// Finds out what the video of a message to be sent is, and makes it smaller.
 async fn look_into(conversation: &str, id: &str) {
-    let unsent = chats().with_untracked(|chats| {
-        let message = chats.threads.get(conversation)?.messages.iter().find(|m| m.id == id)?;
-        message.attachment.clone().filter(|_| message.seq.is_none())
-    });
-    let Some(attachment) = unsent else {
-        return;
+    let unsent = || {
+        chats().with_untracked(|chats| {
+            let message = chats.threads.get(conversation)?.messages.iter().find(|m| m.id == id)?;
+            message.attachment.clone().filter(|_| message.seq.is_none() && message.copy_of.is_none())
+        })
     };
-    if let Some(video) = media::looked_at(&attachment).await {
+    let replace = |video: Attachment| {
         with_thread(conversation, |thread| {
             if let Some(message) = thread.messages.iter_mut().find(|m| m.id == id) {
                 message.attachment = Some(video);
             }
         });
         save_unsent();
+    };
+    // Shown as a video while it is made smaller.
+    if let Some(attachment) = unsent()
+        && let Some(video) = media::looked_at(&attachment).await
+    {
+        replace(video);
+    }
+    if let Some(attachment) = unsent()
+        && let Some(video) = media::shrunk(&attachment).await
+    {
+        replace(video);
     }
 }
 
@@ -1173,6 +1183,11 @@ async fn deliver(conversation: &str, id: &str) {
         let Some(message) = unsent else {
             return;
         };
+        if message.copy_of.is_none() && message.attachment.as_ref().is_some_and(media::is_too_large) {
+            with_thread(conversation, |thread| thread.set_delivery(id, message.delivery, Delivery::Failed));
+            save_unsent();
+            return;
+        }
         let sent = async {
             let token = session::token().await?;
             let attachment = message.attachment.as_ref();

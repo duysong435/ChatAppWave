@@ -17,10 +17,21 @@ pub(crate) struct Played {
     pub(crate) position: Duration,
 }
 
+const SPEEDS: [f32; 3] = [1.0, 1.5, 2.0];
+
+enum Ask {
+    /// Plays or pauses this voice message, whose file is at this path.
+    Toggle(String, String),
+    /// Goes on at the speed chosen.
+    Speed,
+}
+
 #[derive(Clone, Default)]
 struct State {
     now: Option<Played>,
-    asked: Option<Sender<(String, String)>>,
+    asked: Option<Sender<Ask>>,
+    /// Which of `SPEEDS`; it stays for the messages after.
+    speed: usize,
 }
 
 fn state() -> Signal<State> {
@@ -34,14 +45,34 @@ pub(crate) fn played(id: &str) -> Option<Played> {
 
 /// Plays or pauses the voice message `id`, whose file is at `path`.
 pub(crate) fn toggle(id: &str, path: &str) {
+    ask(Ask::Toggle(id.to_owned(), path.to_owned()));
+}
+
+/// How fast voice messages play (tracked where it is read).
+pub(crate) fn speed() -> f32 {
+    SPEEDS[state().with(|state| state.speed)]
+}
+
+pub(crate) fn next_speed() {
+    state().update(|state| state.speed = (state.speed + 1) % SPEEDS.len());
+    ask(Ask::Speed);
+}
+
+fn ask(what: Ask) {
     if let Some(asked) = state().with_untracked(|state| state.asked.clone()) {
-        let _ = asked.try_send((id.to_owned(), path.to_owned()));
+        let _ = asked.try_send(what);
     }
 }
 
+fn settings() -> PlayerSettings {
+    let mut settings = PlayerSettings::default();
+    settings.rate = untracked(speed);
+    settings
+}
+
 pub(super) fn run() {
-    let (sender, asked) = async_channel::unbounded::<(String, String)>();
-    state().set(State { now: None, asked: Some(sender) });
+    let (sender, asked) = async_channel::unbounded::<Ask>();
+    state().set(State { asked: Some(sender), ..State::default() });
     spawn(async move {
         let mut current: Option<(String, AudioPlayer)> = None;
         loop {
@@ -68,9 +99,16 @@ pub(super) fn run() {
                     }
                 }
             };
-            // The sender is gone: signed out.
-            let Some((id, path)) = request else {
-                return;
+            let (id, path) = match request {
+                Some(Ask::Toggle(id, path)) => (id, path),
+                Some(Ask::Speed) => {
+                    if let Some((_, player)) = &current {
+                        player.set_settings(settings());
+                    }
+                    continue;
+                }
+                // The sender is gone: signed out.
+                None => return,
             };
             if let Some((playing, player)) = &current {
                 if *playing == id {
@@ -79,7 +117,7 @@ pub(super) fn run() {
                 }
                 player.close();
             }
-            let player = audio_player(&path, PlayerSettings::default());
+            let player = audio_player(&path, settings());
             player.play();
             state().update(|state| {
                 state.now = Some(Played { id: id.clone(), playing: true, position: Duration::ZERO });

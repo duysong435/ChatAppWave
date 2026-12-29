@@ -1,4 +1,4 @@
-//! Links to groups: what they look like, and opening the app by one.
+//! Links to groups and people: what they look like, and opening the app by one.
 
 use std::fmt::Write;
 
@@ -13,6 +13,8 @@ use crate::{
 const IN_APP: &str = "chatwave://join/";
 /// The function that leads from a browser on to the app.
 const ON_SERVER: &str = "/functions/v1/join?c=";
+const PERSON_IN_APP: &str = "chatwave://user/";
+const PERSON_ON_SERVER: &str = "/functions/v1/join?u=";
 /// 16 bytes in base64url.
 const CODE_LENGTH: usize = 22;
 /// The light edge a scanner needs around a code, in its squares.
@@ -33,14 +35,32 @@ pub(crate) fn code_of(link: &str) -> Option<&str> {
     (code.len() == CODE_LENGTH && code.bytes().all(fits)).then_some(code)
 }
 
-/// Whether it was a link to a group, whose page opens then.
+/// The link to a person, by their username.
+pub(crate) fn link_to_person(username: &str) -> String {
+    format!("{}{PERSON_ON_SERVER}{username}", config::base_url())
+}
+
+/// The username in a link to a person.
+fn person_of(link: &str) -> Option<&str> {
+    let name = link
+        .strip_prefix(PERSON_IN_APP)
+        .or_else(|| link.strip_prefix(config::base_url())?.strip_prefix(PERSON_ON_SERVER))?
+        .trim_end_matches('/');
+    let fits = |c: u8| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_';
+    ((3..=20).contains(&name.len()) && name.bytes().all(fits)).then_some(name)
+}
+
+/// Whether it was a link to a group or a person, whose page opens then.
 pub(crate) fn open(link: &str) -> bool {
-    let code = code_of(link);
-    if let Some(code) = code {
+    let route = code_of(link)
+        .map(|code| Route::Join(code.to_owned()))
+        .or_else(|| person_of(link).map(|name| Route::Person(name.to_owned())));
+    let leads = route.is_some();
+    if let Some(route) = route {
         dismiss_keyboard();
-        nav::push(Route::Join(code.to_owned()));
+        nav::push(route);
     }
-    code.is_some()
+    leads
 }
 
 /// Opens what links from outside lead to, while its owner lives; one from
@@ -98,6 +118,16 @@ mod tests {
         ] {
             assert_eq!(code_of(&other), None, "{other}");
         }
+    }
+
+    #[test]
+    fn only_links_to_people_have_a_name() {
+        assert_eq!(person_of(&link_to_person("lan_99")), Some("lan_99"));
+        assert_eq!(person_of("chatwave://user/lan_99"), Some("lan_99"));
+        for other in ["chatwave://user/la", "chatwave://user/Lan", "chatwave://user/lan&select=x", "https://a.vn"] {
+            assert_eq!(person_of(other), None, "{other}");
+        }
+        assert_eq!(person_of(&link(CODE)), None);
     }
 
     #[test]

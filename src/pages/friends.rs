@@ -1,8 +1,10 @@
 //! Friends: find people, answer requests, open a chat.
 
 mod contacts;
+mod person;
 
 pub(crate) use contacts::from_contacts;
+pub(crate) use person::{my_code, person};
 
 use std::time::Duration;
 
@@ -137,6 +139,13 @@ pub(crate) fn friends() -> impl IntoElement {
                 })
                 .otherwise(move || {
                     view()
+                        .child(view().mx(px(-16.0)).child(ui::setting(
+                            icons::QR_CODE_FILL,
+                            ui::tile::BLUE,
+                            "Mã QR của tôi",
+                            || "Đưa người khác quét để kết bạn".to_owned(),
+                            || nav::push(Route::MyCode),
+                        )))
                         .child(when(
                             || address_book::AVAILABLE,
                             || {
@@ -144,7 +153,7 @@ pub(crate) fn friends() -> impl IntoElement {
                                     icons::ADDRESS_BOOK_FILL,
                                     ui::tile::GREEN,
                                     "Tìm bạn từ danh bạ",
-                                    || "Xem ai trong danh bạ đã dùng ChatWave".to_owned(),
+                                    || "Xem ai trong danh bạ đã dùng Wave".to_owned(),
                                     || nav::push(Route::Contacts),
                                 ))
                             },

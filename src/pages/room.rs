@@ -782,6 +782,12 @@ fn bubble(
     let large = computed(move || message.with(|m| m.as_ref().is_some_and(words::is_large)));
     let frame = element_ref();
     let failed = move || message.with(|m| m.as_ref().is_some_and(|m| m.delivery == Delivery::Failed));
+    let too_large = move || {
+        message.with(|m| {
+            m.as_ref().is_some_and(|m| m.copy_of.is_none() && m.attachment.as_ref().is_some_and(crate::media::is_too_large))
+        })
+    };
+    let shrinking = computed(move || message.with(|m| m.as_ref().is_some_and(|m| crate::media::shrinking(&m.id))));
     let hold = move || {
         if let Some(message) = message.get_untracked().filter(|m| !m.recalled && !m.is_event) {
             open_menu(message, frame, shared.menu);
@@ -956,12 +962,20 @@ fn bubble(
                             },
                         ))
                         .child(when(
-                            move || message.with(|m| {
+                            move || shrinking.get() || message.with(|m| {
                                 m.as_ref().is_some_and(|m| matches!(m.delivery, Delivery::Waiting | Delivery::Failed))
                             }),
                             move || {
                                 text(move || {
-                                    if failed() { "Chưa gửi được. Chạm để gửi lại." } else { "Chờ kết nối, sẽ tự gửi lại." }
+                                    if shrinking.get() {
+                                        "Đang nén video…"
+                                    } else if !failed() {
+                                        "Chờ kết nối, sẽ tự gửi lại."
+                                    } else if too_large() {
+                                        "Video dài quá, nén rồi vẫn hơn 25 MB."
+                                    } else {
+                                        "Chưa gửi được. Chạm để gửi lại."
+                                    }
                                 })
                                 .text_xs()
                                 .px_2()

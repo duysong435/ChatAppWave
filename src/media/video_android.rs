@@ -5,7 +5,7 @@ use std::path::Path;
 use nsh::jni::{
     JNIEnv,
     errors::Result as JniResult,
-    objects::{JObject, JString, JValue},
+    objects::{JClass, JObject, JString, JValue},
 };
 
 use super::video::Clip;
@@ -83,6 +83,33 @@ pub(super) fn poster(video: &Path, to: &Path) -> bool {
         Ok(Some(written.z()?))
     });
     made == Some(true)
+}
+
+/// Through `Shrink` in `android/java`. Takes long: not for the main thread.
+pub(super) fn shrink(from: &Path, to: &Path, bytes: u64) -> bool {
+    let answer = nsh::with_env(|env| {
+        // SAFETY: NSH sets the application context, a global reference it never
+        // deletes, before an app's code runs.
+        let context = unsafe { JObject::from_raw(ndk_context::android_context().context().cast()) };
+        let loader = env.call_method(&context, "getClassLoader", "()Ljava/lang/ClassLoader;", &[])?.l()?;
+        let name = env.new_string("com.chatwave.app.Shrink")?;
+        let class = env
+            .call_method(&loader, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;", &[JValue::Object(&name)])?
+            .l()?;
+        let from = env.new_string(from.to_string_lossy())?;
+        let to = env.new_string(to.to_string_lossy())?;
+        env.call_static_method(
+            JClass::from(class),
+            "run",
+            "(Ljava/lang/String;Ljava/lang/String;J)Z",
+            &[JValue::Object(&from), JValue::Object(&to), JValue::Long(i64::try_from(bytes).unwrap_or(i64::MAX))],
+        )?
+        .z()
+    });
+    answer.unwrap_or_else(|error| {
+        log::warn!("a video was not made smaller: {error}");
+        false
+    })
 }
 
 fn with_retriever<T>(

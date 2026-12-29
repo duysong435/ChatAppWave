@@ -66,8 +66,9 @@ impl ApiError {
                 ("CW013", _) => "Chỉ sửa được tin trong 48 giờ sau khi gửi.",
                 ("CW014", _) => "Bạn có quá nhiều tin đang hẹn giờ. Hủy bớt rồi thử lại.",
                 ("CW015", _) => "Link mời đã hết hạn hoặc bị hủy.",
+                ("CW016", _) => "Bạn đã gửi quá nhiều báo cáo hôm nay. Thử lại vào ngày mai.",
                 // 42703: a column that a newer migration adds.
-                ("PGRST202" | "PGRST205" | "42703", _) => "Máy chủ chưa chạy migration của ChatWave.",
+                ("PGRST202" | "PGRST205" | "42703", _) => "Máy chủ chưa chạy migration của Wave.",
                 ("InvalidMimeType" | "invalid_mime_type", _) => "Loại ảnh này không dùng được. Chọn ảnh JPEG hoặc PNG.",
                 ("EntityTooLarge" | "Payload too large", _) | (_, 413) => "File quá lớn.",
                 (_, 429) => "Thao tác quá nhanh. Đợi một lát rồi thử lại.",

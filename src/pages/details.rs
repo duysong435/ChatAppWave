@@ -11,7 +11,7 @@ use crate::{
     look::Look,
     nav::{self, Route},
     people::{self, Change},
-    quiet, session,
+    quiet, report, session,
     supabase::db::{self, Conversation, FilesOfKind, Kind, Relation},
     ui, wallpaper,
 };
@@ -336,6 +336,13 @@ fn direct(of: Conversation, settings: View, Status { busy, error }: Status) -> V
         let block = || {
             change("Chặn", Some("Chặn người này? Hai bạn sẽ không nhắn tin được."), Change::Block)
         };
+        let report = || {
+            let peer = peer.clone();
+            ui::text_button("Báo cáo", move || {
+                let peer = peer.clone();
+                ui::attempt(busy, error, async move { report::ask(&peer, None).await });
+            })
+        };
         match relation.get() {
             None => view().child(change("Kết bạn", None, Change::Add)).child(block()),
             Some(Relation::Friend) => view()
@@ -349,6 +356,7 @@ fn direct(of: Conversation, settings: View, Status { busy, error }: Status) -> V
             }
             Some(Relation::Blocked) => view().child(change("Bỏ chặn", None, Change::Unblock)),
         }
+        .child(report())
         .into_element()
     })))
 }

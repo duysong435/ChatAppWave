@@ -8,7 +8,7 @@ use super::{Editing, REACTIONS, Shared, stop_editing};
 use crate::{
     chat::{self, Delivery, Message},
     nav::{self, Route},
-    session,
+    report, session,
     supabase::ApiError,
     ui,
 };
@@ -200,6 +200,13 @@ fn content(conversation: SharedString, Menu { message, bubble }: Menu, shared: S
                 }
                 Ok(())
             });
+        }));
+    } else {
+        let sender = message.sender_id.clone();
+        choices.push(action("Báo cáo", true, move || {
+            close();
+            let (sender, id) = (sender.clone(), id.clone());
+            go(page, error, async move { report::ask(&sender, Some(&id)).await });
         }));
     }
 

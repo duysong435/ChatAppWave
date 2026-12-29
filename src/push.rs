@@ -46,6 +46,33 @@ const TOKEN: &str = "push:token";
 /// without that, the messages of the account left would still show here.
 const STALE: &str = "push:stale";
 
+/// Set where notifications do not say who writes, or what.
+const HIDES: &str = "push:hides";
+
+/// `None` until read from the device.
+#[derive(Clone, Copy, Default)]
+struct Hides(Option<bool>);
+
+/// Whether notifications hide who writes and what (tracked where it is read).
+pub(crate) fn hides() -> bool {
+    global::<Hides>().get().0.unwrap_or_else(|| Storage::get_item(HIDES).is_some())
+}
+
+/// The server learns it with the registration this starts.
+pub(crate) fn set_hides(on: bool) {
+    if !on {
+        Storage::remove_item(HIDES);
+    } else if Storage::set_item(HIDES, "1").is_err() {
+        log::error!("push: the setting could not be kept");
+    }
+    global::<Hides>().set(Hides(Some(on)));
+}
+
+/// Whether the app has notifications to set.
+pub(crate) fn available() -> bool {
+    platform::AVAILABLE || cfg!(test)
+}
+
 /// Registers the device, once the user allows notifications, and opens what
 /// they press, while its owner lives.
 pub(crate) fn run() {
@@ -71,13 +98,15 @@ pub(crate) fn run() {
         allowed.set(true);
     });
     // Again for each session: a registration ends with the one it was made in.
+    let hides = computed(hides);
     effect(move || {
         session::generation();
+        let hides = hides.get();
         if !allowed.get() {
             return;
         }
-        spawn(async {
-            while let Err(error) = register().await {
+        spawn(async move {
+            while let Err(error) = register(hides).await {
                 log::warn!("push: not registered: {error:?}");
                 if !error.is_temporary() {
                     return;
@@ -88,7 +117,7 @@ pub(crate) fn run() {
     });
 }
 
-async fn register() -> Result<(), ApiError> {
+async fn register(hides: bool) -> Result<(), ApiError> {
     if !settle().await {
         return Err(ApiError::Network);
     }
@@ -98,7 +127,7 @@ async fn register() -> Result<(), ApiError> {
     if Storage::set_item(TOKEN, &device).is_err() {
         return Err(ApiError::Unexpected);
     }
-    db::register_device(&token, &device).await
+    db::register_device(&token, &device, hides).await
 }
 
 /// Opens a conversation, unless the user is no longer in it.
@@ -123,6 +152,7 @@ pub(crate) fn dismiss(id: &str) {
 
 /// The user signed out: the token the server is to forget, if there is one.
 pub(crate) fn leave() -> Option<String> {
+    set_hides(false);
     let device = Storage::get_item(TOKEN)?;
     Storage::remove_item(TOKEN);
     if Storage::set_item(STALE, "1").is_err() {

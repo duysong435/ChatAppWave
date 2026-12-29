@@ -1,4 +1,4 @@
-//! ChatWave: a chat app in Rust on Native Shell, with Supabase as its server.
+//! Wave: a chat app in Rust on Native Shell, with Supabase as its server.
 
 mod appearance;
 mod call;
@@ -18,6 +18,7 @@ mod phone;
 mod preview;
 mod push;
 mod quiet;
+mod report;
 mod session;
 mod stickers;
 mod share;
@@ -105,6 +106,8 @@ fn pages_stack() -> impl IntoElement {
                 Route::Room(conversation) => pages::room(conversation),
                 Route::Invite(group) => pages::invite(group),
                 Route::Join(code) => pages::join(code),
+                Route::MyCode => pages::my_code(),
+                Route::Person(username) => pages::person(username),
                 Route::Readers(conversation, message) => pages::readers(conversation, &message),
                 Route::Details(conversation) => pages::details(conversation),
                 Route::Files(conversation, kind) => pages::files(conversation, kind),
