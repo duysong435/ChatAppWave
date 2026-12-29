@@ -1,16 +1,17 @@
-//! A new password for somebody who forgot theirs, by a code sent by e-mail.
+//! A new password for somebody who forgot theirs, by a code sent by
+//! e-mail or SMS.
 
-use nsh_core::{element::AutoFill, prelude::*};
+use nsh_core::prelude::*;
 
-use super::auth::{MIN_PASSWORD, frame};
+use super::auth::{MIN_PASSWORD, NO_LOGIN, frame, login_field};
 use crate::{
     session,
-    supabase::auth::{self as api, Session},
+    supabase::auth::{self as api, Login, Session},
     ui,
 };
 
 /// `open` is set to false to go back to signing in.
-pub(super) fn recover(email: Signal<String>, open: Signal<bool>) -> impl IntoElement {
+pub(super) fn recover(login: Signal<String>, open: Signal<bool>) -> impl IntoElement {
     let sent = signal(false);
     let code = signal(String::new());
     let password = signal(String::new());
@@ -20,14 +21,13 @@ pub(super) fn recover(email: Signal<String>, open: Signal<bool>) -> impl IntoEle
     let verified = signal(None::<Session>);
 
     let send = move || {
-        let mail = email.get_untracked().trim().to_owned();
-        if !mail.contains('@') {
-            error.set(Some("Nhập email hợp lệ."));
+        let Some(to) = Login::parse(&login.get_untracked()) else {
+            error.set(Some(NO_LOGIN));
             return;
-        }
+        };
         dismiss_keyboard();
         ui::attempt(busy, error, async move {
-            api::recover(&mail).await?;
+            api::recover(&to).await?;
             code.set(String::new());
             verified.set(None);
             sent.set(true);
@@ -35,11 +35,13 @@ pub(super) fn recover(email: Signal<String>, open: Signal<bool>) -> impl IntoEle
         });
     };
     let change = move || {
-        let mail = email.get_untracked().trim().to_owned();
+        let Some(to) = Login::parse(&login.get_untracked()) else {
+            return;
+        };
         let digits = code.get_untracked().trim().to_owned();
         let new = password.get_untracked();
         let problem = if digits.is_empty() {
-            Some("Nhập mã trong email.")
+            Some("Nhập mã đã nhận.")
         } else if new.chars().count() < MIN_PASSWORD {
             Some("Mật khẩu cần ít nhất 8 ký tự.")
         } else {
@@ -53,7 +55,7 @@ pub(super) fn recover(email: Signal<String>, open: Signal<bool>) -> impl IntoEle
         ui::attempt(busy, error, async move {
             let session = match verified.get_untracked() {
                 Some(session) => session,
-                None => api::verify_recovery(&mail, &digits).await?,
+                None => api::verify_recovery(&to, &digits).await?,
             };
             verified.set(Some(session.clone()));
             match api::change_password(&session.access_token, &new).await {
@@ -72,19 +74,14 @@ pub(super) fn recover(email: Signal<String>, open: Signal<bool>) -> impl IntoEle
         view()
             .gap_4()
             .child(
-                ui::field("Email", email)
-                    .disabled(sent)
-                    .keyboard_type(KeyboardType::Email)
-                    .auto_capitalize(AutoCapitalize::None)
-                    .auto_correct(false)
-                    .auto_fill(AutoFill::Email),
+                login_field(login).disabled(sent),
             )
             .child(when(sent, move || {
                 view()
                     .gap_4()
-                    .child(ui::hint("Nếu email này có tài khoản, mã đã được gửi tới đó."))
+                    .child(ui::hint("Nếu email hoặc số này có tài khoản, mã đã được gửi tới đó."))
                     .child(
-                        ui::field("Mã trong email", code)
+                        ui::field("Mã đã nhận", code)
                             .keyboard_type(KeyboardType::Number)
                             .auto_correct(false),
                     )
@@ -104,7 +101,7 @@ pub(super) fn recover(email: Signal<String>, open: Signal<bool>) -> impl IntoEle
                 view()
                     .items_center()
                     .child(when(sent, move || {
-                        ui::text_button("Đổi email hoặc gửi lại mã", move || {
+                        ui::text_button("Sửa lại hoặc gửi lại mã", move || {
                             error.set(None);
                             sent.set(false);
                         })

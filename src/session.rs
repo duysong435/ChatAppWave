@@ -115,8 +115,8 @@ pub(crate) fn run_farewells() {
 /// do. The new session takes the place of the old one; its token.
 pub(crate) async fn confirm_password(password: &str) -> Result<String, ApiError> {
     let old = token().await?;
-    let email = auth::email(&old).await?;
-    let session = auth::sign_in(&email, password).await.map_err(|error| match error {
+    let login = auth::login(&old).await?;
+    let session = auth::sign_in(&login, password).await.map_err(|error| match error {
         ApiError::Refused { status, code } if code == "invalid_credentials" => {
             ApiError::Refused { status, code: "wrong_password".to_owned() }
         }

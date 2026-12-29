@@ -14,6 +14,7 @@ use nsh_testing::{DialogAnswer, DragOptions, Headless, MemoryStorage, StubNetwor
 
 mod invites;
 mod lock;
+mod phone;
 mod posts;
 mod safety;
 mod stickers;
@@ -144,7 +145,7 @@ fn signing_in_shows_the_conversations() -> Result<(), String> {
     let token = r#"{"access_token":"t","refresh_token":"r","expires_in":3600,"user":{"id":"me"}}"#;
     let mut app = start(false, &[("POST /auth/v1/token?grant_type=password", 200, token), LIST, FRIENDS]);
     app.wait_for("role:button[Đăng nhập]")?;
-    app.type_text("text:Email", "a@b.vn")?;
+    app.type_text("text:Email hoặc số điện thoại", "a@b.vn")?;
     app.type_text("text:Mật khẩu", "matkhau123")?;
     app.press("role:button[Đăng nhập]")?;
     app.wait_for("Lan")?;
@@ -156,17 +157,17 @@ fn signing_in_shows_the_conversations() -> Result<(), String> {
 fn a_wrong_password_is_explained() -> Result<(), String> {
     let refused = r#"{"code":400,"error_code":"invalid_credentials","msg":"Invalid login credentials"}"#;
     let mut app = start(false, &[("POST /auth/v1/token?grant_type=password", 400, refused)]);
-    app.type_text("text:Email", "a@b.vn")?;
+    app.type_text("text:Email hoặc số điện thoại", "a@b.vn")?;
     app.type_text("text:Mật khẩu", "sai")?;
     app.press("role:button[Đăng nhập]")?;
-    app.wait_for("Email hoặc mật khẩu không đúng.")
+    app.wait_for("Email, số điện thoại hoặc mật khẩu không đúng.")
 }
 
 #[test]
 fn a_bad_username_is_not_sent() -> Result<(), String> {
     let mut app = start(false, &[]);
     app.press("Chưa có tài khoản")?;
-    app.type_text("text:Email", "a@b.vn")?;
+    app.type_text("text:Email hoặc số điện thoại", "a@b.vn")?;
     app.type_text("text:Tên hiển thị (ví dụ: Nguyễn Văn A)", "Nguyễn Văn A")?;
     app.type_text("text:Tên người dùng (để bạn bè tìm)", "x y")?;
     app.type_text("text:Mật khẩu", "matkhau123")?;
@@ -179,7 +180,7 @@ fn a_new_account_needs_a_name_to_show() -> Result<(), String> {
     let token = r#"{"access_token":"t","refresh_token":"r","expires_in":3600,"user":{"id":"me"}}"#;
     let mut app = start(false, &[("POST /auth/v1/signup", 200, token), LIST, FRIENDS]);
     app.press("Chưa có tài khoản")?;
-    app.type_text("text:Email", "a@b.vn")?;
+    app.type_text("text:Email hoặc số điện thoại", "a@b.vn")?;
     app.type_text("text:Tên người dùng (để bạn bè tìm)", "nguyenvana")?;
     app.type_text("text:Mật khẩu", "matkhau123")?;
     app.press("role:button[Tạo tài khoản]")?;
@@ -713,9 +714,9 @@ const RECOVER: (&str, u16, &str) = ("POST /auth/v1/recover", 200, "{}");
 
 fn ask_for_a_code(app: &mut Headless) -> Result<(), String> {
     app.press("role:button[Quên mật khẩu]")?;
-    app.type_text("text:Email", "a@b.vn")?;
+    app.type_text("text:Email hoặc số điện thoại", "a@b.vn")?;
     app.press("role:button[Gửi mã]")?;
-    app.type_text("text:Mã trong email", "12345678")?;
+    app.type_text("text:Mã đã nhận", "12345678")?;
     app.type_text("text:Mật khẩu mới", "matkhaumoi1")?;
     app.press("role:button[Đổi mật khẩu]")
 }

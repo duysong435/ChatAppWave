@@ -6,10 +6,10 @@
 //   node android/fetch-firebase.mjs
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { LIBS, list, mergeJars } from "./merge-jars.mjs";
 
 const ROOT = "com.google.firebase:firebase-messaging:26.0.3";
 const REPOSITORIES = ["https://dl.google.com/dl/android/maven2", "https://repo1.maven.org/maven2"];
-const LIBS = "android/libs";
 
 async function download(path) {
   for (const repository of REPOSITORIES) {
@@ -109,11 +109,8 @@ mkdirSync(LIBS, { recursive: true });
 for (const old of readdirSync(LIBS)) rmSync(`${LIBS}/${old}`);
 for (const { file, bytes } of files) writeFileSync(`${LIBS}/${file}`, bytes);
 
+list(mergeJars());
 const app = JSON.parse(readFileSync("nsh.json", "utf8"));
-// The app's own (android/build-java.mjs) stay.
-const own = app.android.libraries.filter((file) => !file.startsWith(`${LIBS}/`));
-app.android.libraries = [...own, ...files.map(({ file }) => `${LIBS}/${file}`)];
-writeFileSync("nsh.json", `${JSON.stringify(app, null, 2)}\n`);
 
 const services = JSON.parse(readFileSync("google-services.json", "utf8"));
 const client = services.client.find((c) => c.client_info.android_client_info.package_name === app.id);

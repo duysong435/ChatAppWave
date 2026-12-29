@@ -14,7 +14,7 @@
 <p>Còn cài ứng dụng? Bạn cũng xóa được ở Tài khoản → Tài khoản → Xóa tài khoản.</p>
 
 <form id="form">
-<label>Email<input name="email" type="email" autocomplete="username" required></label>
+<label>Email hoặc số điện thoại<input name="login" type="text" autocapitalize="none" spellcheck="false" autocomplete="username" required></label>
 <label>Mật khẩu<input name="password" type="password" autocomplete="current-password" required></label>
 <label class="check"><input name="sure" type="checkbox" required><span>Tôi hiểu rằng tài khoản và mọi tin nhắn của tôi sẽ mất vĩnh viễn.</span></label>
 <button>Xóa tài khoản vĩnh viễn</button>
@@ -22,7 +22,7 @@
 </form>
 
 <h2>Quên mật khẩu?</h2>
-<p id="contact" data-before="Đặt lại mật khẩu trong ứng dụng, hoặc viết từ email của tài khoản đến ">Đặt lại mật khẩu trong ứng dụng, rồi quay lại trang này.</p>
+<p id="contact" data-before="Đặt lại mật khẩu trong ứng dụng. Cần giúp thì viết đến ">Đặt lại mật khẩu trong ứng dụng, rồi quay lại trang này.</p>
 <p>Dữ liệu nào được giữ lại: xem <a href="privacy.html">chính sách quyền riêng tư</a>.</p>
 </main>
 <script type="module" src="contact.js"></script>
@@ -34,12 +34,12 @@ const form = document.getElementById("form");
 const status = document.getElementById("status");
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
-  const { email, password } = Object.fromEntries(new FormData(form));
+  const { login, password } = Object.fromEntries(new FormData(form));
   const button = form.querySelector("button");
   button.disabled = true;
   status.textContent = "Đang xóa… Đừng đóng trang này.";
   try {
-    await deleteAccount(SERVER, KEY, email.trim(), password);
+    await deleteAccount(SERVER, KEY, login, password);
     form.reset();
     status.textContent = "Đã xóa tài khoản.";
   } catch (error) {

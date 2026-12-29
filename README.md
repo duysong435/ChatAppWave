@@ -35,13 +35,25 @@ select vault.create_secret('https://<project ref>.supabase.co/functions/v1/push'
 select vault.create_secret('<PUSH_HOOK_SECRET>', 'push_hook_secret');
 ```
 
-Đổi project Firebase hoặc nâng phiên bản SDK: thay `google-services.json` / số phiên bản rồi chạy `node android/fetch-firebase.mjs`. File khóa service account là bí mật, không để trong thư mục này.
+Đổi project Firebase hoặc nâng phiên bản SDK: thay `google-services.json` / số phiên bản rồi chạy `node android/fetch-firebase.mjs`. Script gộp các jar thuần Java vào `android/libs/java-libraries.jar` (`android/merge-jars.mjs`): Windows giới hạn dòng lệnh 8191 ký tự, để rời từng file thì `nsh run --target android` báo "The command line is too long". File khóa service account là bí mật, không để trong thư mục này.
 
 Xem trước liên kết cần thêm: `supabase functions deploy link-preview --use-api --remote=<project ref>`
 
 ## Quên mật khẩu
 
 Cần SMTP riêng: Supabase chỉ gửi email mặc định cho thành viên của project. Điền `SMTP_*` và `SUPABASE_ACCESS_TOKEN` trong `.env` rồi chạy `node supabase/setup-email.mjs`. Script cài SMTP và mẫu email có mã.
+
+## Đăng ký bằng số điện thoại
+
+Ô đăng nhập nhận email hoặc số điện thoại; số viết không có mã nước là số Việt Nam (`src/phone.rs`). Đăng ký bằng số: nhập mã trong SMS rồi vào app, từ đó đăng nhập bằng số và mật khẩu, không tốn SMS nữa. Quên mật khẩu cũng dùng mã SMS.
+
+- SMS gửi qua eSMS.vn bằng Edge Function `send-sms` (hook "Send SMS" của Supabase Auth). Chưa bật thì app báo "Máy chủ chưa bật đăng ký bằng số điện thoại."; đăng ký bằng email vẫn chạy.
+- Bật: điền `ESMS_*` trong `.env`, chạy `node supabase/setup-sms.mjs --check` (không gửi tin, không tốn tiền), rồi `supabase functions deploy send-sms --use-api --remote=<project ref>` và `node supabase/setup-sms.mjs`. Tắt: `node supabase/setup-sms.mjs --off`.
+- `ESMS_SANDBOX=1` là chạy thử, không gửi tin. Đổi gì trong `ESMS_*` thì chạy lại script. Không bật danh sách IP được phép ở eSMS: Supabase không có IP cố định.
+- Có `ESMS_BRANDNAME` thì gửi bằng tên đó (nội dung phải đúng mẫu đã đăng ký với nhà mạng); để trống thì gửi bằng đầu số cố định của eSMS.
+- Mã sống 10 phút, 60 giây mới gửi lại được. Chỉ gửi đến số di động Việt Nam, tối đa 30 tin mỗi giờ cho cả app (`rate_limit_sms_sent`), để không ai gửi SMS hàng loạt bằng tiền của bạn. Đông người dùng thì tăng số này.
+- Hồ sơ chỉ được tạo khi số hoặc email đã xác nhận. Người nhập đúng mã đặt lại mật khẩu và tên, vì người khác có thể đã thử số đó trước.
+- Số đăng ký không hiện cho ai. Muốn bạn bè tìm bằng số thì nhập số riêng ở tab Bạn bè.
 
 ## Gọi thoại, gọi video
 
@@ -59,6 +71,7 @@ Các máy nối thẳng với nhau bằng WebRTC, chạy trong web view (`src/ca
 - Sửa Java trong `android/java/` thì chạy lại `node android/build-java.mjs` để tạo `android/chatwave.jar`.
 - NSH 0.11.x chưa áp dụng `capabilities.webview.media` cho app Rust trên Android; `src/call/android.rs` làm thay. Bỏ đi khi NSH sửa.
 - `nsh.json` có `capabilities`: quyền nào không liệt kê thì bị chặn. Đổi sang tên miền Supabase riêng thì thêm vào `network.hosts`.
+- Logo: `icon.svg` là icon trên Windows, `android/icon/` là các lớp icon của Android (`monochrome` để đổi theo màu máy; NSH chỉ nhận PNG, mỗi file là SVG cùng tên vẽ ra ở 432×432). Hình sóng còn được chép ở `src/icons/wave.svg` (trang đăng nhập) và `android/res/drawable/ic_notification.xml` (thông báo): sửa thì sửa cả bốn chỗ.
 
 ## Nhắn tin
 

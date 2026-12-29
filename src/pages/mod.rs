@@ -3,6 +3,7 @@
 mod account;
 mod auth;
 pub(crate) mod chats;
+mod confirm_phone;
 mod details;
 mod devices;
 mod files;

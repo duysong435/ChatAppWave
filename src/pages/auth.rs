@@ -3,21 +3,41 @@
 use nsh_base::theme;
 use nsh_core::{element::AutoFill, prelude::*};
 
-use super::recover::recover;
-use crate::{icons, session, supabase::auth as api, ui};
+use super::{
+    confirm_phone::{Pending, confirm_phone},
+    recover::recover,
+};
+use crate::{
+    icons, session,
+    supabase::auth::{self as api, Login},
+    ui,
+};
 
 pub(crate) const MIN_PASSWORD: usize = 8;
+pub(super) const NO_LOGIN: &str = "Nhập email hoặc số điện thoại hợp lệ.";
 
-fn valid_username(name: &str) -> bool {
+pub(super) fn valid_username(name: &str) -> bool {
     (3..=20).contains(&name.len())
         && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
 pub(crate) fn auth() -> impl IntoElement {
-    let email = signal(String::new());
+    let login = signal(String::new());
     let recovering = signal(false);
-    when(recovering, move || recover(email, recovering))
-        .otherwise(move || sign_in(email, recovering))
+    let pending = signal(None::<Pending>);
+    when(recovering, move || recover(login, recovering)).otherwise(move || {
+        when(move || pending.with(Option::is_some), move || confirm_phone(pending))
+            .otherwise(move || sign_in(login, recovering, pending))
+    })
+}
+
+/// An e-mail address or a phone number, as the user likes.
+pub(super) fn login_field(login: Signal<String>) -> Input {
+    ui::field("Email hoặc số điện thoại", login)
+        .keyboard_type(KeyboardType::Email)
+        .auto_capitalize(AutoCapitalize::None)
+        .auto_correct(false)
+        .auto_fill(AutoFill::Username)
 }
 
 /// The signed-out pages: the name of the app, what the page is for, and it.
@@ -45,7 +65,7 @@ pub(super) fn frame(title: impl IntoReactive<SharedString>, content: View) -> im
                                     .rounded(px(26.0))
                                     .items_center()
                                     .justify_center()
-                                    .child(ui::icon(icons::CHAT_CIRCLE_DOTS_FILL, 50.0).text_color(ui::on_wave)),
+                                    .child(ui::icon(icons::WAVE, 58.0).text_color(ui::on_wave)),
                             )
                             .child(
                                 text("Wave")
@@ -61,7 +81,11 @@ pub(super) fn frame(title: impl IntoReactive<SharedString>, content: View) -> im
         )
 }
 
-fn sign_in(email: Signal<String>, recovering: Signal<bool>) -> impl IntoElement {
+fn sign_in(
+    login: Signal<String>,
+    recovering: Signal<bool>,
+    pending: Signal<Option<Pending>>,
+) -> impl IntoElement {
     let signing_up = signal(false);
     // What others see, as the user likes; the username is how they find them.
     let shown = signal(String::new());
@@ -75,13 +99,13 @@ fn sign_in(email: Signal<String>, recovering: Signal<bool>) -> impl IntoElement 
         if busy.get_untracked() {
             return;
         }
-        let mail = email.get_untracked().trim().to_owned();
+        let to = Login::parse(&login.get_untracked());
         let name = username.get_untracked().trim().to_lowercase();
         let shown = shown.get_untracked().trim().to_owned();
         let secret = password.get_untracked();
         let new = signing_up.get_untracked();
-        let problem = if !mail.contains('@') {
-            Some("Nhập email hợp lệ.")
+        let problem = if to.is_none() {
+            Some(NO_LOGIN)
         } else if new && shown.is_empty() {
             Some("Nhập tên hiển thị, ví dụ Nguyễn Văn A.")
         } else if new && !valid_username(&name) {
@@ -95,21 +119,32 @@ fn sign_in(email: Signal<String>, recovering: Signal<bool>) -> impl IntoElement 
         };
         notice.set(None);
         error.set(problem);
-        if problem.is_some() {
+        let (None, Some(to)) = (problem, to) else {
             return;
-        }
+        };
         dismiss_keyboard();
         busy.set(true);
         spawn(async move {
             let result = if new {
-                api::sign_up(&mail, &secret, &name, &shown).await
+                api::sign_up(&to, &secret, &name, &shown).await
             } else {
-                api::sign_in(&mail, &secret).await.map(Some)
+                match (api::sign_in(&to, &secret).await, &to) {
+                    // Left before the code came: here is another.
+                    (Err(problem), Login::Phone(phone)) if problem.is("phone_not_confirmed") => {
+                        api::resend_code(phone).await.map(|()| None)
+                    }
+                    (result, _) => result.map(Some),
+                }
             };
             busy.set(false);
             match result {
                 // Last: it takes this page away, with its signals.
                 Ok(Some(session)) => session::begin(session),
+                Ok(None) if let Login::Phone(phone) = &to => pending.set(Some(Pending {
+                    phone: phone.clone(),
+                    password: secret,
+                    names: new.then_some((name, shown)),
+                })),
                 Ok(None) => {
                     signing_up.set(false);
                     notice.set(Some("Đã gửi email xác nhận. Mở email rồi đăng nhập."));
@@ -124,11 +159,7 @@ fn sign_in(email: Signal<String>, recovering: Signal<bool>) -> impl IntoElement 
         view()
                         .gap_4()
                         .child(
-                            ui::field("Email", email)
-                                .keyboard_type(KeyboardType::Email)
-                                .auto_capitalize(AutoCapitalize::None)
-                                .auto_correct(false)
-                                .auto_fill(AutoFill::Email),
+                            login_field(login),
                         )
                         .child(when(signing_up, move || {
                             view()

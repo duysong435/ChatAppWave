@@ -1,6 +1,6 @@
 //! The app's icons: Phosphor (phosphoricons.com) 2.1.1, under the MIT license in
 //! `icons/LICENSE`. Outlines, and filled ones for what is chosen or pressed in
-//! a call.
+//! a call. `WAVE` is the app's own mark.
 
 pub(crate) const ADDRESS_BOOK_FILL: &str = include_str!("icons/address-book-fill.svg");
 pub(crate) const ALARM: &str = include_str!("icons/alarm.svg");
@@ -64,4 +64,5 @@ pub(crate) const USERS_THREE_FILL: &str = include_str!("icons/users-three-fill.s
 pub(crate) const VIDEO_CAMERA: &str = include_str!("icons/video-camera.svg");
 pub(crate) const VIDEO_CAMERA_FILL: &str = include_str!("icons/video-camera-fill.svg");
 pub(crate) const VIDEO_CAMERA_SLASH_FILL: &str = include_str!("icons/video-camera-slash-fill.svg");
+pub(crate) const WAVE: &str = include_str!("icons/wave.svg");
 pub(crate) const X: &str = include_str!("icons/x.svg");

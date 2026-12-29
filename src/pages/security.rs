@@ -8,7 +8,9 @@ use crate::{
     pages::auth::MIN_PASSWORD,
     session,
     supabase::{
-        ApiError, auth, db,
+        ApiError,
+        auth::{self, Login},
+        db,
         storage::{self, Bucket},
     },
     ui,
@@ -45,13 +47,13 @@ pub(crate) fn security() -> NavPage {
     let busy = signal(false);
     let error = signal(None::<&'static str>);
     let saved = signal(false);
-    let email = signal(String::new());
+    let login = signal(None::<Login>);
     // Only to show it: without a network it is left out.
     spawn(async move {
         if let Ok(token) = session::token().await
-            && let Ok(address) = auth::email(&token).await
+            && let Ok(address) = auth::login(&token).await
         {
-            let _ = email.try_set(address);
+            let _ = login.try_set(Some(address));
         }
     });
 
@@ -91,10 +93,11 @@ pub(crate) fn security() -> NavPage {
     ui::page().title("Tài khoản").header(ui::header("Tài khoản", true)).child(ui::grouped_body(
         view()
             .child(when(
-                move || email.with(|email| !email.is_empty()),
+                move || login.with(Option::is_some),
                 move || {
-                    part("Email").child(
-                        text(move || email.get())
+                    let by_phone = login.with_untracked(|login| matches!(login, Some(Login::Phone(_))));
+                    part(if by_phone { "Số điện thoại đăng nhập" } else { "Email" }).child(
+                        text(move || login.with(|login| login.as_ref().map(ToString::to_string).unwrap_or_default()))
                             .text_size(px(16.0))
                             .text_color(move || theme().card_foreground),
                     )

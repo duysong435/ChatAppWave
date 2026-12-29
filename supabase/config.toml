@@ -4,6 +4,10 @@ project_id = "chatwave"
 [functions.push]
 verify_jwt = false
 
+# Called by Auth, which signs the request.
+[functions.send-sms]
+verify_jwt = false
+
 # Asks the auth server itself who is calling.
 [functions.link-preview]
 verify_jwt = false

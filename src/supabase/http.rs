@@ -37,9 +37,15 @@ impl ApiError {
         match self {
             Self::Network => "Không có kết nối mạng. Thử lại sau.",
             Self::Refused { status, code } => match (code.as_str(), *status) {
-                ("invalid_credentials", _) => "Email hoặc mật khẩu không đúng.",
+                ("invalid_credentials", _) => "Email, số điện thoại hoặc mật khẩu không đúng.",
                 ("email_not_confirmed", _) => "Email chưa được xác nhận. Kiểm tra hộp thư.",
-                ("user_already_exists" | "email_exists", _) => "Email này đã có tài khoản.",
+                ("phone_not_confirmed", _) => "Số điện thoại chưa được xác nhận.",
+                ("user_already_exists" | "email_exists" | "phone_exists", _) => {
+                    "Email hoặc số điện thoại này đã có tài khoản."
+                }
+                ("phone_provider_disabled", _) => "Máy chủ chưa bật đăng ký bằng số điện thoại.",
+                ("sms_send_failed", _) => "Không gửi được SMS đến số này. Thử lại sau.",
+                ("over_sms_send_rate_limit", _) => "Vừa gửi mã rồi. Đợi một phút rồi thử lại.",
                 ("wrong_password", _) => "Mật khẩu hiện tại không đúng.",
                 ("same_password", _) => "Mật khẩu mới phải khác mật khẩu cũ.",
                 ("CW007", _) => "Nhập lại mật khẩu rồi thử lại.",
@@ -48,10 +54,10 @@ impl ApiError {
                 // only to the project's team.
                 ("email_address_not_authorized", _) => "Máy chủ chưa gửi được email cho địa chỉ này.",
                 ("weak_password", _) => "Mật khẩu quá yếu.",
-                ("email_address_invalid" | "validation_failed", _) => "Email không hợp lệ.",
+                ("email_address_invalid" | "validation_failed", _) => "Email hoặc số điện thoại không hợp lệ.",
                 ("signup_disabled", _) => "Máy chủ đang tắt đăng ký.",
-                // The profile trigger failed: the username is taken.
-                ("unexpected_failure", 500) => "Tên người dùng đã có người dùng.",
+                // The profile trigger refused it: the username is taken.
+                ("23505", 500) => "Tên người dùng đã có người dùng.",
                 ("CW001", _) => "Hai bạn cần kết bạn trước.",
                 ("CW002", _) => "Không thể kết bạn với người này.",
                 ("CW003", _) => "Chỉ trưởng nhóm làm được việc này.",
@@ -67,6 +73,7 @@ impl ApiError {
                 ("CW014", _) => "Bạn có quá nhiều tin đang hẹn giờ. Hủy bớt rồi thử lại.",
                 ("CW015", _) => "Link mời đã hết hạn hoặc bị hủy.",
                 ("CW016", _) => "Bạn đã gửi quá nhiều báo cáo hôm nay. Thử lại vào ngày mai.",
+                ("CW017", _) => "Tên người dùng đã có người dùng. Chọn tên khác.",
                 // 42703: a column that a newer migration adds.
                 ("PGRST202" | "PGRST205" | "42703", _) => "Máy chủ chưa chạy migration của Wave.",
                 ("InvalidMimeType" | "invalid_mime_type", _) => "Loại ảnh này không dùng được. Chọn ảnh JPEG hoặc PNG.",
