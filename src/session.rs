@@ -6,7 +6,7 @@ use std::time::Duration;
 use nsh_core::{prelude::*, storage::Storage, time::unix_ms};
 
 use crate::{
-    call, chat, lock, nav, people, push, quiet,
+    about, call, chat, lock, nav, people, posts, push, quiet,
     supabase::{
         ApiError,
         auth::{self, Session},
@@ -157,6 +157,8 @@ fn clear(token: Option<String>) {
         nav::truncate(0);
         chat::reset();
         people::reset();
+        posts::reset();
+        about::reset();
         quiet::reset();
         call::reset();
         lock::reset();

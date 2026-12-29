@@ -319,7 +319,17 @@ fn direct(of: Conversation, settings: View, Status { busy, error }: Status) -> V
         let peer = peer.clone();
         computed(move || people::relation(&peer))
     };
-    let content = content.child(ui::card().p_4().child(nickname(peer.clone(), Status { busy, error }))).child(settings);
+    let page = {
+        let peer = peer.clone();
+        ui::card().child(ui::setting(
+            icons::USER_CIRCLE_FILL,
+            ui::tile::VIOLET,
+            "Trang cá nhân",
+            || "Bài đăng của người này".to_owned(),
+            move || nav::push(Route::Wall(peer.clone())),
+        ))
+    };
+    let content = content.child(page).child(ui::card().p_4().child(nickname(peer.clone(), Status { busy, error }))).child(settings);
     content.child(ui::section("Bạn bè")).child(ui::card().px_2().py_1().items_start().child(dynamic(move || {
         let change = |label: &'static str, question: Option<&'static str>, change: Change| {
             let peer = peer.clone();

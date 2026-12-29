@@ -50,6 +50,12 @@ pub(super) fn account() -> impl IntoElement {
             )
             .child(ui::error_line(error))
             .child(ui::card().child(ui::setting(
+                icons::USER_CIRCLE_FILL,
+                ui::tile::VIOLET,
+                "Trang cá nhân",
+                || "Đăng bài và xem lại bài của bạn".to_owned(),
+                || nav::push(Route::Wall(session::user_id())),
+            )).child(ui::setting(
                 icons::BOOKMARK_SIMPLE_FILL,
                 ui::tile::BLUE,
                 "Tin nhắn đã lưu",

@@ -89,6 +89,19 @@ Các máy nối thẳng với nhau bằng WebRTC, chạy trong web view (`src/ca
 - **Tốc độ tin thoại**: 1x, 1,5x, 2x; hiện khi tin đang phát.
 - **Xem trước liên kết**: Edge Function `link-preview` tải trang và trả về tiêu đề, mô tả. Trang web đó không biết ai đọc tin, nhưng máy chủ biết địa chỉ được hỏi. Function không gọi vào địa chỉ mạng nội bộ.
 
+## Bảng tin và trang cá nhân
+
+- **Bảng tin** (tab thứ hai): bài của mình và của mọi bạn bè, mới nhất ở trên, 20 bài mỗi lần. Người lạ không thấy bài của nhau. Bấm tên người đăng để mở trang của họ.
+- **Trang cá nhân** của một người chỉ có bài của họ. Mở từ tab Tài khoản (trang của mình), hoặc bấm một người trong tab Bạn bè, hoặc trang chi tiết của cuộc trò chuyện với họ.
+- Đầu trang có ảnh bìa, ảnh đại diện, tên, và lần hoạt động gần nhất của bạn bè. Dưới đó là các nút: Nhắn tin, Gọi, Gọi video với bạn bè; Kết bạn, Đồng ý, Hủy lời mời hay Bỏ chặn với người khác. **Thêm** có biệt danh và thiết lập trò chuyện, báo cáo, xóa bạn, chặn. Trang của mình có Sửa hồ sơ và Mã QR.
+- **Giới thiệu** (tối đa 150 ký tự) và **ảnh bìa**: như tên và ảnh đại diện, mọi người đã đăng nhập đều xem được, kể cả người lạ. Ảnh bìa nằm ở `avatars/<người dùng>/<mã>`, là bucket công khai: ai có địa chỉ của ảnh thì mở được.
+- Hai mục **Bài đăng** và **Ảnh**: mục Ảnh gom ảnh trong các bài đã tải, bấm "Xem ảnh cũ hơn" để tải thêm.
+- **Bài đăng**: chữ (tối đa 5000 ký tự) và tối đa 10 ảnh. Cho mọi bạn bè, hoặc chỉ mình xem. Sửa được chữ và người xem, không sửa được ảnh. Ảnh hiện trọn vẹn trong bài, theo đúng tỉ lệ; chỉ ảnh dài hoặc rộng quá 5 lần mới bị cắt bớt.
+- Bạn bè thích và bình luận được. Bình luận xóa được bởi người viết hoặc chủ bài; hiện 200 bình luận gần nhất. Hai người chặn nhau không thấy bình luận của nhau.
+- Hết là bạn bè thì không xem được nữa, kể cả ảnh. Máy đã tải ảnh về thì vẫn còn bản lưu của ảnh đó. Người đã mở ảnh trước đó còn tải lại được trong ít lâu, bằng đúng phiên đăng nhập ấy, vì CDN của Supabase giữ bản đệm riêng cho họ.
+- Chữ của bài và bình luận được mã hóa khi lưu, cùng khóa `message_key` với tin nhắn; ảnh thì không. Ảnh nằm ở `chat-media/<người đăng>/<ảnh>`.
+- Chưa có: bài công khai cho người lạ, đăng lại bài của người khác, thông báo khi có người thích hay bình luận, video. Bảng tin tải lại mỗi lần mở tab; kéo xuống để tải lại ngay.
+
 ## Xử lý báo cáo
 
 Xem trong SQL Editor, không có trang quản trị:
@@ -97,6 +110,8 @@ Xem trong SQL Editor, không có trang quản trị:
 select * from private.open_reports;
 update private.reports set handled_at = now() where id = 1;  -- đã xử lý
 ```
+
+Bài đăng và bình luận bị báo cáo cũng ở đây: cột `note` ghi loại, `message` là nội dung lúc bị báo cáo, `message_id` là mã của bài hoặc bình luận.
 
 Khóa một tài khoản: dashboard → Authentication → Users → Ban user. Google Play yêu cầu báo cáo được xem xét, nên cần có người xem đều đặn.
 
@@ -118,7 +133,8 @@ Khóa một tài khoản: dashboard → Authentication → Users → Ban user. G
 | `src/push.rs`, `src/push/android.rs` | Đăng ký thiết bị, mở phòng từ thông báo |
 | `supabase/functions/push/` | Gửi thông báo qua Firebase |
 | `android/java/` | Khi app đóng: nhận tin đẩy, đổ chuông, thông báo trả lời được |
-| `src/report.rs` | Báo cáo người, tin nhắn |
+| `src/report.rs` | Báo cáo người, tin nhắn, bài đăng |
+| `src/posts.rs`, `src/about.rs`, `src/pages/wall.rs`, `src/pages/wall/` | Bảng tin, trang cá nhân: bài đăng, thích, bình luận, giới thiệu, ảnh bìa |
 | `docs/` | Trang web: quyền riêng tư, xóa tài khoản |
 | `src/call.rs`, `src/call/` | Cuộc gọi: trạng thái, chuông, màn hình, trang WebRTC |
 | `src/media.rs`, `src/media/` | File trên máy, tải lên, ghi âm, phát tin thoại |

@@ -578,22 +578,45 @@ pub(crate) fn tab_body(content: View) -> impl IntoElement {
 }
 
 /// A tab of [`card`]s, on a background they stand out from.
-pub(crate) fn grouped_tab(content: View) -> impl IntoElement {
+pub(crate) fn grouped_tab(content: View) -> Scroll {
     scrolling(content.pb_4()).bg(move || theme().secondary)
 }
 
 /// A page of [`card`]s, on a background they stand out from.
-pub(crate) fn grouped_body(content: View) -> impl IntoElement {
+pub(crate) fn grouped_body(content: View) -> Scroll {
     scrolling(content.pb_safe_area_plus(px(16.0))).bg(move || theme().secondary)
 }
 
+/// As [`grouped_body`], for content that reaches the edges.
+pub(crate) fn wide_body(content: View) -> Scroll {
+    bare(content.pb_safe_area_plus(px(16.0))).bg(move || theme().secondary)
+}
+
 fn scrolling(content: View) -> Scroll {
+    bare(content.px_4().pt_4().gap_3()).bg(move || theme().background)
+}
+
+fn bare(content: View) -> Scroll {
     scroll()
         .flex_1()
-        .bg(move || theme().background)
         .keyboard_taps(KeyboardTaps::Handled)
         .keyboard_dismiss_mode(KeyboardDismissMode::OnDrag)
-        .child(content.px_4().pt_4().gap_3())
+        .child(content)
+}
+
+/// Loads again when pulled down. The spinner stays until the page is no longer
+/// `busy`: Android's own starts with the pull, and ends only when told to.
+pub(crate) fn pulled(page: Scroll, busy: Signal<bool>, load: impl Fn() + 'static) -> Scroll {
+    let spins = signal(false);
+    effect(move || {
+        if !busy.get() {
+            spins.set(false);
+        }
+    });
+    page.refreshing(move || spins.get()).on_refresh(move |_: &()| {
+        spins.set(true);
+        load();
+    })
 }
 
 /// Asks before something that others notice or that cannot be undone.

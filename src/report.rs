@@ -9,6 +9,7 @@ use crate::{
     supabase::{
         ApiError,
         db::{self, Relation},
+        posts,
     },
     ui,
 };
@@ -31,6 +32,15 @@ pub(crate) async fn ask(user: &str, message: Option<&str>) -> Result<(), ApiErro
         return Ok(());
     };
     db::report(&session::token().await?, user, message, reason).await?;
+    reported(user).await
+}
+
+/// As [`ask`], for a post or a comment of `user`.
+pub(crate) async fn ask_post(user: &str, id: &str, title: &'static str) -> Result<(), ApiError> {
+    let Some(reason) = reason(title).await else {
+        return Ok(());
+    };
+    posts::report(&session::token().await?, id, reason).await?;
     reported(user).await
 }
 

@@ -22,6 +22,7 @@ mod room;
 mod schedule;
 mod search;
 mod security;
+mod wall;
 mod wallpaper;
 
 use account::{account, edit_button};
@@ -47,4 +48,6 @@ pub(crate) use room::room;
 pub(crate) use schedule::schedule;
 pub(crate) use search::search;
 pub(crate) use security::security;
+use wall::feed;
+pub(crate) use wall::{post, wall, write_post};
 pub(crate) use wallpaper::wallpaper;

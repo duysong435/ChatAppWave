@@ -45,6 +45,12 @@ pub(crate) enum Route {
     MyCode,
     /// Who the link with this username leads to.
     Person(String),
+    /// What this person, by id, posted.
+    Wall(String),
+    /// This post, and what is said of it.
+    Post(String),
+    /// A new post, or this one of the user's to change.
+    WritePost(Option<String>),
     /// Who has read this message of a group: its conversation and id.
     Readers(String, String),
     /// The colors of this conversation.
@@ -73,6 +79,9 @@ impl Route {
             | Self::Join(_)
             | Self::MyCode
             | Self::Person(_)
+            | Self::Wall(_)
+            | Self::Post(_)
+            | Self::WritePost(_)
             | Self::Picture(_)
             | Self::Video(_) => None,
             Self::PickFriends(id) => id.as_ref(),
@@ -121,6 +130,13 @@ pub(crate) fn pop() {
     state().update(|routes| {
         routes.0.pop();
     });
+}
+
+/// Closes this page, if it is open.
+pub(crate) fn close(route: &Route) {
+    if state().with_untracked(|routes| routes.0.contains(route)) {
+        state().update(|routes| routes.0.retain(|open| open != route));
+    }
 }
 
 /// Leaves `depth` pages: the user went back natively.

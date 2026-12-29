@@ -14,6 +14,7 @@ use nsh_testing::{DialogAnswer, DragOptions, Headless, MemoryStorage, StubNetwor
 
 mod invites;
 mod lock;
+mod posts;
 mod safety;
 mod stickers;
 mod videos;
@@ -123,8 +124,9 @@ fn launch_against(
 }
 
 const CHATS: u32 = 0;
-const FRIENDS_TAB: u32 = 1;
-const ACCOUNT: u32 = 2;
+const FEED: u32 = 1;
+const FRIENDS_TAB: u32 = 2;
+const ACCOUNT: u32 = 3;
 
 /// Chooses a tab of the system's bar.
 fn open_tab(app: &mut Headless, index: u32) -> Result<(), String> {

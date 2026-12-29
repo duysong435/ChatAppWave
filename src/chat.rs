@@ -130,6 +130,12 @@ pub(crate) fn conversation(id: &str) -> Option<Conversation> {
     chats().with(|chats| chats.conversations.iter().flatten().find(|c| c.id == id).cloned())
 }
 
+/// The chat of two with this person, if there is one.
+pub(crate) fn with_person(user: &str) -> Option<String> {
+    let theirs = |c: &&Conversation| !c.is_group && c.peer_id.as_deref() == Some(user);
+    chats().with(|chats| chats.conversations.iter().flatten().find(theirs).map(|c| c.id.clone()))
+}
+
 /// "Lan đang nhập…"; empty when nobody is.
 pub(crate) fn typing(conversation: &str) -> String {
     let writing: Vec<String> = chats().with(|chats| {

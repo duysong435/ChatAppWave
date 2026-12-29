@@ -442,6 +442,39 @@ pub(crate) async fn profile(token: &str, user_id: &str) -> Result<Option<Profile
     Ok(found.into_iter().next())
 }
 
+/// A person as their page has them.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub(crate) struct About {
+    pub(crate) id: String,
+    pub(crate) username: String,
+    pub(crate) display_name: String,
+    #[serde(default)]
+    pub(crate) avatar_path: Option<String>,
+    #[serde(default)]
+    pub(crate) bio: String,
+    #[serde(default)]
+    pub(crate) cover_path: Option<String>,
+}
+
+/// Asks for all there is: the page still opens on a server without the later
+/// columns.
+pub(crate) async fn about(token: &str, user_id: &str) -> Result<Option<About>, ApiError> {
+    let path = format!("/rest/v1/profiles?select=*&id=eq.{user_id}");
+    let found: Vec<About> = http::get(&path, token).await?;
+    Ok(found.into_iter().next())
+}
+
+pub(crate) async fn set_bio(token: &str, user_id: &str, bio: &str) -> Result<(), ApiError> {
+    let path = format!("/rest/v1/profiles?id=eq.{user_id}");
+    http::change("PATCH", &path, token, &json!({ "bio": bio })).await
+}
+
+/// Shows the picture at `path` in `avatars` over the user's page, or none.
+pub(crate) async fn set_cover(token: &str, user_id: &str, path: Option<&str>) -> Result<(), ApiError> {
+    let address = format!("/rest/v1/profiles?id=eq.{user_id}");
+    http::change("PATCH", &address, token, &json!({ "cover_path": path })).await
+}
+
 pub(crate) async fn rename_self(token: &str, user_id: &str, name: &str) -> Result<(), ApiError> {
     let path = format!("/rest/v1/profiles?id=eq.{user_id}");
     http::change("PATCH", &path, token, &json!({ "display_name": name })).await

@@ -1,4 +1,5 @@
-//! The tabs under every other page: conversations, friends, the account.
+//! The tabs under every other page: conversations, posts, friends,
+//! the account.
 
 use nsh_base::{tab, tabs, theme};
 use nsh_core::{
@@ -9,7 +10,7 @@ use nsh_core::{
     prelude::*,
 };
 
-use super::{account, chats, edit_button, friends};
+use super::{account, chats, edit_button, feed, friends};
 use crate::{
     chat, icons,
     nav::{self, Route},
@@ -19,16 +20,18 @@ use crate::{
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Tab {
     Chats,
+    Feed,
     Friends,
     Account,
 }
 
 impl Tab {
-    const ALL: [Self; 3] = [Self::Chats, Self::Friends, Self::Account];
+    const ALL: [Self; 4] = [Self::Chats, Self::Feed, Self::Friends, Self::Account];
 
     fn label(self) -> &'static str {
         match self {
             Self::Chats => "Trò chuyện",
+            Self::Feed => "Bảng tin",
             Self::Friends => "Bạn bè",
             Self::Account => "Tài khoản",
         }
@@ -45,6 +48,7 @@ impl Tab {
     fn icons(self) -> (&'static str, &'static str) {
         match self {
             Self::Chats => (icons::CHAT_CIRCLE_DOTS, icons::CHAT_CIRCLE_DOTS_FILL),
+            Self::Feed => (icons::NEWSPAPER, icons::NEWSPAPER_FILL),
             Self::Friends => (icons::USERS, icons::USERS_FILL),
             Self::Account => (icons::USER_CIRCLE, icons::USER_CIRCLE_FILL),
         }
@@ -55,7 +59,7 @@ impl Tab {
         let count = match self {
             Self::Chats => unread(),
             Self::Friends => i64::try_from(people::requests()).unwrap_or(i64::MAX),
-            Self::Account => 0,
+            Self::Feed | Self::Account => 0,
         };
         match count {
             ..=0 => None,
@@ -96,6 +100,10 @@ pub(crate) fn home() -> NavPage {
                         .style_when(move || current.get() != Tab::Chats, |s| s.hidden())
                         .child(chats()),
                 )
+                .child(when(is(Tab::Feed), move || {
+                    back_to_chats(current);
+                    feed()
+                }))
                 .child(when(is(Tab::Friends), move || {
                     back_to_chats(current);
                     friends()

@@ -5,7 +5,7 @@ pub(super) mod attachment;
 mod compose;
 mod panel;
 mod poll;
-mod words;
+pub(super) mod words;
 
 use std::{collections::BTreeMap, time::Duration};
 

@@ -234,6 +234,13 @@ fn group(title: &'static str, relation: Relation, actions: Actions) -> impl Into
                 move |person, _| {
                     let person = person.get_untracked().profile;
                     let row = ui::person_row(&person, None);
+                    let row = if relation == Relation::Friend {
+                        let user = person.id.clone();
+                        row.label(SharedString::from(format!("Trang của {}", person.display_name)))
+                            .on_press(move || nav::push(Route::Wall(user.clone())))
+                    } else {
+                        row
+                    };
                     buttons(row, person.id, Some(relation), actions)
                 },
             ))

@@ -5,6 +5,7 @@ pub(crate) mod db;
 mod http;
 pub(crate) mod invites;
 pub(crate) mod phones;
+pub(crate) mod posts;
 pub(crate) mod realtime;
 pub(crate) mod sessions;
 pub(crate) mod storage;

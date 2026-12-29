@@ -150,7 +150,7 @@ fn card(
     )
 }
 
-fn open(link: String, error: Signal<Option<&'static str>>) {
+pub(in crate::pages) fn open(link: String, error: Signal<Option<&'static str>>) {
     if invite::open(&link) {
         return;
     }

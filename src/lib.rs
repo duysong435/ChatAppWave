@@ -1,5 +1,6 @@
 //! Wave: a chat app in Rust on Native Shell, with Supabase as its server.
 
+mod about;
 mod appearance;
 mod call;
 mod chat;
@@ -15,6 +16,7 @@ mod nav;
 mod pages;
 mod people;
 mod phone;
+mod posts;
 mod preview;
 mod push;
 mod quiet;
@@ -108,6 +110,9 @@ fn pages_stack() -> impl IntoElement {
                 Route::Join(code) => pages::join(code),
                 Route::MyCode => pages::my_code(),
                 Route::Person(username) => pages::person(username),
+                Route::Wall(user) => pages::wall(user),
+                Route::Post(id) => pages::post(id),
+                Route::WritePost(editing) => pages::write_post(editing),
                 Route::Readers(conversation, message) => pages::readers(conversation, &message),
                 Route::Details(conversation) => pages::details(conversation),
                 Route::Files(conversation, kind) => pages::files(conversation, kind),
