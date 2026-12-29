@@ -50,6 +50,8 @@ Các máy nối thẳng với nhau bằng WebRTC, chạy trong web view (`src/ca
 - Gọi nhóm: mỗi máy gửi tiếng và hình đến từng máy khác, nên tối đa 8 người (thoại) hoặc 4 người (video). Đổi số này trong `private.group_call_limit`. Muốn đông hơn cần máy chủ chuyển tiếp (SFU, ví dụ LiveKit).
 - Mỗi nhóm có một cuộc gọi tại một thời điểm. Chuông reo 1 phút; sau đó thành viên vẫn vào được từ dòng "Đang có cuộc gọi nhóm" trong phòng. Người cuối rời đi thì cuộc gọi kết thúc. Máy mất liên lạc 45 giây thì coi như đã rời.
 - Ai được nhắn tin trong nhóm thì được bắt đầu cuộc gọi; mọi thành viên đều vào được. Nhóm đã tắt thông báo thì không đổ chuông.
+- Người gọi nghe một trong hai tiếng: chuông hai nốt khi máy bên kia đã nhận được cuộc gọi (màn hình ghi "Đang đổ chuông…"), hoặc một tiếng "tút" trầm mỗi 3 giây khi chưa máy nào nhận được (ghi "Đang gọi…"). Máy bên kia nhận được nghĩa là app đang chạy và đang đổ chuông; chỉ có thông báo đẩy thì chưa tính. Trong nhóm, chỉ cần một người nhận được. Tiếng do `src/call/ring.rs` tạo.
+- Tắt camera thì ô hình của mình biến mất trên cả hai máy; máy kia hiện "Camera đang tắt" (trong nhóm: chữ cái đầu của tên).
 - App đóng thì chỉ có thông báo, không đổ chuông toàn màn hình. Phòng đã tắt thông báo thì cuộc gọi cũng không báo khi app đóng.
 - NSH 0.11.x chưa áp dụng `capabilities.webview.media` cho app Rust trên Android; `src/call/android.rs` làm thay. Bỏ đi khi NSH sửa.
 - `nsh.json` có `capabilities`: quyền nào không liệt kê thì bị chặn. Đổi sang tên miền Supabase riêng thì thêm vào `network.hosts`.

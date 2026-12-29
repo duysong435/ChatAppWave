@@ -16,7 +16,9 @@
   #local { position: fixed; right: 12px; top: 12px; width: 28%; max-width: 160px; border-radius: 12px; background: #000 }
   .group #local { top: auto; bottom: 12px; width: 22%; max-width: 110px }
   #local.front { transform: scaleX(-1) }
-  .voice video { visibility: hidden }
+  /* Hidden, not taken away: the other's video also carries their voice. */
+  .voice video, .off video, #local.off, .tile video:not(.plays) { visibility: hidden }
+  body:not(.group) .off::after { content: "Camera đang tắt"; color: #fff; opacity: .7; font-size: 15px }
 </style>
 </head>
 <body class="voice">
@@ -30,6 +32,7 @@
 //   app -> page  {start: {me, video, group, ice}}, {people: [{seat, name}]},
 //                {signal: {seat, kind, data}},
 //                {mic: bool}, {camera: bool}, {flip: true}
+//                The first two also before the start.
 //   page -> app  {type: "ready"}, {type: "signal", seat, kind, data},
 //                {type: "state", seat, value}, {type: "error", name}
 const tell = (message) => window.nsh.postMessage(JSON.stringify(message));
@@ -37,6 +40,8 @@ const others = document.getElementById("others");
 const local = document.getElementById("local");
 const peers = new Map();
 let options, stream, front = true;
+// What the user left on.
+const on = { audio: true, video: true };
 
 // In a group every device sends its picture several times: a smaller one.
 const size = () => options.group
@@ -57,6 +62,19 @@ async function start(with_) {
     return;
   }
   local.srcObject = stream;
+  show();
+}
+
+// The microphone and the camera as the user wants them. A camera that is off
+// has no picture here, nor at the others.
+function show() {
+  for (const track of stream?.getTracks() ?? []) track.enabled = on[track.kind];
+  local.classList.toggle("off", !on.video);
+  for (const { camera } of peers.values()) tellCamera(camera);
+}
+
+function tellCamera(channel) {
+  if (channel?.readyState === "open") channel.send(JSON.stringify({ camera: on.video }));
 }
 
 function element(kind, className, text) {
@@ -84,6 +102,8 @@ function meet({ seat, name }) {
   const tile = element("div", "tile");
   const video = element("video", "");
   video.autoplay = video.playsInline = true;
+  // Until it has a picture, a web view shows a big play sign in its place.
+  video.onplaying = () => video.classList.add("plays");
   if (name) tile.append(element("div", "face", [...name][0].toUpperCase()));
   tile.append(video);
   const label = name && element("div", "name", `${name} · đang kết nối…`);
@@ -91,7 +111,14 @@ function meet({ seat, name }) {
   others.append(tile);
 
   const link = new RTCPeerConnection({ iceServers: options.ice });
-  const peer = { seat, link, tile, early: [] };
+  // Whether each camera is on goes from device to device. An older app does
+  // not listen: it shows a black picture, as before.
+  const camera = options.video ? link.createDataChannel("camera", { negotiated: true, id: 0 }) : null;
+  if (camera) {
+    camera.onopen = () => tellCamera(camera);
+    camera.onmessage = (event) => tile.classList.toggle("off", !JSON.parse(event.data).camera);
+  }
+  const peer = { seat, link, tile, camera, early: [] };
   peers.set(seat, peer);
   for (const track of stream.getTracks()) link.addTrack(track, stream);
   link.ontrack = (event) => {
@@ -147,20 +174,22 @@ async function signal({ seat, kind, data }) {
   }
 }
 
-const enable = (kind, on) => stream?.getTracks().filter((t) => t.kind === kind).forEach((t) => { t.enabled = on; });
+function enable(kind, value) {
+  on[kind] = value;
+  show();
+}
 
 async function flip() {
   const old = stream?.getVideoTracks()[0];
   if (!old) return;
   front = !front;
-  const enabled = old.enabled;
   // Many phones open one camera at a time.
   old.stop();
   const [track] = (await navigator.mediaDevices.getUserMedia({ video: camera() })).getVideoTracks();
-  track.enabled = enabled;
+  track.enabled = on.video;
   stream.removeTrack(old);
   stream.addTrack(track);
-  local.className = front ? "front" : "";
+  local.classList.toggle("front", front);
   for (const { link } of peers.values()) {
     await link.getSenders().find((s) => s.track === old)?.replaceTrack(track);
   }

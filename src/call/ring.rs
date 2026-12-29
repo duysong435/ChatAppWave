@@ -1,5 +1,5 @@
-//! The sound of a call that rings, here or there. It is made here: a file of
-//! two notes and a pause.
+//! The sounds of a call that nobody answered yet. They are made here: files
+//! of a few notes and a pause.
 
 use std::{f32::consts::TAU, fs, path::PathBuf};
 
@@ -7,16 +7,42 @@ use nsh_core::{audio::PlayerSettings, prelude::*};
 
 const RATE: u32 = 16_000;
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Sound {
+    /// Somebody calls the user.
+    Here,
+    /// The user calls, and it rings there.
+    There,
+    /// The user calls, and no device there has the call: it is off, or the
+    /// app is closed.
+    Unreached,
+}
+
+impl Sound {
+    /// What the one who calls hears.
+    pub(super) fn calling(rings: bool) -> Self {
+        if rings { Self::There } else { Self::Unreached }
+    }
+
+    /// The file, and what it plays: the pitch of each 0.4 s of three seconds,
+    /// 0 for silence.
+    fn tune(self) -> (&'static str, [f32; 7]) {
+        match self {
+            Self::Here | Self::There => ("ring.wav", [660.0, 880.0, 660.0, 880.0, 0.0, 0.0, 0.0]),
+            Self::Unreached => ("unreached.wav", [425.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
+        }
+    }
+}
+
 /// Rings until dropped.
 pub(super) struct Ring(AudioPlayer);
 
 impl Ring {
-    /// `there`: quietly, what the one who calls hears.
-    pub(super) fn start(there: bool) -> Option<Self> {
-        let path = file()?;
+    pub(super) fn start(sound: Sound) -> Option<Self> {
+        let path = file(sound)?;
         let mut settings = PlayerSettings::default();
         settings.looped = true;
-        settings.volume = if there { 0.25 } else { 1.0 };
+        settings.volume = if sound == Sound::Here { 1.0 } else { 0.25 };
         let player = audio_player(&path.to_string_lossy(), settings);
         player.play();
         Some(Self(player))
@@ -29,28 +55,25 @@ impl Drop for Ring {
     }
 }
 
-fn file() -> Option<PathBuf> {
+fn file(sound: Sound) -> Option<PathBuf> {
     let folder = data_dir()?;
-    let path = folder.join("ring.wav");
+    let (name, pitches) = sound.tune();
+    let path = folder.join(name);
     if !path.exists() {
         fs::create_dir_all(&folder).ok()?;
-        fs::write(&path, wav(&notes())).ok()?;
+        fs::write(&path, wav(&notes(&pitches))).ok()?;
     }
     Some(path)
 }
 
-/// Three seconds: 0.4 s each of two notes, twice, then silence.
+/// Three seconds: 0.4 s of each pitch, then silence.
 #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
-fn notes() -> Vec<i16> {
+fn notes(pitches: &[f32]) -> Vec<i16> {
     let note = RATE * 2 / 5;
     (0..RATE * 3)
         .map(|i| {
             let (which, at) = (i / note, i % note);
-            let pitch = match which {
-                0 | 2 => 660.0,
-                1 | 3 => 880.0,
-                _ => return 0,
-            };
+            let pitch = pitches.get(which as usize).copied().unwrap_or(0.0);
             // Fades, so that the notes do not click.
             let edge = at.min(note - at) as f32 / (note as f32 * 0.15);
             let wave = (TAU * pitch * at as f32 / RATE as f32).sin();
@@ -86,9 +109,19 @@ mod tests {
 
     #[test]
     fn the_file_says_its_own_size() {
-        let file = wav(&notes());
+        let file = wav(&notes(&Sound::Here.tune().1));
         assert_eq!(file.len(), 44 + RATE as usize * 6);
         assert_eq!(u32::from_le_bytes(file[4..8].try_into().unwrap()) as usize, file.len() - 8);
-        assert!(notes().iter().any(|s| *s > 8_000));
+    }
+
+    #[test]
+    fn the_one_who_calls_hears_whether_it_rings_there() {
+        let heard = |rings| Sound::calling(rings).tune();
+        assert_ne!(heard(true), heard(false));
+        for rings in [true, false] {
+            let samples = notes(&heard(rings).1);
+            assert!(samples.iter().any(|s| *s > 8_000));
+            assert!(samples[RATE as usize * 2..].iter().all(|s| *s == 0));
+        }
     }
 }

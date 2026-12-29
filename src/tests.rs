@@ -79,13 +79,24 @@ fn launch_with(storage: Arc<MemoryStorage>, routes: &[(&str, u16, &str)], folder
 }
 
 fn launch_on(os: Os, storage: Arc<MemoryStorage>, routes: &[(&str, u16, &str)], folder: Option<&Folder>) -> Headless {
+    let routes = routes.iter().map(|(route, status, body)| on_server(route, answer(*status, body)));
+    launch_against(os, storage, Arc::new(StubNetwork::new(routes)), folder)
+}
+
+fn on_server(route: &str, answer: StubResponse) -> (String, StubResponse) {
+    let (method, path) = route.split_once(' ').unwrap();
+    (format!("{method} {SERVER}{path}"), answer)
+}
+
+fn launch_against(
+    os: Os,
+    storage: Arc<MemoryStorage>,
+    network: Arc<StubNetwork>,
+    folder: Option<&Folder>,
+) -> Headless {
     let session = storage.entries().contains_key("session");
-    let routes = routes.iter().map(|(route, status, body)| {
-        let (method, path) = route.split_once(' ').unwrap();
-        (format!("{method} {SERVER}{path}"), answer(*status, body))
-    });
     let mut config = EngineConfig {
-        network: Some(Arc::new(StubNetwork::new(routes))),
+        network: Some(network),
         storage: Some(storage),
         data_dir: folder.map(|folder| folder.0.clone()),
         picker: Some(Arc::new(Picks)),
@@ -823,6 +834,55 @@ fn an_unanswered_call_ends() -> Result<(), String> {
     app.press("Gọi thoại")?;
     app.wait_for("Không trả lời.")?;
     app.wait_for_gone("Không trả lời.", SOON)
+}
+
+/// Or it would go on ringing there: the server may hear of the end before it
+/// has the call.
+#[test]
+fn a_call_given_up_at_once_ends_after_it_was_made() -> Result<(), String> {
+    let mut slow = answer(204, "");
+    slow.delay = Duration::from_millis(1500);
+    let routes = [LIST, FRIENDS, READ, HISTORY, NO_CALL, ("POST /rest/v1/rpc/end_call", 204, "")];
+    let routes = routes.iter().map(|(route, status, body)| on_server(route, answer(*status, body)));
+    let network =
+        Arc::new(StubNetwork::new(routes.chain([on_server("POST /rest/v1/rpc/start_call", slow)])));
+    let mut app = launch_against(Os::Android, signed_in(), network.clone(), None);
+    open_lan(&mut app)?;
+    app.press("Gọi thoại")?;
+    app.wait_for("Đang gọi…")?;
+    app.press("text:Kết thúc")?;
+    app.wait_for_gone("Đang gọi…", SOON)?;
+    // Nothing on the screen changes any more.
+    app.wait(Duration::from_millis(2500))?;
+    let ends = network.requests().iter().filter(|request| request.url.ends_with("/end_call")).count();
+    assert_eq!(ends, 2, "at once, and when the call is there");
+    Ok(())
+}
+
+/// The caller is told whether a device of the other person has the call.
+#[test]
+fn a_call_says_whether_it_rings_there() -> Result<(), String> {
+    for (state, status) in [
+        (r#"{"state":"ringing","rings":false,"signals":[]}"#, "Đang gọi…"),
+        (r#"{"state":"ringing","rings":true,"signals":[]}"#, "Đang đổ chuông…"),
+    ] {
+        let mut app = start(true, &[
+            LIST,
+            FRIENDS,
+            READ,
+            HISTORY,
+            NO_CALL,
+            ("POST /rest/v1/rpc/start_call", 204, ""),
+            ("POST /rest/v1/rpc/follow_call", 200, state),
+            ("POST /rest/v1/rpc/end_call", 204, ""),
+        ]);
+        open_lan(&mut app)?;
+        app.press("Gọi thoại")?;
+        app.wait_for(status)?;
+        app.press("text:Kết thúc")?;
+        app.wait_for_gone(status, SOON)?;
+    }
+    Ok(())
 }
 
 const GROUP_RINGS: &str = r#"[{"id":"k2","conversation_id":"g1","title":"Nhóm Hè","starter_name":"Lan","video":true,"ringing":true}]"#;

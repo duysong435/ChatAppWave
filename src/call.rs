@@ -188,7 +188,7 @@ fn enter(id: &str) {
 
 /// Runs `work` for as long as the user is signed in.
 fn outlive(work: impl Future<Output = ()> + 'static) {
-    if let Some(owner) = state().with_untracked(|state| state.owner.clone()) {
+    if let Some(owner) = state().with_untracked(|state| state.owner) {
         owner.run(|| spawn(work));
     }
 }

@@ -320,6 +320,9 @@ pub(crate) struct Incoming {
 #[derive(Debug, Deserialize)]
 pub(crate) struct CallState {
     pub(crate) state: String,
+    /// Whether a device of the other person has the call.
+    #[serde(default)]
+    pub(crate) rings: bool,
     pub(crate) signals: Vec<CallSignal>,
 }
 
@@ -346,6 +349,9 @@ pub(crate) struct GroupCall {
 #[derive(Debug, Deserialize)]
 pub(crate) struct GroupCallState {
     pub(crate) state: String,
+    /// Whether it rang for anybody.
+    #[serde(default)]
+    pub(crate) rings: bool,
     pub(crate) people: Vec<Seated>,
     pub(crate) signals: Vec<GroupSignal>,
 }

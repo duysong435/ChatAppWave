@@ -9,7 +9,7 @@ use nsh_core::{element::ElementRef, prelude::*, time::unix_ms};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{Call, End, Phase, close, end, group, ring::Ring, set_phase, state};
+use super::{Call, End, Phase, close, end, group, ring::{Ring, Sound}, set_phase, state};
 use crate::{
     config, icons, session,
     supabase::{ApiError, db},
@@ -64,6 +64,8 @@ fn calling(call: Call) -> impl IntoElement {
     let busy = signal(false);
 
     let ready = signal(false);
+    // Whether the call reached a device of the other person.
+    let rings = signal(false);
 
     let finish = {
         let id = id.clone();
@@ -85,16 +87,13 @@ fn calling(call: Call) -> impl IntoElement {
         spawn(async move {
             if mine {
                 let conversation = untracked(super::current).map(|call| call.conversation).unwrap_or_default();
-                let made = async {
-                    db::start_call(&session::token().await?, &id, &conversation, video).await
-                };
-                if let Err(error) = made.await {
+                if let Err(error) = place(&id, conversation, video).await {
                     finish(error.message());
                     return;
                 }
                 open.set(true);
             }
-            follow((&id, mine), page, (ready, busy), nudged, finish).await;
+            follow((&id, mine), page, (ready, busy, rings), nudged, finish).await;
         });
     }
     // The page: its signals go in order, one by one.
@@ -107,8 +106,8 @@ fn calling(call: Call) -> impl IntoElement {
         });
     }
     ring(move || match phase.get() {
-        Some(Phase::Incoming) => Some(false),
-        Some(Phase::Calling) => Some(true),
+        Some(Phase::Incoming) => Some(Sound::Here),
+        Some(Phase::Calling) => Some(Sound::calling(rings.get())),
         _ => None,
     });
 
@@ -144,7 +143,7 @@ fn calling(call: Call) -> impl IntoElement {
     layout(
         ui::avatar(move || initial.clone(), move || peer.clone()),
         name,
-        status(phase, video),
+        status(phase, rings, video),
         Parts { page, says: page_says, open: open.into_reactive(), video },
         move || phase.get() == Some(Phase::Incoming),
         answer,
@@ -152,14 +151,31 @@ fn calling(call: Call) -> impl IntoElement {
     )
 }
 
-/// Rings while `which` says so: here (`false`), or as it sounds to the one
-/// who calls.
-pub(super) fn ring(which: impl Fn() -> Option<bool> + 'static) {
+/// Rings the other person. Goes on when the user hangs up meanwhile, and then
+/// ends the call: what `hang_up` said may have come before it was there.
+async fn place(id: &str, conversation: String, video: bool) -> Result<(), ApiError> {
+    let (done, made) = async_channel::bounded(1);
+    let id = id.to_owned();
+    super::outlive(async move {
+        let result =
+            async { db::start_call(&session::token().await?, &id, &conversation, video).await }.await;
+        let here = untracked(super::current).is_some_and(|call| call.id == id);
+        // Without an answer it may be there too.
+        if !here || result.as_ref().is_err_and(ApiError::is_temporary) {
+            end(End::Call(id));
+        }
+        let _ = done.try_send(result);
+    });
+    made.recv().await.unwrap_or(Err(ApiError::Network))
+}
+
+/// Rings while `which` says so, with that sound.
+pub(super) fn ring(which: impl Fn() -> Option<Sound> + 'static) {
     let which = computed(which);
     effect(move || {
-        if let Some(there) = which.get() {
+        if let Some(sound) = which.get() {
             spawn(async move {
-                let _ring = Ring::start(there);
+                let _ring = Ring::start(sound);
                 std::future::pending::<()>().await;
             });
         }
@@ -206,7 +222,14 @@ pub(super) fn layout(
                 .element_ref(&page)
                 .flex_1()
                 .on_message(move |text: &str| match serde_json::from_str(text) {
-                    Ok(said) => drop(says.try_send(said)),
+                    Ok(said) => {
+                        // The user may have pressed before the page was there.
+                        if matches!(said, Said::Ready) {
+                            let on = json!({ "mic": mic.get_untracked(), "camera": camera.get_untracked() });
+                            page.post_message(on.to_string());
+                        }
+                        drop(says.try_send(said));
+                    }
                     Err(_) => log::warn!("call: the page said something odd"),
                 })
         })))
@@ -248,7 +271,7 @@ pub(super) fn layout(
 async fn follow(
     (id, mine): (&str, bool),
     page: ElementRef,
-    (ready, answering): (Signal<bool>, Signal<bool>),
+    (ready, answering, rings): (Signal<bool>, Signal<bool>, Signal<bool>),
     nudged: async_channel::Receiver<()>,
     finish: impl Fn(&'static str),
 ) {
@@ -286,6 +309,7 @@ async fn follow(
                 return;
             }
             Ok(call) => {
+                rings.set(call.rings);
                 if call.state == "accepted" {
                     match phase {
                         Some(Phase::Calling) => set_phase(id, Phase::Connecting),
@@ -405,11 +429,12 @@ pub(super) fn ticking(phase: Memo<Option<Phase>>) -> Signal<f64> {
     now
 }
 
-fn status(phase: Memo<Option<Phase>>, video: bool) -> impl IntoElement {
+fn status(phase: Memo<Option<Phase>>, rings: Signal<bool>, video: bool) -> impl IntoElement {
     let now = ticking(phase);
     light(move || match phase.get() {
         Some(Phase::Incoming) if video => "Gọi video cho bạn".to_owned(),
         Some(Phase::Incoming) => "Gọi cho bạn".to_owned(),
+        Some(Phase::Calling) if rings.get() => "Đang đổ chuông…".to_owned(),
         Some(Phase::Calling) => "Đang gọi…".to_owned(),
         Some(Phase::Connecting) => "Đang kết nối…".to_owned(),
         Some(Phase::Connected(since)) => ui::clock((now.get() - since) / 1000.0),

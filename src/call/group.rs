@@ -10,6 +10,7 @@ use serde_json::json;
 use super::{
     Call, End, Group, Phase, close, end, enter, over,
     screen::{Parts, Said, ice, layout, light, no_media, ring, ticking},
+    ring::Sound,
     set_phase, state,
 };
 use crate::{
@@ -35,13 +36,15 @@ pub(super) fn calling(call: Call) -> impl IntoElement {
     // How many others there are.
     let others = signal(0_usize);
     let met = signal(false);
+    // Whether the call reached a device of anybody.
+    let rings = signal(false);
 
     {
         let id = id.clone();
         effect(move || {
             if let Some(seat) = seat.get() {
                 let (id, nudged) = (id.clone(), nudged.clone());
-                spawn(async move { follow(&id, seat, page, ready, (others, met), nudged).await });
+                spawn(async move { follow(&id, seat, page, ready, (others, met, rings), nudged).await });
             }
         });
     }
@@ -59,9 +62,9 @@ pub(super) fn calling(call: Call) -> impl IntoElement {
     // Nothing need say that it stopped ringing: the app asks.
     {
         let id = id.clone();
-        let rings = computed(move || phase.get() == Some(Phase::Incoming));
+        let incoming = computed(move || phase.get() == Some(Phase::Incoming));
         effect(move || {
-            if rings.get() {
+            if incoming.get() {
                 let id = id.clone();
                 spawn(async move {
                     for _ in 0..14 {
@@ -74,8 +77,8 @@ pub(super) fn calling(call: Call) -> impl IntoElement {
         });
     }
     ring(move || match phase.get() {
-        Some(Phase::Incoming) => Some(false),
-        Some(Phase::Calling) if mine && !met.get() => Some(true),
+        Some(Phase::Incoming) => Some(Sound::Here),
+        Some(Phase::Calling) if mine && !met.get() => Some(Sound::calling(rings.get())),
         _ => None,
     });
 
@@ -108,6 +111,7 @@ pub(super) fn calling(call: Call) -> impl IntoElement {
         Some(Phase::Incoming) if video => format!("{starter} gọi video nhóm"),
         Some(Phase::Incoming) => format!("{starter} gọi nhóm"),
         Some(Phase::Calling) if met.get() => "Đang chờ người khác…".to_owned(),
+        Some(Phase::Calling) if rings.get() => "Đang đổ chuông…".to_owned(),
         Some(Phase::Calling) => "Đang gọi…".to_owned(),
         Some(Phase::Connecting) => "Đang kết nối…".to_owned(),
         Some(Phase::Connected(since)) => {
@@ -135,7 +139,7 @@ async fn follow(
     seat: i64,
     page: ElementRef,
     ready: Signal<bool>,
-    (others, met): (Signal<usize>, Signal<bool>),
+    (others, met, rings): (Signal<usize>, Signal<bool>, Signal<bool>),
     nudged: async_channel::Receiver<()>,
 ) {
     let mut after = 0;
@@ -158,6 +162,7 @@ async fn follow(
             Ok(call) if call.state == "ended" => return over(id, "Cuộc gọi đã kết thúc."),
             Ok(call) => {
                 others.set(call.people.len());
+                rings.set(call.rings);
                 if call.people.is_empty() {
                     alone_since.get_or_insert_with(unix_ms);
                     if phase != Some(Phase::Calling) {
