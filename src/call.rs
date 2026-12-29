@@ -259,6 +259,7 @@ fn close(id: &str) {
     state().update(|state| {
         if state.call.as_ref().is_some_and(|call| call.id == id) {
             state.call = None;
+            state.answers = None;
             state.past = Some(id.to_owned());
         }
     });

@@ -170,10 +170,11 @@ async fn place(id: &str, conversation: String, video: bool) -> Result<(), ApiErr
 }
 
 /// Rings while `which` says so, with that sound. While the app is not in front,
-/// Android rings for a call that comes (`Ringing.java`).
+/// Android rings for a call that comes (`Ringing.java`); once answered there, it
+/// does not ring again here.
 pub(super) fn ring(which: impl Fn() -> Option<Sound> + 'static) {
     let system = || cfg!(target_os = "android") && lifecycle() == Lifecycle::Background;
-    let which = computed(move || which().filter(|sound| *sound != Sound::Here || !system()));
+    let which = computed(move || which().filter(|sound| *sound != Sound::Here || !(system() || answered_outside())));
     effect(move || {
         if let Some(sound) = which.get() {
             spawn(async move {
@@ -210,7 +211,6 @@ pub(super) fn layout(
         let answered = computed(answered_outside);
         effect(move || {
             if answered.get() {
-                state().update(|state| state.answers = None);
                 owner.run(|| untracked(&answer));
             }
         });

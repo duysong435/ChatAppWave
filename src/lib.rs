@@ -76,7 +76,9 @@ fn SignedIn() -> impl IntoElement {
     share::run();
     invite::run();
     lock::run();
-    view().flex_1().child(pages_stack()).child(pages::lock_screen()).child(call::screen())
+    // Covered is not enough: a screen reader would still read the pages.
+    let pages = view().flex_1().style_when(lock::locked, |s| s.invisible()).child(pages_stack());
+    view().flex_1().child(pages).child(pages::lock_screen()).child(call::screen())
 }
 
 fn pages_stack() -> impl IntoElement {

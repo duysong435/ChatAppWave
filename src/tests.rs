@@ -99,7 +99,12 @@ fn launch_against(
     network: Arc<StubNetwork>,
     folder: Option<&Folder>,
 ) -> Headless {
-    let session = storage.entries().contains_key("session");
+    let first = match storage.entries() {
+        // The lock hides the pages.
+        kept if kept.contains_key("lock") => "Nhập mã PIN",
+        kept if kept.contains_key("session") => "Tạo nhóm",
+        _ => "ChatWave",
+    };
     let mut config = EngineConfig {
         network: Some(network),
         storage: Some(storage),
@@ -111,7 +116,7 @@ fn launch_against(
     config.environment.os = os;
     let mut app = Headless::start(config).unwrap();
     // The first frame.
-    app.wait_for(if session { "Tạo nhóm" } else { "ChatWave" }).unwrap();
+    app.wait_for(first).unwrap();
     app
 }
 

@@ -36,6 +36,8 @@ fn a_locked_app_opens_with_the_pin() -> Result<(), String> {
     // The next run starts locked.
     let mut app = launch(storage, &[LIST, FRIENDS]);
     app.wait_for(LOCKED)?;
+    // Nor does a screen reader get to the pages below.
+    assert!(!app.shows("Tạo nhóm"));
     enter(&mut app, "111111")?;
     app.wait_for("Mã PIN không đúng.")?;
     // Back does not open it.
@@ -44,7 +46,8 @@ fn a_locked_app_opens_with_the_pin() -> Result<(), String> {
     enter(&mut app, "24681")?;
     app.press("role:button[Xóa]")?;
     enter(&mut app, "10")?;
-    app.wait_for_gone(LOCKED, SOON)
+    app.wait_for_gone(LOCKED, SOON)?;
+    app.wait_for("Tạo nhóm")
 }
 
 #[test]
