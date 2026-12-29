@@ -14,7 +14,7 @@ const CHANGES: usize = 200;
 
 /// A message with its sender's name, for people no longer in the group.
 /// The text is stored encrypted: `message_text` opens it for who may read it.
-const MESSAGE: &str = "select=id,seq,conversation_id,sender_id,body:message_text,created_at,deleted_at,reply_to,reactions,attachment,is_event,edited_at,forwarded,expires_at,poll,votes,mentions,reminder,album,sender:profiles!sender_id(display_name)";
+const MESSAGE: &str = "select=id,seq,conversation_id,sender_id,body:message_text,created_at,deleted_at,reply_to,reactions,attachment,is_event,edited_at,forwarded,expires_at,poll,votes,mentions,reminder,album,sticker,sender:profiles!sender_id(display_name)";
 
 const PROFILE: &str = "id,username,display_name,avatar_path";
 
@@ -146,6 +146,9 @@ pub(crate) struct Conversation {
     pub(crate) description: String,
     #[serde(flatten)]
     pub(crate) rules: Rules,
+    /// What the user may do in the group, where it is not as its rules say.
+    #[serde(flatten)]
+    pub(crate) rights: Rights,
     #[serde(default)]
     pub(crate) pinned_id: Option<String>,
     /// The user's messages to themselves.
@@ -166,6 +169,9 @@ pub(crate) struct Conversation {
     /// The name of its colors.
     #[serde(default)]
     pub(crate) theme: Option<String>,
+    /// How many wait for the user to let them into the group.
+    #[serde(default)]
+    pub(crate) join_requests: i64,
 }
 
 /// What a group lets its ordinary members do.
@@ -184,13 +190,32 @@ fn yes() -> bool {
     true
 }
 
+/// What the owner of a group set for one member; `None`: as the group's rule.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub(crate) struct Rights {
+    #[serde(default)]
+    pub(crate) may_add: Option<bool>,
+    #[serde(default)]
+    pub(crate) may_edit: Option<bool>,
+}
+
+impl Rights {
+    pub(crate) fn add(self, rules: Rules) -> bool {
+        self.may_add.unwrap_or(rules.members_add)
+    }
+
+    pub(crate) fn edit(self, rules: Rules) -> bool {
+        self.may_edit.unwrap_or(rules.members_edit)
+    }
+}
+
 impl Conversation {
     fn leads(&self) -> bool {
         self.is_owner || self.is_admin
     }
 
     pub(crate) fn can_add(&self) -> bool {
-        self.is_group && (self.leads() || self.rules.members_add)
+        self.is_group && (self.leads() || self.rights.add(self.rules))
     }
 
     pub(crate) fn can_write(&self) -> bool {
@@ -198,7 +223,7 @@ impl Conversation {
     }
 
     pub(crate) fn can_edit(&self) -> bool {
-        self.is_group && (self.leads() || self.rules.members_edit)
+        self.is_group && (self.leads() || self.rights.edit(self.rules))
     }
 
     pub(crate) fn can_pin(&self) -> bool {
@@ -216,6 +241,8 @@ pub(crate) struct Member {
     pub(crate) is_owner: bool,
     #[serde(default)]
     pub(crate) is_admin: bool,
+    #[serde(flatten)]
+    pub(crate) rights: Rights,
     pub(crate) profile: Profile,
 }
 
@@ -248,6 +275,9 @@ pub(crate) struct Row {
     /// Shared by pictures sent together.
     #[serde(default)]
     pub(crate) album: Option<String>,
+    /// The name of the sticker it shows as.
+    #[serde(default)]
+    pub(crate) sticker: Option<String>,
     /// When it deletes itself.
     #[serde(default)]
     pub(crate) expires_at: Option<String>,
@@ -530,7 +560,7 @@ pub(crate) async fn create_group(
 
 pub(crate) async fn members(token: &str, conversation: &str) -> Result<Vec<Member>, ApiError> {
     let path = format!(
-        "/rest/v1/conversation_members?conversation_id=eq.{conversation}&select=is_owner,is_admin,profile:profiles({PROFILE})&order=joined_at,user_id"
+        "/rest/v1/conversation_members?conversation_id=eq.{conversation}&select=is_owner,is_admin,may_add,may_edit,profile:profiles({PROFILE})&order=joined_at,user_id"
     );
     http::get(&path, token).await
 }
@@ -590,6 +620,20 @@ pub(crate) async fn set_group_admin(
 ) -> Result<(), ApiError> {
     let body = json!({ "p_conversation_id": conversation, "p_user_id": user_id, "p_admin": admin });
     call(token, "set_group_admin", body).await
+}
+
+/// Sets what one member may do; `None` leaves it as it is.
+pub(crate) async fn set_member_rights(
+    token: &str,
+    conversation: &str,
+    user_id: &str,
+    rights: Rights,
+) -> Result<(), ApiError> {
+    let body = json!({
+        "p_conversation_id": conversation, "p_user_id": user_id,
+        "p_add": rights.may_add, "p_edit": rights.may_edit,
+    });
+    call(token, "set_member_rights", body).await
 }
 
 /// Makes somebody else the owner.
@@ -754,6 +798,8 @@ pub(crate) struct NewMessage<'a> {
     pub(crate) mentions: &'a [String],
     #[serde(rename = "p_album")]
     pub(crate) album: Option<&'a str>,
+    #[serde(rename = "p_sticker")]
+    pub(crate) sticker: Option<&'a str>,
 }
 
 /// Sends a message; the same `id` again returns the one already stored.

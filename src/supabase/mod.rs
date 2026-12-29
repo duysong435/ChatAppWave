@@ -3,6 +3,7 @@
 pub(crate) mod auth;
 pub(crate) mod db;
 mod http;
+pub(crate) mod invites;
 pub(crate) mod phones;
 pub(crate) mod realtime;
 pub(crate) mod sessions;

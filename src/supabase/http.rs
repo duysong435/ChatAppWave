@@ -65,6 +65,7 @@ impl ApiError {
                 ("CW012", _) => "Cuộc gọi đã đủ người.",
                 ("CW013", _) => "Chỉ sửa được tin trong 48 giờ sau khi gửi.",
                 ("CW014", _) => "Bạn có quá nhiều tin đang hẹn giờ. Hủy bớt rồi thử lại.",
+                ("CW015", _) => "Link mời đã hết hạn hoặc bị hủy.",
                 // 42703: a column that a newer migration adds.
                 ("PGRST202" | "PGRST205" | "42703", _) => "Máy chủ chưa chạy migration của ChatWave.",
                 ("InvalidMimeType" | "invalid_mime_type", _) => "Loại ảnh này không dùng được. Chọn ảnh JPEG hoặc PNG.",

@@ -7,6 +7,7 @@ mod config;
 mod contacts;
 mod devices;
 mod icons;
+mod invite;
 mod look;
 mod media;
 mod nav;
@@ -17,6 +18,7 @@ mod preview;
 mod push;
 mod quiet;
 mod session;
+mod stickers;
 mod share;
 mod supabase;
 #[cfg(test)]
@@ -32,6 +34,7 @@ use nsh_core::{element::desktop::window as app_window, prelude::*};
 #[native_module("chatwave/native")]
 fn native(registry: &mut Registry) {
     registry.register::<App>();
+    registry.assets(assets!());
 }
 
 /// The root: the sign-in page, or the signed-in app.
@@ -69,6 +72,7 @@ fn SignedIn() -> impl IntoElement {
     devices::run();
     call::run();
     share::run();
+    invite::run();
     view().flex_1().child(pages_stack()).child(call::screen())
 }
 
@@ -93,6 +97,9 @@ fn pages_stack() -> impl IntoElement {
                 Route::Schedule(conversation, text) => pages::schedule(conversation, text),
                 Route::PickFriends(group) => pages::pick_friends(group),
                 Route::Room(conversation) => pages::room(conversation),
+                Route::Invite(group) => pages::invite(group),
+                Route::Join(code) => pages::join(code),
+                Route::Readers(conversation, message) => pages::readers(conversation, &message),
                 Route::Details(conversation) => pages::details(conversation),
                 Route::Files(conversation, kind) => pages::files(conversation, kind),
                 Route::Look(conversation) => pages::look(conversation),

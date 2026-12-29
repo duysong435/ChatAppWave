@@ -340,6 +340,7 @@ pub(crate) fn room(conversation: String) -> NavPage {
                 .child(wallpaper::backdrop(paper, look, 1.0))
                 .child(call_bar(id.clone()))
                 .child(pinned_bar(id.clone(), pinned))
+                .child(requests_bar(id.clone()))
                 .child(when(
                     move || error.get().is_some(),
                     move || {
@@ -527,6 +528,30 @@ fn pinned_bar(conversation: SharedString, pinned: Memo<Option<String>>) -> impl 
                 .child(ui::icon_hint(
                     || icons::PUSH_PIN_FILL,
                     move || quoted(&line, &shown.get().unwrap_or_default()),
+                ))
+        },
+    )
+}
+
+/// Over the messages: people who wait for the user to let them in.
+fn requests_bar(conversation: SharedString) -> impl IntoElement {
+    let asked = conversation.clone();
+    let waiting = computed(move || chat::conversation(&asked).map_or(0, |c| c.join_requests));
+    when(
+        move || waiting.get() > 0,
+        move || {
+            let conversation = conversation.clone();
+            button()
+                .px_4()
+                .py(px(10.0))
+                .bg(move || theme().background)
+                .border_t_1()
+                .border_color(move || theme().border)
+                .active(|s| s.opacity(0.6))
+                .on_press(move || nav::push(Route::Invite(conversation.to_string())))
+                .child(ui::icon_hint(
+                    || icons::USERS_FILL,
+                    move || format!("{} người xin vào nhóm", waiting.get()),
                 ))
         },
     )

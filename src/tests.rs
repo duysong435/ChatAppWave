@@ -6,11 +6,14 @@ use nsh_core::{
     geometry::{point, px},
     image::ImageData,
     picker::{FilePickRequest, PickFuture, PickRequest, PickedFile, PickerBackend},
-    platform::Os,
+    platform::{HttpBody, Os},
     url_scheme::AppLinks,
 };
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::{DialogAnswer, DragOptions, Headless, MemoryStorage, StubNetwork, StubResponse};
+
+mod invites;
+mod stickers;
 
 const SOON: Duration = Duration::from_secs(5);
 const SERVER: &str = "https://test.supabase.co";
@@ -102,7 +105,7 @@ fn launch_against(
         data_dir: folder.map(|folder| folder.0.clone()),
         picker: Some(Arc::new(Picks)),
         // As `fileTypes` of nsh.json has it.
-        ..EngineConfig::new(Root::of::<crate::App>().links(AppLinks::new(vec!["file".to_owned()], Vec::new())))
+        ..EngineConfig::new(Root::of::<crate::App>().links(AppLinks::new(vec!["file".to_owned(), "chatwave".to_owned()], Vec::new())))
     };
     config.environment.os = os;
     let mut app = Headless::start(config).unwrap();
@@ -344,6 +347,58 @@ fn the_owner_changes_the_rules_and_a_refusal_is_explained() -> Result<(), String
     app.wait_for("Chỉ trưởng nhóm làm được việc này.")?;
     app.press("role:switch[Thêm người]")?;
     app.wait_for("Trưởng nhóm chưa cho thành viên làm việc này.")
+}
+
+#[test]
+fn the_owner_lets_one_member_edit_the_group() -> Result<(), String> {
+    let routes = [LIST, FRIENDS, HISTORY, IN_GROUP, ("POST /rest/v1/rpc/set_member_rights", 204, "")];
+    let network = Arc::new(StubNetwork::new(routes.map(|(route, status, body)| on_server(route, answer(status, body)))));
+    let mut app = launch_against(Os::Android, signed_in(), network.clone(), None);
+    open_group(&mut app)?;
+    app.press("role:button[Chi tiết]")?;
+    app.wait_for("Muốn khác cho một người, bấm Quản lý cạnh tên người đó.")?;
+    choose(&mut app, "Cho sửa nhóm");
+    app.press("role:button[Quản lý]")?;
+    app.settle();
+    // Members may add people already: that is there to be taken away.
+    choose(&mut app, "Không cho thêm người");
+    app.press("role:button[Quản lý]")?;
+    app.settle();
+    let asked: Vec<serde_json::Value> = network
+        .requests()
+        .iter()
+        .filter(|request| request.url.ends_with("/set_member_rights"))
+        .filter_map(|request| match &request.body {
+            HttpBody::Bytes(body) => serde_json::from_slice(body).ok(),
+            _ => None,
+        })
+        .collect();
+    let ask = |add: Option<bool>, edit: Option<bool>| {
+        serde_json::json!({ "p_conversation_id": "g1", "p_user_id": "u2", "p_add": add, "p_edit": edit })
+    };
+    assert_eq!(asked, [ask(None, Some(true)), ask(Some(false), None)]);
+    Ok(())
+}
+
+#[test]
+fn a_members_own_rights_come_before_the_rules() -> Result<(), String> {
+    let list = as_member(r#""members_add":true,"members_edit":false,"may_add":false,"may_edit":true"#);
+    let members = r#"[{"is_owner":true,"profile":{"id":"u2","username":"lan","display_name":"Lan"}},{"is_owner":false,"may_add":false,"may_edit":true,"profile":{"id":"me","username":"toi","display_name":"Tôi"}},{"is_owner":false,"may_add":true,"may_edit":false,"profile":{"id":"u3","username":"minh","display_name":"Minh"}}]"#;
+    let mut app = start(true, &[
+        ("POST /rest/v1/rpc/list_conversations", 200, &list),
+        FRIENDS,
+        HISTORY,
+        ("GET /rest/v1/conversation_members*", 200, members),
+    ]);
+    open_group(&mut app)?;
+    app.press("role:button[Chi tiết]")?;
+    app.wait_for("text:@toi · bạn")?;
+    app.wait_for("text:Không được thêm người · Được sửa nhóm")?;
+    // As the rules say: nothing to tell.
+    app.wait_for("text:@minh")?;
+    assert!(!app.shows("text:Được thêm người") && !app.shows("text:Không được sửa nhóm"));
+    assert!(app.shows("Lưu") && !app.shows("role:button[Thêm người]") && !app.shows("Quản lý"));
+    Ok(())
 }
 
 #[test]
@@ -1712,6 +1767,7 @@ fn an_emoji_is_sent_with_one_press() -> Result<(), String> {
     let mut app = start(true, &[LIST, FRIENDS, READ, HISTORY, ("POST /rest/v1/rpc/send_message", 503, "{}")]);
     open_lan(&mut app)?;
     app.press("role:button[Biểu cảm]")?;
+    app.press("role:button[Emoji]")?;
     app.press("text:🎉")?;
     app.wait_for("Chờ kết nối, sẽ tự gửi lại.")?;
     assert_eq!(app.screen().count("text:🎉")?, 2);

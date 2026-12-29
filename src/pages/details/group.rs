@@ -14,7 +14,7 @@ use crate::{
     people, session,
     supabase::{
         ApiError,
-        db::{self, Conversation, Member, Rules},
+        db::{self, Conversation, Member, Rights, Rules},
         storage::{self, Bucket},
     },
     ui,
@@ -22,6 +22,8 @@ use crate::{
 
 /// The longer side of a group's picture.
 const PICTURE_SIZE: i32 = 512;
+/// Where the names of the members start: after a picture.
+const NAME_LEFT: f32 = ui::FACE + 12.0;
 
 /// `settings` come before the people, who may be many.
 pub(super) fn group(conversation: Conversation, settings: View, status: Status) -> View {
@@ -46,6 +48,7 @@ pub(super) fn group(conversation: Conversation, settings: View, status: Status) 
         let id = id.clone();
         move || remove(id.clone(), session::user_id(), "Rời nhóm này?", "Rời nhóm", status)
     };
+    let invite = id.clone();
     let (count, list, row, rules, end) = (id.clone(), id.clone(), id.clone(), id.clone(), id.clone());
     view()
         .gap_3()
@@ -59,11 +62,18 @@ pub(super) fn group(conversation: Conversation, settings: View, status: Status) 
                 members.sort_by_key(|member| (!member.is_owner, !member.is_admin));
                 members
             },
-            |member: &Member| (member.profile.id.clone(), member.is_owner, member.is_admin),
+            |member: &Member| (member.profile.id.clone(), member.is_owner, member.is_admin, member.rights),
             move |member, _| member_row(row.clone(), member.get_untracked(), of, status),
         ))
         .child(when(can_add, move || {
-            view().items_center().py_1().child(ui::text_button("Thêm người", add.clone()))
+            let id = invite.clone();
+            view()
+                .flex_row()
+                .justify_center()
+                .gap_3()
+                .py_1()
+                .child(ui::text_button("Thêm người", add.clone()))
+                .child(ui::text_button("Link mời", move || nav::push(Route::Invite(id.to_string()))))
         })))
         .child(when(is_owner, move || rule_switches(rules.clone(), of, status)))
         .child(ui::danger_button("Rời nhóm", || true, leave))
@@ -222,6 +232,20 @@ fn rule_switches(id: SharedString, of: Memo<Option<Conversation>>, status: Statu
             .child(rule("Nhắn tin", |rules| rules.members_write, |rules, on| rules.members_write = on))
             .child(rule("Sửa thông tin, ghim tin", |rules| rules.members_edit, |rules, on| rules.members_edit = on)),
     )
+    .child(ui::hint("Muốn khác cho một người, bấm Quản lý cạnh tên người đó."))
+}
+
+/// What an ordinary member may do unlike the others; empty: nothing.
+fn exceptions(rights: Rights, rules: Rules) -> String {
+    let (add, edit) = (rights.add(rules), rights.edit(rules));
+    let mut told = Vec::new();
+    if add != rules.members_add {
+        told.push(if add { "Được thêm người" } else { "Không được thêm người" });
+    }
+    if edit != rules.members_edit {
+        told.push(if edit { "Được sửa nhóm" } else { "Không được sửa nhóm" });
+    }
+    told.join(" · ")
 }
 
 fn member_row(
@@ -239,7 +263,12 @@ fn member_row(
     };
     let row = ui::person_row(&member.profile, note);
     let ordinary = !member.is_owner && !member.is_admin;
-    row.child(when(
+    let rights = member.rights;
+    let told = computed(move || {
+        let rules = of.with(|of| of.as_ref().map(|of| of.rules));
+        rules.filter(|_| ordinary).map(|rules| exceptions(rights, rules)).unwrap_or_default()
+    });
+    let row = row.child(when(
         move || {
             let (owner, admin) = of.with(|of| of.as_ref().map_or((false, false), |of| (of.is_owner, of.is_admin)));
             !me && (owner || admin && ordinary)
@@ -247,21 +276,33 @@ fn member_row(
         move || {
             let (group, member) = (group.clone(), member.clone());
             ui::pill_button("Quản lý", false, move || {
-                let owner = of.with_untracked(|of| of.as_ref().is_some_and(|of| of.is_owner));
-                spawn(manage(group.clone(), member.clone(), owner, status));
+                // What the owner decides by; others do not set rights.
+                let rules = of.with_untracked(|of| of.as_ref().filter(|of| of.is_owner).map(|of| of.rules));
+                spawn(manage(group.clone(), member.clone(), rules, status));
             })
         },
+    ));
+    // Under the row: beside the button there is no room for it.
+    view().child(row).child(when(
+        move || told.with(|told| !told.is_empty()),
+        move || ui::hint(move || told.get()).pl(px(NAME_LEFT)).pb_2(),
     ))
 }
 
-/// What the user can do about a member.
-async fn manage(group: SharedString, member: Member, owner: bool, status: Status) {
+/// What the user can do about a member; the group's rules when they own it.
+async fn manage(group: SharedString, member: Member, rules: Option<Rules>, status: Status) {
     let Status { busy, error } = status;
     let user = member.profile.id;
     let name = untracked(|| people::nickname(&user)).unwrap_or(member.profile.display_name);
     let admin = member.is_admin;
     let mut menu = alert_dialog().title(name.clone()).action_sheet();
-    if owner {
+    let may = rules.map(|rules| (member.rights.add(rules), member.rights.edit(rules)));
+    if let Some((add, edit)) = may {
+        if !admin {
+            menu = menu
+                .action("add", if add { "Không cho thêm người" } else { "Cho thêm người" })
+                .action("edit", if edit { "Không cho sửa nhóm" } else { "Cho sửa nhóm" });
+        }
         menu = menu
             .action("admin", if admin { "Thôi làm phó nhóm" } else { "Chọn làm phó nhóm" })
             .action("transfer", "Chuyển quyền trưởng nhóm");
@@ -269,7 +310,16 @@ async fn manage(group: SharedString, member: Member, owner: bool, status: Status
     let Ok(answer) = menu.destructive("remove", "Xóa khỏi nhóm").cancel("cancel", "Hủy").show().await else {
         return;
     };
+    let set = |rights: Rights| {
+        let (group, user) = (group.clone(), user.clone());
+        ui::attempt(busy, error, async move {
+            db::set_member_rights(&session::token().await?, &group, &user, rights).await?;
+            chat::refresh_members(&group).await
+        });
+    };
     match answer.action.as_deref() {
+        Some("add") => set(Rights { may_add: may.map(|(add, _)| !add), may_edit: None }),
+        Some("edit") => set(Rights { may_add: None, may_edit: may.map(|(_, edit)| !edit) }),
         Some("admin") => ui::attempt(busy, error, async move {
             db::set_group_admin(&session::token().await?, &group, &user, !admin).await?;
             chat::refresh_members(&group).await

@@ -62,7 +62,7 @@ fn place(top: f32, bottom: f32, card: f32, start: f32, end: f32) -> (f32, f32) {
 fn can_edit(message: &Message) -> bool {
     let recent = chrono::DateTime::parse_from_rfc3339(&message.created_at)
         .is_ok_and(|at| (chrono::Utc::now() - at.to_utc()).num_hours() < EDITABLE_HOURS);
-    message.seq.is_some() && !message.forwarded && message.poll.is_none() && message.attachment.is_none() && recent
+    message.seq.is_some() && !message.forwarded && message.poll.is_none() && message.attachment.is_none() && message.sticker.is_none() && recent
 }
 
 /// Runs in the page, which stays when the menu goes, and shows an error there.
@@ -153,6 +153,13 @@ fn content(conversation: SharedString, Menu { message, bubble }: Menu, shared: S
                 nav::push(Route::Schedule(saved, Some(line)));
                 Ok(())
             });
+        }));
+    }
+    if mine && stored && of.as_ref().is_some_and(|c| c.is_group) {
+        let (conversation, id) = (conversation.clone(), id.clone());
+        choices.push(action("Ai đã xem", false, move || {
+            close();
+            nav::push(Route::Readers(conversation.to_string(), id.to_string()));
         }));
     }
     if mine && stored && message.poll.is_some_and(|poll| !poll.closed) {

@@ -9,6 +9,7 @@ use crate::{
         words::{self, EVERYONE},
     },
     pages::chats::plain,
+    stickers::{STICKERS, Sticker},
     ui,
 };
 
@@ -70,8 +71,45 @@ pub(super) fn people(conversation: SharedString, draft: Signal<String>) -> impl 
     )
 }
 
-/// Emoji, each of which is a message.
-pub(super) fn emoji(send: impl Fn(&'static str) + Clone + 'static) -> impl IntoElement {
+/// Stickers and emoji, each of which is a message.
+pub(super) fn emoji(
+    send: impl Fn(&'static str) + Clone + 'static,
+    send_sticker: impl Fn(&'static Sticker) + Clone + 'static,
+) -> impl IntoElement {
+    let plain = signal(false);
+    view()
+        .border_t_1()
+        .border_color(move || theme().border)
+        .child(
+            view()
+                .flex_row()
+                .gap_2()
+                .px_4()
+                .pt_2()
+                .child(ui::chip("Sticker", move || !plain.get(), move || plain.set(false)))
+                .child(ui::chip("Emoji", move || plain.get(), move || plain.set(true))),
+        )
+        .child(when(move || plain.get(), move || faces(send.clone())).otherwise(move || pictures(send_sticker.clone())))
+}
+
+fn pictures(send: impl Fn(&'static Sticker) + Clone + 'static) -> impl IntoElement {
+    let pictures = STICKERS.iter().map(|sticker| {
+        let send = send.clone();
+        button()
+            .accessibility_label(format!("Sticker {}", sticker.emoji))
+            .on_press(move || send(sticker))
+            .p(px(6.0))
+            .active(|s| s.opacity(0.5))
+            .child(image(sticker.picture).size(px(68.0)))
+            .into_element()
+    });
+    scroll()
+        .h(px(230.0))
+        .keyboard_taps(KeyboardTaps::Handled)
+        .child(view().flex_row().flex_wrap().justify_center().py_2().children(pictures.collect::<Vec<_>>()))
+}
+
+fn faces(send: impl Fn(&'static str) + Clone + 'static) -> impl IntoElement {
     let faces = EMOJI.map(|emoji| {
         let send = send.clone();
         button()
@@ -85,7 +123,5 @@ pub(super) fn emoji(send: impl Fn(&'static str) + Clone + 'static) -> impl IntoE
     scroll()
         .h(px(230.0))
         .keyboard_taps(KeyboardTaps::Handled)
-        .border_t_1()
-        .border_color(move || theme().border)
         .child(view().flex_row().flex_wrap().justify_center().py_2().children(faces))
 }

@@ -35,6 +35,12 @@ pub(crate) enum Route {
     Video(Attachment),
     Room(String),
     Details(String),
+    /// The link to this group.
+    Invite(String),
+    /// Where the link with this code leads.
+    Join(String),
+    /// Who has read this message of a group: its conversation and id.
+    Readers(String, String),
     /// The colors of this conversation.
     Look(String),
     /// What the user sees behind this conversation.
@@ -57,10 +63,11 @@ impl Route {
             | Self::Theme
             | Self::Devices
             | Self::Share
+            | Self::Join(_)
             | Self::Picture(_)
             | Self::Video(_) => None,
             Self::PickFriends(id) => id.as_ref(),
-            Self::Room(id) | Self::Details(id) | Self::Search(id) | Self::NewPoll(id) | Self::Look(id) | Self::Wallpaper(id) => Some(id),
+            Self::Room(id) | Self::Details(id) | Self::Invite(id) | Self::Readers(id, _) | Self::Search(id) | Self::NewPoll(id) | Self::Look(id) | Self::Wallpaper(id) => Some(id),
             Self::Files(id, _) | Self::Forward(id, _) | Self::Schedule(id, _) => Some(id),
         }
     }

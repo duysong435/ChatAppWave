@@ -73,6 +73,9 @@ Các máy nối thẳng với nhau bằng WebRTC, chạy trong web view (`src/ca
 - **Nhắc tên** (trong nhóm): gõ `@` rồi chọn người, hoặc "Tất cả". Người được nhắc vẫn nhận thông báo khi đã tắt thông báo của nhóm đó, trừ khi họ tắt mọi thông báo.
 - **Hẹn giờ gửi**: tin chữ, xa nhất một năm, tối đa 100 tin đang chờ mỗi người. Máy chủ gửi (`pg_cron`, mỗi phút) nên app không cần mở. Đến giờ mà người gửi không còn quyền nhắn thì tin không được gửi.
 - **Nhắc hẹn**: tin tự gửi cho mình trong Tin nhắn đã lưu, có thông báo. Đặt từ menu + trong Tin nhắn đã lưu hoặc "Nhắc tôi" khi nhấn giữ một tin.
+- **Link mời nhóm** (Chi tiết nhóm → Link mời): kèm mã QR; đặt được hạn, số người và bắt buộc duyệt. Mỗi nhóm một link, tạo link mới thì link cũ hết dùng được. Chỉ trưởng, phó nhóm tạo và hủy; ai được thêm người thì xem và gửi được. Người từng bị xóa khỏi nhóm luôn phải chờ duyệt. Link là địa chỉ của Edge Function `join`, function này chỉ chuyển trình duyệt sang `chatwave://join/<mã>`; đổi mã app thì sửa cả ở đó.
+- **Ai đã xem**: nhấn giữ tin của mình trong nhóm. Chỉ tính người đã ở trong nhóm lúc tin được gửi.
+- **Sticker**: 30 hình Fluent Emoji của Microsoft (giấy phép MIT) trong `assets/stickers/`, danh sách ở `src/stickers.rs`. Tin sticker mang tên hình, nội dung là emoji tương ứng để app bản cũ và thông báo vẫn hiện được. Không đổi tên hình đã phát hành.
 - **Biệt danh**: đặt trong trang chi tiết của một người; chỉ mình thấy, giống nhau trên mọi thiết bị.
 - **Xem trước liên kết**: Edge Function `link-preview` tải trang và trả về tiêu đề, mô tả. Trang web đó không biết ai đọc tin, nhưng máy chủ biết địa chỉ được hỏi. Function không gọi vào địa chỉ mạng nội bộ.
 
@@ -91,6 +94,7 @@ Các máy nối thẳng với nhau bằng WebRTC, chạy trong web view (`src/ca
 | `supabase/functions/push/` | Gửi thông báo qua Firebase |
 | `src/call.rs`, `src/call/` | Cuộc gọi: trạng thái, chuông, màn hình, trang WebRTC |
 | `src/media.rs`, `src/media/` | File trên máy, tải lên, ghi âm, phát tin thoại |
+| `src/invite.rs`, `supabase/functions/join/` | Link mời vào nhóm, mã QR |
 | `src/share.rs` | Nhận những gì app khác chia sẻ |
 | `src/people.rs` | Bạn bè, lời mời, chặn, ai đang online, ảnh đại diện |
 | `src/pages/`, `src/ui.rs` | Các màn hình và control dùng chung |
@@ -100,6 +104,7 @@ Các máy nối thẳng với nhau bằng WebRTC, chạy trong web view (`src/ca
 
 - Chỉ bạn bè mới mở được chat mới hoặc thêm nhau vào nhóm. Chat đã có vẫn dùng được sau khi xóa bạn, trừ khi chặn.
 - Nhóm tối đa 200 người. Trưởng nhóm đặt quyền cho thành viên: thêm bạn của mình (mặc định có), nhắn tin (có), sửa tên, ảnh, mô tả và ghim tin (không). Trưởng nhóm và phó nhóm luôn làm được cả ba; phó nhóm xóa được thành viên thường.
+- Trưởng nhóm đặt riêng được cho từng thành viên quyền thêm người và quyền sửa nhóm (Chi tiết → Quản lý cạnh tên); quyền riêng thắng quyền chung. Ai có quyền khác quyền chung thì ghi ngay dưới tên trong danh sách. Đặt trùng với quyền chung thì người đó lại theo quyền chung.
 - Chỉ trưởng nhóm chọn phó nhóm, chuyển quyền trưởng nhóm, đổi quyền và giải tán nhóm. Giải tán xóa mọi tin nhắn với tất cả mọi người.
 - Người mới vào nhóm chỉ đọc được tin từ lúc vào. Trưởng nhóm rời đi thì phó nhóm vào sớm nhất lên thay; không có phó nhóm thì thành viên vào sớm nhất.
 - Thay đổi của nhóm hiện thành một dòng trong cuộc trò chuyện ("Lan đã thêm Minh"); dòng này không báo thông báo và không tính là tin chưa đọc.

@@ -38,6 +38,7 @@ use crate::{
         realtime::{self, Event},
         storage::{self, Bucket},
     },
+    stickers::Sticker,
     ui, wallpaper,
 };
 
@@ -655,6 +656,11 @@ pub(crate) fn send(conversation: &str, body: &str, reply_to: Option<String>) {
     post(conversation, Message { mentions, ..Message::draft(session::user_id(), body, reply_to) });
 }
 
+pub(crate) fn send_sticker(conversation: &str, sticker: &Sticker, reply_to: Option<String>) {
+    let draft = Message::draft(session::user_id(), sticker.emoji, reply_to);
+    post(conversation, Message { sticker: Some(sticker.name.to_owned()), ..draft });
+}
+
 /// Asks the people of a conversation: a question, and two options at least.
 pub(crate) fn send_poll(conversation: &str, question: &str, options: &[String], multiple: bool) {
     let line = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -670,6 +676,7 @@ pub(crate) fn forward(message: &Message, conversations: &[String]) {
         open_thread(conversation);
         let mut copy = Message::draft(session::user_id(), &message.body, None);
         copy.forwarded = true;
+        copy.sticker.clone_from(&message.sticker);
         copy.poll = message.poll.map(|poll| Poll { closed: false, ..poll });
         if let Some(file) = &message.attachment {
             media::duplicate(&message.id, &copy.id);
@@ -825,6 +832,7 @@ fn save_thread(conversation: &str) {
                 mentions: m.mentions.clone(),
                 reminder: m.reminder,
                 album: m.album.clone(),
+                sticker: m.sticker.clone(),
                 sender: chats.names.get(&m.sender_id).map(|name| SenderName { display_name: name.clone() }),
             })
         }).collect();
@@ -846,6 +854,7 @@ fn save_unsent() {
                 poll: m.poll,
                 mentions: m.mentions.clone(),
                 album: m.album.clone(),
+                sticker: m.sticker.clone(),
                 created_at: m.created_at.clone(),
                 refused: m.delivery == Delivery::Failed,
             })
@@ -871,6 +880,7 @@ fn restore() {
             poll: unsent.poll,
             mentions: unsent.mentions,
             album: unsent.album,
+            sticker: unsent.sticker,
             delivery: if unsent.refused { Delivery::Failed } else { Delivery::Sending },
             ..Message::draft(session::user_id(), &unsent.body, unsent.reply_to)
         };
@@ -1183,6 +1193,7 @@ async fn deliver(conversation: &str, id: &str) {
                 poll: message.poll,
                 mentions: &message.mentions,
                 album: message.album.as_deref(),
+                sticker: message.sticker.as_deref(),
             };
             db::send_message(&token, &new).await
         }

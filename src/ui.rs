@@ -390,7 +390,7 @@ pub(crate) fn conversation_avatar(
 }
 
 /// The size of a person or group in a list.
-const FACE: f32 = 52.0;
+pub(crate) const FACE: f32 = 52.0;
 
 fn faced(
     name: impl Fn() -> String + 'static,

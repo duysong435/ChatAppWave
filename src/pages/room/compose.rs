@@ -164,10 +164,17 @@ fn write_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
                     emoji.set(false);
                     true
                 });
-                panel::emoji(move |emoji| {
-                    chat::send(&conversation, emoji, reply.get_untracked());
-                    reply.set(None);
-                })
+                let to = conversation.clone();
+                panel::emoji(
+                    move |emoji| {
+                        chat::send(&conversation, emoji, reply.get_untracked());
+                        reply.set(None);
+                    },
+                    move |sticker| {
+                        chat::send_sticker(&to, sticker, reply.get_untracked());
+                        reply.set(None);
+                    },
+                )
             },
         ))
         .child(line)

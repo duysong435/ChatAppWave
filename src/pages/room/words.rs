@@ -9,8 +9,10 @@ use crate::{
         self, Message,
         words::{Piece, address, only_emoji, pieces},
     },
-    preview, ui,
+    invite, preview, stickers, ui,
 };
+
+const STICKER: f32 = 140.0;
 
 /// `alone`: nothing else is in the bubble.
 pub(super) fn is_large(message: &Message) -> bool {
@@ -52,6 +54,10 @@ pub(super) fn content(
             })
         })
     });
+    // One a newer app has shows as its emoji.
+    let sticker = computed(move || {
+        message.with(|m| m.as_ref().filter(|m| !m.recalled).and_then(|m| stickers::named(m.sticker.as_deref()?)).map(|s| s.name))
+    });
     let rich = move || {
         dynamic(move || {
             let mut line = text("").text_size(px(16.0)).text_color(color);
@@ -72,7 +78,16 @@ pub(super) fn content(
         .flex_shrink(1.0)
         .max_w_full()
         .child(
+            when(move || sticker.with(Option::is_some), move || {
+                dynamic(move || match sticker.get().and_then(stickers::named) {
+                    Some(sticker) => image(sticker.picture).size(px(STICKER)).label("Sticker").into_element(),
+                    None => view().into_element(),
+                })
+            }),
+        )
+        .child(
             when(move || parts.with(|parts| !parts.is_empty()), rich).otherwise(move || {
+                when(move || sticker.with(Option::is_none), move || {
                 text(move || {
                     if recalled() {
                         return "Tin nhắn đã thu hồi".into();
@@ -81,6 +96,7 @@ pub(super) fn content(
                 })
                 .text_size(move || if large.get() { px(44.0) } else { px(16.0) })
                 .text_color(color)
+                })
             }),
         )
         .child(card(link, color, hold, error))
@@ -94,7 +110,7 @@ fn card(
     error: Signal<Option<&'static str>>,
 ) -> impl IntoElement {
     effect(move || {
-        if let Some(link) = link.get() {
+        if let Some(link) = link.get().filter(|link| invite::code_of(link).is_none()) {
             preview::want(link);
         }
     });
@@ -135,6 +151,9 @@ fn card(
 }
 
 fn open(link: String, error: Signal<Option<&'static str>>) {
+    if invite::open(&link) {
+        return;
+    }
     spawn(async move {
         if !open_url(link).await {
             let _ = error.try_set(Some("Không mở được liên kết này."));

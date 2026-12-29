@@ -57,6 +57,8 @@ pub(crate) struct Message {
     pub(crate) reminder: bool,
     /// Shared by pictures sent together.
     pub(crate) album: Option<String>,
+    /// The name of the sticker it shows as.
+    pub(crate) sticker: Option<String>,
 }
 
 /// What a message is in the pictures sent with it.
@@ -93,6 +95,7 @@ impl Message {
             mentions: Vec::new(),
             reminder: false,
             album: None,
+            sticker: None,
         }
     }
 
@@ -132,6 +135,7 @@ impl From<Row> for Message {
             mentions: row.mentions,
             reminder: row.reminder,
             album: row.album,
+            sticker: row.sticker,
         }
     }
 }
@@ -260,6 +264,7 @@ mod tests {
             mentions: Vec::new(),
             reminder: false,
             album: None,
+            sticker: None,
             sender: None,
         }
     }

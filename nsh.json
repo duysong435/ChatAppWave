@@ -7,6 +7,7 @@
   "root": "App",
   "theme": "theme.json",
   "appearance": "system",
+  "schemes": ["chatwave"],
   "fileTypes": [
     {
       "name": "File",

@@ -38,6 +38,8 @@ pub(super) struct Unsent {
     pub(super) mentions: Vec<String>,
     #[serde(default)]
     pub(super) album: Option<String>,
+    #[serde(default)]
+    pub(super) sticker: Option<String>,
     pub(super) created_at: String,
     /// The server said no: only the user sends it again.
     pub(super) refused: bool,
