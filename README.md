@@ -9,10 +9,12 @@ App chat mobile viết bằng Rust trên [Native Shell](https://nsh.dev), server
 3. Chạy:
 
 ```sh
-nsh run --target android   # emulator hoặc máy thật
-nsh run                    # cửa sổ Windows, nhanh khi dev
-cargo test                 # test headless, không cần server
+node build.mjs nsh run --target android   # emulator hoặc máy thật
+node build.mjs nsh run                    # cửa sổ Windows, nhanh khi dev
+node build.mjs cargo test                 # test headless, không cần server
 ```
+
+`build.mjs` xóa các bản build cũ của app trong `target/` rồi chạy lệnh đứng sau. Gọi thẳng `nsh` hay `cargo` vẫn được, chỉ là không dọn. Bản đang dùng và thư viện đã biên dịch được giữ, nên build không chậm đi. Đang có build khác chạy thì không xóa gì.
 
 ## Mã hóa tin nhắn
 
