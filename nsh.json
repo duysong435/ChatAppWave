@@ -7,6 +7,13 @@
   "root": "App",
   "theme": "theme.json",
   "appearance": "system",
+  "fileTypes": [
+    {
+      "name": "File",
+      "extensions": ["jpg", "jpeg", "png", "gif", "webp", "mp4", "pdf", "txt"],
+      "mimeTypes": ["*/*", "text/plain"]
+    }
+  ],
   "capabilities": {
     "network": { "hosts": ["*.supabase.co"] },
     "webview": { "hosts": ["call.chatwave.invalid"], "media": ["microphone", "camera"] },

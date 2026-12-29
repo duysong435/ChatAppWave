@@ -14,7 +14,7 @@ const CHANGES: usize = 200;
 
 /// A message with its sender's name, for people no longer in the group.
 /// The text is stored encrypted: `message_text` opens it for who may read it.
-const MESSAGE: &str = "select=id,seq,conversation_id,sender_id,body:message_text,created_at,deleted_at,reply_to,reactions,attachment,is_event,edited_at,forwarded,expires_at,poll,votes,mentions,reminder,sender:profiles!sender_id(display_name)";
+const MESSAGE: &str = "select=id,seq,conversation_id,sender_id,body:message_text,created_at,deleted_at,reply_to,reactions,attachment,is_event,edited_at,forwarded,expires_at,poll,votes,mentions,reminder,album,sender:profiles!sender_id(display_name)";
 
 const PROFILE: &str = "id,username,display_name,avatar_path";
 
@@ -45,12 +45,12 @@ pub(crate) struct Attachment {
     /// In bytes.
     pub(crate) size: f64,
     pub(crate) mime: String,
-    /// Of a picture, in pixels.
+    /// Of a picture or a video, in pixels.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) width: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) height: Option<f64>,
-    /// Of a voice message, in seconds.
+    /// Of a voice message or a video, in seconds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) duration: Option<f64>,
 }
@@ -58,6 +58,11 @@ pub(crate) struct Attachment {
 impl Attachment {
     pub(crate) fn message_id(&self) -> &str {
         self.path.rsplit('/').next().unwrap_or_default()
+    }
+
+    /// Whether it is a file the app plays: a video some app looked into.
+    pub(crate) fn is_video(&self) -> bool {
+        self.kind == Kind::File && self.mime.starts_with("video/") && self.width.is_some()
     }
 }
 
@@ -81,6 +86,7 @@ pub(crate) fn summary(body: &str, attachment: Option<&Attachment>, poll: Option<
         Some(Attachment { kind: Kind::Image, .. }) if body.is_empty() => "📷 Ảnh".to_owned(),
         Some(Attachment { kind: Kind::Image, .. }) => format!("📷 {body}"),
         Some(Attachment { kind: Kind::Voice, .. }) => "🎤 Tin thoại".to_owned(),
+        Some(video) if video.is_video() => "🎬 Video".to_owned(),
         Some(Attachment { kind: Kind::File, name, .. }) => format!("📎 {name}"),
     }
 }
@@ -239,6 +245,9 @@ pub(crate) struct Row {
     pub(crate) edited_at: Option<String>,
     #[serde(default)]
     pub(crate) forwarded: bool,
+    /// Shared by pictures sent together.
+    #[serde(default)]
+    pub(crate) album: Option<String>,
     /// When it deletes itself.
     #[serde(default)]
     pub(crate) expires_at: Option<String>,
@@ -743,6 +752,8 @@ pub(crate) struct NewMessage<'a> {
     pub(crate) poll: Option<Poll>,
     #[serde(rename = "p_mentions")]
     pub(crate) mentions: &'a [String],
+    #[serde(rename = "p_album")]
+    pub(crate) album: Option<&'a str>,
 }
 
 /// Sends a message; the same `id` again returns the one already stored.

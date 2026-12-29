@@ -36,6 +36,8 @@ pub(super) struct Unsent {
     pub(super) poll: Option<Poll>,
     #[serde(default)]
     pub(super) mentions: Vec<String>,
+    #[serde(default)]
+    pub(super) album: Option<String>,
     pub(super) created_at: String,
     /// The server said no: only the user sends it again.
     pub(super) refused: bool,

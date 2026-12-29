@@ -24,7 +24,7 @@ use nsh_core::{
 use cache::Unsent;
 pub(crate) use drafts::{draft, keep_draft};
 pub(crate) use later::{cancel_scheduled, refresh_scheduled, schedule, scheduled};
-pub(crate) use thread::{Delivery, Message};
+pub(crate) use thread::{Album, Delivery, Message};
 use thread::Thread;
 use words::{EVERYONE, Piece};
 
@@ -57,6 +57,8 @@ pub(crate) struct Quote {
 const RETRY: Duration = Duration::from_secs(5);
 /// "Is typing" is told this often while the user writes, and shown a little
 /// longer after the last time.
+/// The letters a message holds, as the server has it.
+pub(crate) const MAX_LENGTH: usize = 4000;
 const TYPING_EVERY_MS: f64 = 4_000.0;
 const TYPING_SHOWN: Duration = Duration::from_secs(6);
 
@@ -203,6 +205,11 @@ pub(crate) fn message_ids(conversation: &str) -> Vec<String> {
 
 pub(crate) fn message_at(conversation: &str, index: usize) -> Option<Message> {
     chats().with(|chats| chats.threads.get(conversation)?.messages.get(index).cloned())
+}
+
+/// How the message at this place shows with the pictures sent with it.
+pub(crate) fn album_at(conversation: &str, index: usize) -> Album {
+    chats().with(|chats| chats.threads.get(conversation).map_or(Album::No, |thread| thread.album(index)))
 }
 
 pub(crate) fn message(conversation: &str, id: &str) -> Option<Message> {
@@ -673,6 +680,22 @@ pub(crate) fn forward(message: &Message, conversations: &[String]) {
     }
 }
 
+/// Sends what another app shared: each file, then the words.
+pub(crate) fn send_shared(conversations: &[String], text: &str, files: &[(PickedFile, Kind)]) {
+    for conversation in conversations {
+        open_thread(conversation);
+        for kind in [Kind::Image, Kind::File] {
+            let files = files.iter().filter(|(_, of)| *of == kind).map(|(file, _)| file.clone());
+            send_files(conversation, files.collect(), kind, None);
+        }
+        // As much in each as a message holds.
+        let letters: Vec<char> = text.chars().collect();
+        for part in letters.chunks(MAX_LENGTH) {
+            send(conversation, &part.iter().collect::<String>(), None);
+        }
+    }
+}
+
 fn post(conversation: &str, message: Message) {
     let id = message.id.clone();
     with_thread(conversation, |thread| thread.messages.push(message));
@@ -680,8 +703,8 @@ fn post(conversation: &str, message: Message) {
     enqueue(conversation, id);
 }
 
-/// Sends files the user picked, each a message; the first answers
-/// `reply_to`. Whether all could be taken.
+/// Sends files the user picked, each a message, pictures as an album; the
+/// first answers `reply_to`. Whether all could be taken.
 pub(crate) fn send_files(
     conversation: &str,
     files: Vec<PickedFile>,
@@ -689,6 +712,7 @@ pub(crate) fn send_files(
     mut reply_to: Option<String>,
 ) -> bool {
     let mut all = true;
+    let album = (kind == Kind::Image && files.len() > 1).then(|| uuid::Uuid::new_v4().to_string());
     for file in files {
         let bytes = file.data.bytes();
         let draft = Message::draft(session::user_id(), "", None);
@@ -696,13 +720,15 @@ pub(crate) fn send_files(
             all = false;
             continue;
         }
+        let mime = media::video_type(&file.name).filter(|_| kind == Kind::File).unwrap_or(&file.mime);
         let mut attachment =
-            media::describe(conversation, &draft.id, kind, &file.name, &file.mime, bytes.len() as u64);
+            media::describe(conversation, &draft.id, kind, &file.name, mime, bytes.len() as u64);
         if kind == Kind::Image {
             attachment.width = Some(f64::from(file.size.width.0));
             attachment.height = Some(f64::from(file.size.height.0));
         }
-        post(conversation, Message { attachment: Some(attachment), reply_to: reply_to.take(), ..draft });
+        let (attachment, reply_to, album) = (Some(attachment), reply_to.take(), album.clone());
+        post(conversation, Message { attachment, reply_to, album, ..draft });
     }
     all
 }
@@ -798,6 +824,7 @@ fn save_thread(conversation: &str) {
                 votes: m.votes.clone(),
                 mentions: m.mentions.clone(),
                 reminder: m.reminder,
+                album: m.album.clone(),
                 sender: chats.names.get(&m.sender_id).map(|name| SenderName { display_name: name.clone() }),
             })
         }).collect();
@@ -818,6 +845,7 @@ fn save_unsent() {
                 copy_of: m.copy_of.clone(),
                 poll: m.poll,
                 mentions: m.mentions.clone(),
+                album: m.album.clone(),
                 created_at: m.created_at.clone(),
                 refused: m.delivery == Delivery::Failed,
             })
@@ -842,6 +870,7 @@ fn restore() {
             copy_of: unsent.copy_of,
             poll: unsent.poll,
             mentions: unsent.mentions,
+            album: unsent.album,
             delivery: if unsent.refused { Delivery::Failed } else { Delivery::Sending },
             ..Message::draft(session::user_id(), &unsent.body, unsent.reply_to)
         };
@@ -1100,11 +1129,31 @@ async fn until_reached<F: Future<Output = Result<(), ApiError>>>(request: impl F
     }
 }
 
+/// Finds out what the video of a message to be sent is.
+async fn look_into(conversation: &str, id: &str) {
+    let unsent = chats().with_untracked(|chats| {
+        let message = chats.threads.get(conversation)?.messages.iter().find(|m| m.id == id)?;
+        message.attachment.clone().filter(|_| message.seq.is_none())
+    });
+    let Some(attachment) = unsent else {
+        return;
+    };
+    if let Some(video) = media::looked_at(&attachment).await {
+        with_thread(conversation, |thread| {
+            if let Some(message) = thread.messages.iter_mut().find(|m| m.id == id) {
+                message.attachment = Some(video);
+            }
+        });
+        save_unsent();
+    }
+}
+
 /// Sends one message, again and again while the server cannot be reached: the
 /// ones after it wait, so that they arrive in the order they were written.
 async fn deliver(conversation: &str, id: &str) {
     let mut faults = 0;
     let mut uploaded = false;
+    look_into(conversation, id).await;
     loop {
         let unsent = chats().with_untracked(|chats| {
             let messages = &chats.threads.get(conversation)?.messages;
@@ -1133,6 +1182,7 @@ async fn deliver(conversation: &str, id: &str) {
                 forwarded: message.forwarded,
                 poll: message.poll,
                 mentions: &message.mentions,
+                album: message.album.as_deref(),
             };
             db::send_message(&token, &new).await
         }
@@ -1141,7 +1191,7 @@ async fn deliver(conversation: &str, id: &str) {
             Ok(row) => {
                 // Pictures and voices show from the device; files do not.
                 match &row.attachment {
-                    Some(file) if file.kind == Kind::File => media::forget(id),
+                    Some(file) if file.kind == Kind::File && !file.is_video() => media::forget(id),
                     // A forwarded one could not be fetched before it was there.
                     Some(file) => media::want_again(file),
                     None => {}

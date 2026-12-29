@@ -4,7 +4,10 @@ use std::collections::BTreeMap;
 
 use nsh_core::prelude::SharedString;
 
-use crate::supabase::db::{Attachment, Poll, Row};
+use crate::{
+    supabase::db::{Attachment, Kind, Poll, Row},
+    ui,
+};
 
 /// How far before the cursor a sync starts: two messages stored at the same
 /// moment can become visible in the other order than their numbers.
@@ -52,6 +55,19 @@ pub(crate) struct Message {
     pub(crate) mentions: Vec<String>,
     /// The user's own words, which it was time to be told of.
     pub(crate) reminder: bool,
+    /// Shared by pictures sent together.
+    pub(crate) album: Option<String>,
+}
+
+/// What a message is in the pictures sent with it.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Album {
+    /// It stands alone.
+    No,
+    /// It shows in the album of a later one.
+    Within,
+    /// The last one, which shows them all: their ids, in order.
+    Whole(Vec<String>),
 }
 
 impl Message {
@@ -76,7 +92,20 @@ impl Message {
             votes: BTreeMap::new(),
             mentions: Vec::new(),
             reminder: false,
+            album: None,
         }
+    }
+
+    /// Whether `next` shows in one album with this one before it.
+    fn joins(&self, next: &Self) -> bool {
+        let picture =
+            |m: &Self| !m.recalled && m.attachment.as_ref().is_some_and(|file| file.kind == Kind::Image);
+        self.album.is_some()
+            && self.album == next.album
+            && self.sender_id == next.sender_id
+            && picture(self)
+            && picture(next)
+            && ui::day(&self.created_at) == ui::day(&next.created_at)
     }
 }
 
@@ -102,6 +131,7 @@ impl From<Row> for Message {
             votes: row.votes,
             mentions: row.mentions,
             reminder: row.reminder,
+            album: row.album,
         }
     }
 }
@@ -122,6 +152,21 @@ pub(crate) fn resume_after(cursor: i64) -> i64 {
 }
 
 impl Thread {
+    /// How the message at this place shows with those around it.
+    pub(crate) fn album(&self, index: usize) -> Album {
+        let joined = |at: usize| match (self.messages.get(at), self.messages.get(at + 1)) {
+            (Some(message), Some(next)) => message.joins(next),
+            _ => false,
+        };
+        if joined(index) {
+            return Album::Within;
+        }
+        let first = (0..index).rev().take_while(|at| joined(*at)).last();
+        first.map_or(Album::No, |first| {
+            Album::Whole(self.messages[first..=index].iter().map(|m| m.id.clone()).collect())
+        })
+    }
+
     /// What was kept on the device, to show until the first sync.
     pub(crate) fn copy(rows: Vec<Row>) -> Self {
         let mut thread = Self::default();
@@ -214,8 +259,39 @@ mod tests {
             votes: BTreeMap::new(),
             mentions: Vec::new(),
             reminder: false,
+            album: None,
             sender: None,
         }
+    }
+
+    #[test]
+    fn pictures_sent_together_show_as_one() {
+        let picture = |id: &str, seq: i64, album: Option<&str>| Row {
+            attachment: Some(crate::media::describe("c", id, Kind::Image, "a.jpg", "image/jpeg", 1)),
+            album: album.map(str::to_owned),
+            ..row(id, seq)
+        };
+        let mut thread = Thread::default();
+        thread.merge(vec![
+            picture("a", 1, Some("x")),
+            picture("b", 2, Some("x")),
+            picture("c", 3, Some("x")),
+            picture("d", 4, Some("y")),
+            row("e", 5),
+            picture("f", 6, None),
+            picture("g", 7, None),
+        ]);
+        let whole = |ids: &[&str]| Album::Whole(ids.iter().map(|id| (*id).to_owned()).collect());
+        assert_eq!(thread.album(0), Album::Within);
+        assert_eq!(thread.album(1), Album::Within);
+        assert_eq!(thread.album(2), whole(&["a", "b", "c"]));
+        assert!((3..8).all(|at| thread.album(at) == Album::No));
+        // One that is taken back shows as that, between the others.
+        thread.messages[1].recalled = true;
+        assert!((0..3).all(|at| thread.album(at) == Album::No));
+        thread.messages[1].recalled = false;
+        thread.messages.remove(0);
+        assert_eq!(thread.album(1), whole(&["b", "c"]));
     }
 
     fn ids(thread: &Thread) -> Vec<&str> {

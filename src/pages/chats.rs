@@ -251,6 +251,7 @@ fn row(
         .on_long_press(move || {
             if let Some(of) = conversation.get_untracked() {
                 dismiss_keyboard();
+                haptic(Haptic::Impact(HapticImpact::Medium));
                 ui::attempt(busy, problem, manage(of));
             }
         })

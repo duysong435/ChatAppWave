@@ -21,6 +21,8 @@ pub(crate) enum Route {
     PickFriends(Option<String>),
     /// Where to send this message on to: its conversation and id.
     Forward(String, String),
+    /// Who gets what another app shared.
+    Share,
     /// A new poll in this group.
     NewPoll(String),
     /// A message to this conversation for later, which begins with this text.
@@ -29,6 +31,8 @@ pub(crate) enum Route {
     Search(String),
     /// The picture of this message.
     Picture(Attachment),
+    /// The video of this message.
+    Video(Attachment),
     Room(String),
     Details(String),
     /// The colors of this conversation.
@@ -52,7 +56,9 @@ impl Route {
             | Self::Contacts
             | Self::Theme
             | Self::Devices
-            | Self::Picture(_) => None,
+            | Self::Share
+            | Self::Picture(_)
+            | Self::Video(_) => None,
             Self::PickFriends(id) => id.as_ref(),
             Self::Room(id) | Self::Details(id) | Self::Search(id) | Self::NewPoll(id) | Self::Look(id) | Self::Wallpaper(id) => Some(id),
             Self::Files(id, _) | Self::Forward(id, _) | Self::Schedule(id, _) => Some(id),

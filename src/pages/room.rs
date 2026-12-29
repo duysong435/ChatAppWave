@@ -20,7 +20,7 @@ use compose::{Composer, Editing, composer, stop_editing};
 
 use crate::{
     call,
-    chat::{self, Delivery, Message},
+    chat::{self, Album, Delivery, Message},
     icons,
     look::Look,
     nav::{self, Route},
@@ -696,7 +696,16 @@ fn bubble(
     let forwarded = move || message.with(|m| m.as_ref().is_some_and(|m| m.forwarded && !m.recalled));
     let poll_in = conversation.clone();
     let read = computed(move || chat::read_by_peer(&read_in, at.index()));
-    let day = computed(move || chat::starts_day(&day_in, at.index()));
+    // Pictures sent together show at the last of them; the others are empty.
+    let album_in = conversation.clone();
+    let album = computed(move || chat::album_at(&album_in, at.index()));
+    let within = move || album.with(|album| *album == Album::Within);
+    let pictures = computed(move || {
+        album.with(|album| if let Album::Whole(pictures) = album { pictures.clone() } else { Vec::new() })
+    });
+    let is_album = move || pictures.with(|pictures| !pictures.is_empty());
+    let first = move || at.index().saturating_sub(pictures.with(Vec::len).saturating_sub(1));
+    let day = computed(move || if within() { None } else { chat::starts_day(&day_in, first()) });
     // Messages of one person in a row stand together: only the first says who
     // it is, only the last has their picture and the corner that points there.
     let (run_in, last_in) = (conversation.clone(), conversation.clone());
@@ -708,7 +717,7 @@ fn bubble(
         };
         let index = at.index();
         let follows = day.with(Option::is_none)
-            && index.checked_sub(1).is_some_and(|before| same(chat::message_at(&run_in, before)));
+            && first().checked_sub(1).is_some_and(|before| same(chat::message_at(&run_in, before)));
         let goes_on = chat::starts_day(&run_in, index + 1).is_none() && same(chat::message_at(&run_in, index + 1));
         (follows, goes_on)
     });
@@ -718,39 +727,45 @@ fn bubble(
     });
     let author_name = move || author.with(|author| author.as_ref().map(|(_, name)| name.clone()).unwrap_or_default());
     let quote = computed(move || {
-        let answered = message.with(|m| m.as_ref().filter(|m| !m.recalled).and_then(|m| m.reply_to.clone()));
+        // Of an album, the first one answers.
+        let answered = match pictures.with(|pictures| pictures.first().cloned()) {
+            Some(first) => chat::message(&quote_in, &first).and_then(|m| m.reply_to),
+            None => message.with(|m| m.as_ref().filter(|m| !m.recalled).and_then(|m| m.reply_to.clone())),
+        };
         answered.map(|id| quoted(&quote_in, &id))
     });
     // A picture alone fills its bubble.
     let framed = move || {
-        file.with(|f| f.as_ref().is_some_and(|f| f.kind == Kind::Image)) && !wordy()
+        file.with(|f| f.as_ref().is_some_and(|f| f.kind == Kind::Image || f.is_video())) && !wordy()
             && !forwarded()
             && quote.with(Option::is_none)
     };
     let reactions = computed(move || {
+        // In an album they are on the pictures.
+        if is_album() {
+            return String::new();
+        }
         message.with(|m| m.as_ref().map(|m| counted(&m.reactions)).unwrap_or_default())
     });
     let found = computed(move || {
         let found = shared.found.get();
-        found.is_some() && message.with(|m| m.as_ref().map(|m| &m.id) == found.as_ref())
+        found.is_some_and(|found| {
+            message.with(|m| m.as_ref().is_some_and(|m| m.id == found))
+                || pictures.with(|pictures| pictures.contains(&found))
+        })
     });
     let large = computed(move || message.with(|m| m.as_ref().is_some_and(words::is_large)));
     let frame = element_ref();
     let failed = move || message.with(|m| m.as_ref().is_some_and(|m| m.delivery == Delivery::Failed));
     let hold = move || {
         if let Some(message) = message.get_untracked().filter(|m| !m.recalled && !m.is_event) {
-            spawn(async move {
-                let Some(at) = frame.measure().await else {
-                    return;
-                };
-                let bubble = Bounds { origin: at.page, size: at.frame.size };
-                let _ = shared.menu.try_set(Some(actions::Menu { message, bubble }));
-            });
+            open_menu(message, frame, shared.menu);
         }
     };
+    let grid_in = conversation.clone();
     view()
         .px_2()
-        .pt(move || if run.get().0 { px(2.0) } else { px(8.0) })
+        .pt(move || if within() { px(0.0) } else if run.get().0 { px(2.0) } else { px(8.0) })
         .pb(move || if at.index() + 1 == chat::message_count(&last_in) { px(6.0) } else { px(0.0) })
         .bg(move || if found.get() { shared.look.get().strong().opacity(0.18) } else { AdaptiveColor::TRANSPARENT })
         .style_with(move |s| match (event.get(), mine.get()) {
@@ -787,7 +802,8 @@ fn bubble(
                 })
             })
         }))
-        .child(when(move || !event.get(), move || {
+        .child(when(move || !event.get() && !within(), move || {
+            let grid_in = grid_in.clone();
             let poll_in = poll_in.clone();
             // The corner on the writer's side.
             let corner = move |theirs: bool, joined: bool| {
@@ -875,7 +891,12 @@ fn bubble(
                                             )
                                     },
                                 ))
-                                .child(attachment::content(file, mine, shared.look))
+                                .child(
+                                    when(is_album, move || {
+                                        attachment::album(grid_in.clone(), pictures, shared.menu, shared.error)
+                                    })
+                                    .otherwise(move || attachment::content(file, mine, shared.look)),
+                                )
                                 .child(poll::content(poll_in, message, mine, hold, shared.error))
                                 .child(
                                     view()
@@ -930,6 +951,18 @@ fn bubble(
                         )),
                 )
         }))
+}
+
+/// What can be done with a message, over the page, beside where it is shown.
+fn open_menu(message: Message, shown: ElementRef, menu: Signal<Option<actions::Menu>>) {
+    haptic(Haptic::Impact(HapticImpact::Medium));
+    spawn(async move {
+        let Some(at) = shown.measure().await else {
+            return;
+        };
+        let bubble = Bounds { origin: at.page, size: at.frame.size };
+        let _ = menu.try_set(Some(actions::Menu { message, bubble }));
+    });
 }
 
 /// The size of the picture beside what somebody wrote in a group.

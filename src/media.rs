@@ -5,6 +5,10 @@ mod player;
 #[cfg_attr(target_os = "android", path = "media/recorder_android.rs")]
 #[cfg_attr(not(target_os = "android"), path = "media/recorder_none.rs")]
 pub(crate) mod recorder;
+#[cfg_attr(target_os = "android", path = "media/video_android.rs")]
+#[cfg_attr(not(target_os = "android"), path = "media/video_none.rs")]
+mod system;
+mod video;
 
 use std::{collections::HashMap, fs, path::PathBuf, time::SystemTime};
 
@@ -26,6 +30,9 @@ use crate::{
 pub(crate) const MAX_BYTES: u64 = 25 * 1024 * 1024;
 /// What is kept on the device; the files used longest ago go first.
 const KEPT_BYTES: u64 = 200 * 1024 * 1024;
+/// Videos up to this size are fetched when they are seen, larger ones when
+/// they are played.
+const VIDEO_AT_ONCE: f64 = 5.0 * 1024.0 * 1024.0;
 /// Files fetched at the same time.
 const FETCHERS: usize = 3;
 
@@ -41,6 +48,8 @@ pub(crate) enum File {
 struct Files {
     /// By message id.
     known: HashMap<String, File>,
+    /// The pictures of videos, by message id; `None`: none can be made.
+    posters: HashMap<String, Option<String>>,
     wanted: Option<Sender<Attachment>>,
 }
 
@@ -79,6 +88,55 @@ pub(crate) fn want(attachment: &Attachment) {
         set(id, File::Loading);
         let _ = wanted.try_send(attachment.clone());
     }
+}
+
+/// Has a video that is seen fetched, unless it is a large one.
+pub(crate) fn want_seen(video: &Attachment) {
+    if video.size <= VIDEO_AT_ONCE || path(video.message_id()).is_some_and(|path| path.exists()) {
+        want(video);
+    }
+}
+
+/// Whether somebody asked for a message's file (tracked where it is read).
+pub(crate) fn asked(attachment: &Attachment) -> bool {
+    files().with(|files| files.known.contains_key(attachment.message_id()))
+}
+
+/// The picture of a video, once it is here (tracked where it is read).
+pub(crate) fn poster(video: &Attachment) -> Option<String> {
+    files().with(|files| files.posters.get(video.message_id()).cloned()).flatten()
+}
+
+/// Has the picture of a video that is here made, once.
+pub(crate) async fn make_poster(video: Attachment) {
+    let id = video.message_id();
+    let File::Here(file) = untracked(|| file(&video)) else {
+        return;
+    };
+    if files().with_untracked(|files| files.posters.contains_key(id)) {
+        return;
+    }
+    files().update(|files| {
+        files.posters.insert(id.to_owned(), None);
+    });
+    let made = video::poster(file.into()).await.map(|path| path.to_string_lossy().into_owned());
+    files().update(|files| {
+        files.posters.insert(id.to_owned(), made);
+    });
+}
+
+/// `attachment` with what its video is, when it is one not yet looked at.
+pub(crate) async fn looked_at(attachment: &Attachment) -> Option<Attachment> {
+    if attachment.kind != Kind::File || !attachment.mime.starts_with("video/") || attachment.width.is_some() {
+        return None;
+    }
+    let clip = video::probe(path(attachment.message_id())?).await?;
+    Some(Attachment {
+        width: Some(clip.width),
+        height: Some(clip.height),
+        duration: Some(clip.seconds),
+        ..attachment.clone()
+    })
 }
 
 fn set(id: &str, file: File) {
@@ -130,15 +188,15 @@ pub(crate) fn want_again(attachment: &Attachment) {
 pub(crate) fn forget(id: &str) {
     files().update(|files| {
         files.known.remove(id);
+        files.posters.remove(id);
     });
-    if let Some(path) = path(id) {
-        let _ = fs::remove_file(path);
-    }
+    discard(id);
 }
 
 /// Removes a file that no message has.
 pub(crate) fn discard(id: &str) {
     if let Some(path) = path(id) {
+        let _ = fs::remove_file(video::poster_of(&path));
         let _ = fs::remove_file(path);
     }
 }
@@ -237,6 +295,19 @@ fn trim(unsent: &[String]) {
             let _ = fs::remove_file(path);
         }
     }
+}
+
+/// The type of a video, from its name: its first bytes look like a picture's
+/// to `mime_for_file`, as those of an iPhone's photos begin the same.
+pub(crate) fn video_type(name: &str) -> Option<&'static str> {
+    Some(match name.rsplit_once('.')?.1.to_ascii_lowercase().as_str() {
+        "mp4" | "m4v" => "video/mp4",
+        "mov" => "video/quicktime",
+        "webm" => "video/webm",
+        "3gp" => "video/3gpp",
+        "mkv" => "video/x-matroska",
+        _ => return None,
+    })
 }
 
 /// A new file for a message: what the server is told of it.

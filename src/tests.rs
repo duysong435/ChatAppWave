@@ -7,6 +7,7 @@ use nsh_core::{
     image::ImageData,
     picker::{FilePickRequest, PickFuture, PickRequest, PickedFile, PickerBackend},
     platform::Os,
+    url_scheme::AppLinks,
 };
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::{DialogAnswer, DragOptions, Headless, MemoryStorage, StubNetwork, StubResponse};
@@ -100,7 +101,8 @@ fn launch_against(
         storage: Some(storage),
         data_dir: folder.map(|folder| folder.0.clone()),
         picker: Some(Arc::new(Picks)),
-        ..EngineConfig::new(Root::of::<crate::App>())
+        // As `fileTypes` of nsh.json has it.
+        ..EngineConfig::new(Root::of::<crate::App>().links(AppLinks::new(vec!["file".to_owned()], Vec::new())))
     };
     config.environment.os = os;
     let mut app = Headless::start(config).unwrap();
@@ -697,7 +699,7 @@ fn files_of_others_show_and_signing_out_removes_them() -> Result<(), String> {
 
 fn pick(app: &mut Headless, what: &'static str) -> Result<(), String> {
     choose(app, what);
-    app.press("role:button[Gửi ảnh hoặc file]")
+    app.press("role:button[Gửi ảnh, video hoặc file]")
 }
 
 #[test]
@@ -1234,6 +1236,97 @@ fn a_file_sent_on_is_copied_on_the_server() -> Result<(), String> {
     app.wait_for("Đã chuyển tiếp")
 }
 
+#[test]
+fn what_another_app_shares_is_sent_on() -> Result<(), String> {
+    let folder = Folder::new();
+    // One of the system's copies, and one that is too large.
+    let copies = folder.0.join("nsh-shared-files");
+    std::fs::create_dir_all(&copies).unwrap();
+    let (fits, large) = (copies.join("thư.txt"), copies.join("phim.bin"));
+    std::fs::write(&fits, "nội dung").unwrap();
+    std::fs::File::create(&large).unwrap().set_len(26 * 1024 * 1024).unwrap();
+    let routes = [LIST, FRIENDS, READ, HISTORY, ("POST /storage/v1/object/media/*", 503, "{}")];
+    let mut app = launch_with(signed_in(), &routes, Some(&folder));
+    app.wait_for("Lan")?;
+    for file in [&fits, &large] {
+        app.open_with_url(&format!("file:///{}", file.to_string_lossy().replace('\\', "/").trim_start_matches('/')))?;
+    }
+    app.wait_for("text:thư.txt")?;
+    app.wait_for("1 file không gửi được: rỗng, hoặc lớn hơn 25 MB.")?;
+    assert!(!large.exists());
+    app.press("role:button[Lan]")?;
+    app.press("role:button[Gửi đến 1 nơi]")?;
+    // Its room, with the file on its way.
+    app.wait_for("Khỏe không?")?;
+    app.wait_for("text:thư.txt")?;
+    assert!(!fits.exists(), "the message has its own");
+    Ok(())
+}
+
+#[test]
+fn a_shared_video_is_looked_into_and_played() -> Result<(), String> {
+    let folder = Folder::new();
+    let clip = folder.0.join("phim.mp4");
+    // As a phone's camera begins one.
+    std::fs::write(&clip, b"\0\0\0\x18ftypmp42\0\0\0\0isommp42").unwrap();
+    let routes = [LIST, FRIENDS, READ, HISTORY, ("POST /storage/v1/object/chat-media/*", 503, "{}")];
+    let mut app = launch_with(signed_in(), &routes, Some(&folder));
+    app.wait_for("Lan")?;
+    app.open_with_url(&format!("file:///{}", clip.to_string_lossy().replace('\\', "/").trim_start_matches('/')))?;
+    app.wait_for("text:phim.mp4")?;
+    app.press("role:button[Lan]")?;
+    app.press("role:button[Gửi đến 1 nơi]")?;
+    // Its length, instead of its name.
+    app.wait_for("text:0:12")?;
+    assert!(clip.exists(), "not a copy of the system's");
+    app.press("text:0:12")?;
+    app.wait_for("text:Video")?;
+    app.back()
+}
+
+#[test]
+fn a_large_video_is_fetched_when_it_is_played() -> Result<(), String> {
+    let folder = Folder::new();
+    let video = r#","attachment":{"kind":"file","path":"c1/00000000-0000-4000-8000-000000000001","name":"a.mp4","size":10485760,"mime":"video/mp4","width":640,"height":360,"duration":65}"#;
+    let rows = history(&[message("00000000-0000-4000-8000-000000000001", 1, "u2", "", &in_seconds(-90), video)]);
+    let routes = [LIST, FRIENDS, READ, ("GET /rest/v1/messages*", 200, &*rows), ("GET /storage/v1/object/authenticated/*", 404, "{}")];
+    let mut app = launch_with(signed_in(), &routes, Some(&folder));
+    app.wait_for("Lan")?;
+    app.press("Lan")?;
+    app.wait_for("text:1:05 · 10,0 MB")?;
+    app.press("text:1:05 · 10,0 MB")?;
+    app.wait_for("Không tải được video.")
+}
+
+#[test]
+fn pictures_sent_together_are_one_album() -> Result<(), String> {
+    let folder = Folder::new();
+    let picture = |n: i64, more: &str| {
+        let id = format!("00000000-0000-4000-8000-00000000000{n}");
+        let more = format!(
+            r#","album":"00000000-0000-4000-8000-0000000000aa","attachment":{{"kind":"image","path":"c1/{id}","name":"a.jpg","size":10,"mime":"image/jpeg","width":4,"height":3}}{more}"#
+        );
+        message(&id, n, "u2", "", "2026-12-28T10:00:00+00:00", &more)
+    };
+    let rows = history(&[picture(3, ""), picture(2, r#","reactions":{"me":"❤️"}"#), picture(1, "")]);
+    let routes = [
+        LIST, FRIENDS, READ, ("GET /rest/v1/messages*", 200, &*rows),
+        ("GET /storage/v1/object/authenticated/*", 404, "{}"),
+    ];
+    let mut app = launch_with(signed_in(), &routes, Some(&folder));
+    app.wait_for("Lan")?;
+    app.press("Lan")?;
+    app.wait_for("text:Tải lại >> nth=2")?;
+    // One time for all, and the reaction on its own picture.
+    assert_eq!(app.screen().count("text:Tải lại")?, 3);
+    let hour = crate::ui::hour("2026-12-28T10:00:00+00:00");
+    assert_eq!(app.screen().count(&format!("text:{hour}"))?, 1);
+    assert_eq!(app.screen().count("text:❤️")?, 1);
+    // What is done with a picture is done with that one alone.
+    app.long_press("text:❤️")?;
+    app.wait_for("role:button[Trả lời]")
+}
+
 fn with_saved() -> String {
     let saved = r#",{"id":"s1","is_group":false,"title":"Tin nhắn đã lưu","is_owner":false,"member_count":1,"peer_id":null,"peer_read_seq":null,"last_body":"mua sữa","last_deleted":false,"last_sender_id":"me","last_sender_name":"Tôi","last_at":"2026-12-28T08:00:00+00:00","unread":0,"is_saved":true}]"#;
     format!("{}{saved}", CONVERSATIONS.strip_suffix(']').unwrap())
@@ -1288,7 +1381,7 @@ fn a_poll_is_asked_in_a_group() -> Result<(), String> {
     let mut app = start(true, &[LIST, FRIENDS, READ, IN_GROUP, HISTORY, ("POST /rest/v1/rpc/send_message", 503, "{}")]);
     open_group(&mut app)?;
     choose(&mut app, "Bình chọn");
-    app.press("role:button[Gửi ảnh hoặc file]")?;
+    app.press("role:button[Gửi ảnh, video hoặc file]")?;
     app.type_text("text:Câu hỏi", "Ăn gì?")?;
     app.type_text("text:Lựa chọn 1", "Phở")?;
     app.press("role:button[Thêm lựa chọn]")?;
@@ -1524,7 +1617,7 @@ fn a_draft_becomes_a_message_for_later() -> Result<(), String> {
     open_lan(&mut app)?;
     app.type_text("text:Nhắn tin", "Mai nhé")?;
     choose(&mut app, "Hẹn giờ gửi");
-    app.press("role:button[Gửi ảnh hoặc file]")?;
+    app.press("role:button[Gửi ảnh, video hoặc file]")?;
     app.wait_for("Mai nhé")?;
     app.press("role:button[Sáng mai 8:00]")?;
     app.press("role:button[Thêm giờ]")?;
@@ -1542,7 +1635,7 @@ fn too_many_messages_for_later_are_refused() -> Result<(), String> {
     open_lan(&mut app)?;
     app.type_text("text:Nhắn tin", "Mai nhé")?;
     choose(&mut app, "Hẹn giờ gửi");
-    app.press("role:button[Gửi ảnh hoặc file]")?;
+    app.press("role:button[Gửi ảnh, video hoặc file]")?;
     app.press("role:button[Sáng mai 8:00]")?;
     app.press("role:button[Gửi lúc 08:00, ngày mai]")?;
     app.wait_for("Bạn có quá nhiều tin đang hẹn giờ. Hủy bớt rồi thử lại.")?;

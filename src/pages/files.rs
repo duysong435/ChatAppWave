@@ -186,7 +186,11 @@ fn line(
     }
     let length = ui::clock(attachment.duration.unwrap_or(0.0));
     let title = if voice { format!("Tin thoại {length}") } else { attachment.name.clone() };
-    let icon = if voice { icons::MICROPHONE } else { icons::FILE_TEXT };
+    let icon = match &attachment {
+        _ if voice => icons::MICROPHONE,
+        file if file.is_video() => icons::VIDEO_CAMERA_FILL,
+        _ => icons::FILE_TEXT,
+    };
     let sender = match &row.sender {
         Some(sender) if row.sender_id != session::user_id() => {
             untracked(|| people::nickname(&row.sender_id)).unwrap_or_else(|| sender.display_name.clone())

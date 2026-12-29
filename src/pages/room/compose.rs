@@ -4,6 +4,7 @@ use std::{cell::Cell, rc::Rc, time::Duration};
 
 use nsh_base::{alert_dialog, button, theme};
 use nsh_core::{
+    file_dialog::FileFilter,
     geometry::DevicePixels,
     picker::{FilePickRequest, PickRequest},
     platform::Lifecycle,
@@ -110,7 +111,7 @@ fn write_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
             move || editing.with(Option::is_none),
             move || {
                 let conversation = conversation.clone();
-                round_button(icons::PLUS, "Gửi ảnh hoặc file", look, move || {
+                round_button(icons::PLUS, "Gửi ảnh, video hoặc file", look, move || {
                     spawn(attach(conversation.clone(), state));
                 })
             },
@@ -191,7 +192,7 @@ fn round_button(
 
 /// Lets the user pick pictures or files, and sends them.
 async fn attach(conversation: SharedString, Composer { reply, error, is_group, is_saved, .. }: Composer) {
-    let mut menu = alert_dialog().title("Gửi").action_sheet().action("image", "Ảnh").action("file", "File");
+    let mut menu = alert_dialog().title("Gửi").action_sheet().action("image", "Ảnh").action("video", "Video").action("file", "File");
     if is_group.get_untracked() {
         menu = menu.action("poll", "Bình chọn");
     }
@@ -208,6 +209,11 @@ async fn attach(conversation: SharedString, Composer { reply, error, is_group, i
         }
         Some("file") => {
             let request = FilePickRequest::new(true, MAX_FILES).max_size(media::MAX_BYTES);
+            (pick_files(request).await, Kind::File)
+        }
+        Some("video") => {
+            let videos = FileFilter::new("Video", ["mp4", "m4v", "mov", "webm", "3gp", "mkv"]);
+            let request = FilePickRequest::new(true, MAX_FILES).max_size(media::MAX_BYTES).filter(videos);
             (pick_files(request).await, Kind::File)
         }
         Some("poll") => {

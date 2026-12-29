@@ -17,6 +17,7 @@ mod preview;
 mod push;
 mod quiet;
 mod session;
+mod share;
 mod supabase;
 #[cfg(test)]
 mod tests;
@@ -67,6 +68,7 @@ fn SignedIn() -> impl IntoElement {
     push::run();
     devices::run();
     call::run();
+    share::run();
     view().flex_1().child(pages_stack()).child(call::screen())
 }
 
@@ -84,7 +86,9 @@ fn pages_stack() -> impl IntoElement {
                 Route::Devices => pages::devices(),
                 Route::Search(conversation) => pages::search(conversation),
                 Route::Picture(message) => pages::picture(message),
+                Route::Video(message) => pages::video(message),
                 Route::Forward(conversation, message) => pages::forward(&conversation, &message),
+                Route::Share => pages::shared(),
                 Route::NewPoll(conversation) => pages::new_poll(conversation),
                 Route::Schedule(conversation, text) => pages::schedule(conversation, text),
                 Route::PickFriends(group) => pages::pick_friends(group),

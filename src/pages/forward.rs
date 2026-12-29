@@ -1,4 +1,4 @@
-//! Choosing where a message is sent on to.
+//! Choosing where a message is sent on to, or what another app shared.
 
 use std::collections::BTreeSet;
 
@@ -6,14 +6,44 @@ use nsh_base::{button, theme};
 use nsh_core::{element::NavPage, prelude::*};
 
 use super::chats::plain;
-use crate::{chat, icons, nav, ui};
+use crate::{chat, icons, nav::{self, Route}, share, ui};
 
 pub(crate) fn forward(from: &str, id: &str) -> NavPage {
-    let page = ui::page().title("Chuyển tiếp").header(ui::header("Chuyển tiếp", true));
     let Some(message) = untracked(|| chat::message(from, id)) else {
-        return page;
+        return ui::page().title("Chuyển tiếp").header(ui::header("Chuyển tiếp", true));
     };
     let says = chat::summary(&message).replace('\n', " ");
+    choose("Chuyển tiếp", ui::hint(says).number_of_lines(2), move |to| {
+        chat::forward(&message, &to);
+        nav::pop();
+    })
+}
+
+/// Who gets what another app shared.
+pub(crate) fn shared() -> NavPage {
+    // Not sent: nothing of it stays.
+    cleanup(share::forget);
+    let words = view()
+        .child(ui::hint(share::says).number_of_lines(3))
+        .child(when(
+            || share::unfit() > 0,
+            || text(|| format!("{} file không gửi được: rỗng, hoặc lớn hơn 25 MB.", share::unfit()))
+                .text_sm()
+                .text_color(move || theme().destructive),
+        ));
+    choose("Gửi đến", words, |to| {
+        let (text, files) = share::take();
+        chat::send_shared(&to, &text, &files);
+        match to.as_slice() {
+            [one] => nav::replace_all(Route::Room(one.clone())),
+            _ => nav::pop(),
+        }
+    })
+}
+
+/// A page to choose conversations on, under `what` they get.
+fn choose(title: &'static str, what: impl IntoElement, send: impl Fn(Vec<String>) + 'static) -> NavPage {
+    let page = ui::page().title(title).header(ui::header(title, true));
     let query = signal(String::new());
     let picked = signal(BTreeSet::<String>::new());
     let shown = computed(move || {
@@ -26,13 +56,11 @@ pub(crate) fn forward(from: &str, id: &str) -> NavPage {
     });
     let submit = move || {
         dismiss_keyboard();
-        let to: Vec<String> = picked.get_untracked().into_iter().collect();
-        chat::forward(&message, &to);
-        nav::pop();
+        send(picked.get_untracked().into_iter().collect());
     };
     page.child(ui::scroll_body(
         view()
-            .child(ui::hint(says).number_of_lines(2))
+            .child(what)
             .child(ui::search_field("Tìm người hoặc nhóm", query))
             .child(ui::primary_button(
                 move || match picked.with(BTreeSet::len) {

@@ -59,6 +59,9 @@ Các máy nối thẳng với nhau bằng WebRTC, chạy trong web view (`src/ca
 ## Nhắn tin
 
 - **Sửa tin**: tin chữ của mình, trong 48 giờ sau khi gửi; hiện "Đã sửa". Tin chuyển tiếp, file và bình chọn không sửa được.
+- **Ảnh gửi cùng lúc** thành một album: mỗi ảnh vẫn là một tin riêng (thả cảm xúc, trả lời, thu hồi từng ảnh), các tin mang cùng `messages.album`. App bản cũ hiện từng ảnh một.
+- **Video**: tối đa 25 MB, không nén lại. Máy chủ lưu như file, thêm kích thước và thời lượng do điện thoại người gửi đọc (`src/media/video_android.rs`); video không đọc được thì gửi như file thường. Video đến 5 MB tự tải khi hiện ra, lớn hơn thì bấm mới tải; phải tải xong mới xem được.
+- **Nhận chia sẻ**: chữ, liên kết và file từ nút Chia sẻ của app khác (Android). Khai báo ở `fileTypes` trong `nsh.json`, code ở `src/share.rs`.
 - **Chuyển tiếp**: file được chép ngay trên máy chủ, không tải về điện thoại.
 - **Tin nhắn đã lưu**: cuộc trò chuyện chỉ có mình, mở từ tab Tài khoản hoặc "Lưu lại" khi nhấn giữ một tin.
 - **Bình chọn** (trong nhóm): 2 đến 10 lựa chọn, chọn một hoặc nhiều. Ai cũng đổi hoặc bỏ phiếu được cho đến khi người tạo kết thúc. Máy chủ lưu ai chọn gì; câu hỏi và lựa chọn được mã hóa như tin thường.
@@ -88,6 +91,7 @@ Các máy nối thẳng với nhau bằng WebRTC, chạy trong web view (`src/ca
 | `supabase/functions/push/` | Gửi thông báo qua Firebase |
 | `src/call.rs`, `src/call/` | Cuộc gọi: trạng thái, chuông, màn hình, trang WebRTC |
 | `src/media.rs`, `src/media/` | File trên máy, tải lên, ghi âm, phát tin thoại |
+| `src/share.rs` | Nhận những gì app khác chia sẻ |
 | `src/people.rs` | Bạn bè, lời mời, chặn, ai đang online, ảnh đại diện |
 | `src/pages/`, `src/ui.rs` | Các màn hình và control dùng chung |
 | `supabase/migrations/` | Bảng, RLS, RPC |
