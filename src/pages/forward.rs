@@ -74,7 +74,8 @@ fn choose(title: &'static str, what: impl IntoElement, send: impl Fn(Vec<String>
     ))
 }
 
-fn row(id: String, picked: Signal<BTreeSet<String>>) -> impl IntoElement {
+/// A conversation to choose or not.
+pub(super) fn row(id: String, picked: Signal<BTreeSet<String>>) -> impl IntoElement {
     let (asked, of) = (id.clone(), id.clone());
     let conversation = computed(move || chat::conversation(&asked));
     let chosen = computed(move || picked.with(|picked| picked.contains(&of)));

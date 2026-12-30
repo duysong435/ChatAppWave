@@ -29,7 +29,7 @@ use thread::Thread;
 use words::{EVERYONE, Piece};
 
 use crate::{
-    call,
+    call, labels,
     look::Look,
     media, nav, people, preview, quiet, session,
     supabase::{
@@ -348,6 +348,9 @@ pub(crate) async fn refresh_members(conversation: &str) -> Result<(), ApiError> 
 
 /// Tells the server the user has seen everything up to `seq`.
 pub(crate) async fn mark_read(conversation: &str, seq: i64) -> Result<(), ApiError> {
+    if untracked(|| labels::unread(conversation)) {
+        labels::mark_unread(conversation, false).await?;
+    }
     let unread = chats().with_untracked(|chats| {
         chats.conversations.iter().flatten().any(|c| c.id == conversation && c.unread > 0)
     });
@@ -887,6 +890,7 @@ fn save_unsent() {
 
 /// Shows what an earlier run left, and queues what it could not send.
 fn restore() {
+    labels::restore();
     if let Some(list) = cache::list() {
         chats().update(|chats| chats.conversations = Some(list));
     }
@@ -1117,6 +1121,9 @@ async fn catch_up() {
 
 async fn refresh_all() -> Result<(), ApiError> {
     refresh_conversations().await?;
+    if let Err(error) = labels::refresh().await {
+        log::warn!("the labels of the chats are not known: {error:?}");
+    }
     if let Err(error) = quiet::refresh().await {
         log::warn!("whether notifications are off is not known: {error:?}");
     }

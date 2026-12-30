@@ -75,6 +75,10 @@ pub(crate) enum Route {
     Look(String),
     /// What the user sees behind this conversation.
     Wallpaper(String),
+    /// The labels: of this conversation, or all of them.
+    Labels(Option<String>),
+    /// This label, or a new one, which this conversation gets.
+    Label(Option<String>, Option<String>),
     /// The files of this conversation, those of one kind first.
     Files(String, Kind),
 }
@@ -108,7 +112,7 @@ impl Route {
             | Self::WritePost(_)
             | Self::Picture(_)
             | Self::Video(_) => None,
-            Self::PickFriends(id) | Self::Sounds(id) => id.as_ref(),
+            Self::PickFriends(id) | Self::Sounds(id) | Self::Labels(id) | Self::Label(_, id) => id.as_ref(),
             Self::Room(id) | Self::Details(id) | Self::Invite(id) | Self::Readers(id, _) | Self::Search(id) | Self::NewPoll(id) | Self::Look(id) | Self::Wallpaper(id) => Some(id),
             Self::Files(id, _) | Self::Forward(id, _) | Self::Schedule(id, _) => Some(id),
         }

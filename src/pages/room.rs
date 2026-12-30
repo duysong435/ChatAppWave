@@ -23,7 +23,7 @@ use super::strangers;
 use crate::{
     call,
     chat::{self, Album, Delivery, Message},
-    icons,
+    icons, labels,
     look::Look,
     nav::{self, Route},
     people, push, session,
@@ -122,7 +122,9 @@ pub(crate) fn room(conversation: String) -> NavPage {
     {
         let (newest, unread) = (id.clone(), id.clone());
         let newest = computed(move || chat::newest(&newest));
-        let unread = computed(move || chat::conversation(&unread).is_some_and(|c| c.unread > 0));
+        let unread = computed(move || {
+            labels::unread(&unread) || chat::conversation(&unread).is_some_and(|c| c.unread > 0)
+        });
         let id = id.clone();
         effect(move || {
             if let (Lifecycle::Active, true, Some(seq)) = (lifecycle(), unread.get(), newest.get()) {

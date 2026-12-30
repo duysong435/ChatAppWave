@@ -5,7 +5,7 @@ use nsh_core::prelude::*;
 
 use super::{search, strangers};
 use crate::{
-    chat, icons,
+    chat, icons, labels,
     nav::{self, Route},
     quiet, session,
     supabase::{ApiError, db::Conversation, strangers::Request},
@@ -14,25 +14,28 @@ use crate::{
 
 /// Which conversations the list shows. Those that strangers began are on a page
 /// of their own.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 enum Filter {
     All,
     Unread,
     Groups,
     /// Those put away, which the others leave out.
     Archived,
+    /// Those with the label of this id.
+    Labelled(String),
 }
 
 impl Filter {
-    fn takes(self, of: &Conversation) -> bool {
+    fn takes(&self, of: &Conversation) -> bool {
         if of.request == Some(Request::Received) {
             return false;
         }
         match self {
             Self::All => !of.archived,
-            Self::Unread => !of.archived && of.unread > 0,
+            Self::Unread => !of.archived && (of.unread > 0 || labels::unread(&of.id)),
             Self::Groups => !of.archived && of.is_group,
             Self::Archived => of.archived,
+            Self::Labelled(id) => labels::find(id).is_some_and(|label| label.chats.contains(&of.id)),
         }
     }
 }
@@ -57,8 +60,16 @@ pub(crate) fn chats() -> impl IntoElement {
             filter.set(Filter::All);
         }
     });
+    effect(move || {
+        if let Filter::Labelled(id) = filter.get()
+            && labels::find(&id).is_none()
+        {
+            filter.set(Filter::All);
+        }
+    });
     let chip = move |label: &'static str, by: Filter| {
-        ui::chip(label, move || filter.get() == by, move || filter.set(by))
+        let to = by.clone();
+        ui::chip(label, move || filter.get() == by, move || filter.set(to.clone()))
     };
     let load = move || {
         error.set(None);
@@ -77,7 +88,7 @@ pub(crate) fn chats() -> impl IntoElement {
         .child(when(
             move || !searching.get() && chat::conversation_count() > 0,
             move || {
-                view()
+                let chips = view()
                     .flex_row()
                     .gap_2()
                     .px_4()
@@ -85,7 +96,22 @@ pub(crate) fn chats() -> impl IntoElement {
                     .child(chip("Tất cả", Filter::All))
                     .child(chip("Chưa đọc", Filter::Unread))
                     .child(chip("Nhóm", Filter::Groups))
+                    .child(each(
+                        labels::all,
+                        // The name is part of it: a chip never changes its own.
+                        |label| (label.id.clone(), label.name.clone()),
+                        move |label, _| {
+                            let label = label.get_untracked();
+                            let (by, to) = (Filter::Labelled(label.id.clone()), Filter::Labelled(label.id));
+                            ui::chip(label.name, move || filter.get() == by, move || filter.set(to.clone()))
+                        },
+                    ))
                     .child(when(archived, move || chip("Lưu trữ", Filter::Archived)))
+                    .child(when(
+                        || !labels::all().is_empty(),
+                        || ui::icon_button(icons::TAG_FILL, "Sửa nhãn", || nav::push(Route::Labels(None))),
+                    ));
+                scroll().horizontal().flex_grow(0.0).child(chips)
             },
         ))
         .child(view().px_4().child(ui::error_line(problem)))
@@ -210,9 +236,9 @@ async fn manage(of: Conversation) -> Result<(), ApiError> {
     if !of.archived {
         sheet = sheet.action("pin", if of.pinned { "Bỏ ghim" } else { "Ghim lên đầu" });
     }
-    if of.unread > 0 {
-        sheet = sheet.action("read", "Đánh dấu đã đọc");
-    }
+    let unread = of.unread > 0 || untracked(|| labels::unread(&of.id));
+    sheet = sheet.action("read", if unread { "Đánh dấu đã đọc" } else { "Đánh dấu chưa đọc" });
+    sheet = sheet.action("label", "Gắn nhãn");
     // Nobody else writes there.
     if !of.is_saved {
         sheet = sheet.action("mute", if of.muted { "Bật thông báo" } else { "Tắt thông báo" });
@@ -223,6 +249,11 @@ async fn manage(of: Conversation) -> Result<(), ApiError> {
         Some("pin") => chat::mark(&of.id, !of.pinned, false).await,
         Some("archive") => chat::mark(&of.id, false, !of.archived).await,
         // The server knows which message is the last.
+        Some("read") if !unread => labels::mark_unread(&of.id, true).await,
+        Some("label") => {
+            nav::push(Route::Labels(Some(of.id)));
+            Ok(())
+        }
         Some("read") => chat::mark_read(&of.id, i64::MAX).await,
         Some("mute") => match if of.muted { Some(Some(0)) } else { quiet::ask().await } {
             Some(minutes) => quiet::set(Some(&of.id), minutes).await,
@@ -252,6 +283,8 @@ pub(super) fn row(
     let name = move || {
         conversation.with(|c| c.as_ref().map(|c| c.title.clone()).unwrap_or_default())
     };
+    let marked = computed(move || conversation.with(|c| c.as_ref().is_some_and(|c| labels::unread(&c.id))));
+    let labelled = move || conversation.with(|c| c.as_ref().map(|c| labels::of(&c.id)).unwrap_or_default());
     let mentioned = move || conversation.with(|c| c.as_ref().is_some_and(|c| c.mentioned));
     let muted = move || conversation.with(|c| c.as_ref().is_some_and(|c| c.muted));
     let typing = computed(move || {
@@ -260,7 +293,7 @@ pub(super) fn row(
     let ends = computed(ends);
     let top = move || px(if ends.get().0 { OUTER } else { INNER });
     let bottom = move || px(if ends.get().1 { OUTER } else { INNER });
-    let color = move || if unread() > 0 && !muted() { ui::unread() } else { theme().card };
+    let color = move || if (unread() > 0 || marked.get()) && !muted() { ui::unread() } else { theme().card };
     // Not a `button`, which knows no long press.
     let row = view()
         .role(AccessibilityRole::Button)
@@ -307,6 +340,16 @@ pub(super) fn row(
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(move || theme().foreground),
                         )
+                        .child(each(
+                            labelled,
+                            |label| (label.id.clone(), label.name.clone(), label.color),
+                            |label, _| {
+                                let label = label.get_untracked();
+                                view().label(format!("Nhãn {}", label.name)).child(
+                                    ui::icon(icons::TAG_FILL, 14.0).text_color(move || ui::tone_ink(label.color)),
+                                )
+                            },
+                        ))
                         .child(when(muted, || {
                             view().label("Đã tắt thông báo").child(
                                 ui::icon(icons::BELL_SLASH, 15.0).text_color(move || theme().muted_foreground),
@@ -358,7 +401,12 @@ pub(super) fn row(
                         .child(when(mentioned, || {
                             view().label("Có người nhắc đến bạn").child(badge("@", prominent))
                         }))
-                        .child(when(move || unread() > 0, move || unread_badge(unread, muted))),
+                        .child(when(move || unread() > 0, move || unread_badge(unread, muted)))
+                        .child(when(move || unread() == 0 && marked.get(), move || {
+                            view().label("Chưa đọc").size(px(14.0)).rounded(px(7.0)).bg(move || {
+                                if muted() { ui::quiet().0 } else { theme().primary }
+                            })
+                        })),
                 ),
         );
     view()

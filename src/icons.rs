@@ -60,6 +60,7 @@ pub(crate) const SMILEY: &str = include_str!("icons/smiley.svg");
 pub(crate) const SPEAKER_HIGH_FILL: &str = include_str!("icons/speaker-high-fill.svg");
 pub(crate) const STOREFRONT: &str = include_str!("icons/storefront.svg");
 pub(crate) const STOP_FILL: &str = include_str!("icons/stop-fill.svg");
+pub(crate) const TAG_FILL: &str = include_str!("icons/tag-fill.svg");
 pub(crate) const TIMER: &str = include_str!("icons/timer.svg");
 pub(crate) const USER_CIRCLE: &str = include_str!("icons/user-circle.svg");
 pub(crate) const USER_CIRCLE_FILL: &str = include_str!("icons/user-circle-fill.svg");

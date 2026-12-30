@@ -14,6 +14,7 @@ use nsh_testing::{DialogAnswer, DragOptions, Headless, MemoryStorage, StubNetwor
 
 mod google;
 mod invites;
+mod labels;
 mod lock;
 mod nearby;
 mod phone;

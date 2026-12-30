@@ -67,7 +67,9 @@ struct Tone {
     ink: (u32, u32),
 }
 
-const TONES: [Tone; 7] = [
+pub(crate) const TONE_COUNT: usize = 7;
+
+const TONES: [Tone; TONE_COUNT] = [
     Tone { face: (0x00ff_d9d1, 0x005c_2a23), ink: (0x007d_2219, 0x00ff_d0c7) },
     Tone { face: (0x00ff_dfbd, 0x0055_371a), ink: (0x006e_3a00, 0x00ff_d9b0) },
     Tone { face: (0x00e4_dbff, 0x003b_2f63), ink: (0x0047_2a96, 0x00dd_d1ff) },
@@ -90,6 +92,11 @@ fn tone(name: &str) -> &'static Tone {
 /// The color of a name in a conversation with several people.
 pub(crate) fn name_color(name: &str) -> AdaptiveColor {
     pair(tone(name).ink)
+}
+
+/// The strong color of one of the tones, for what the user gives a color.
+pub(crate) fn tone_ink(at: usize) -> AdaptiveColor {
+    pair(TONES[at % TONE_COUNT].ink)
 }
 
 /// How what is pressed or chosen moves: quick, a little past its end.

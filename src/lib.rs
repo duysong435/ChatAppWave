@@ -10,6 +10,7 @@ mod devices;
 mod google;
 mod icons;
 mod invite;
+mod labels;
 mod lock;
 mod look;
 mod media;
@@ -103,6 +104,8 @@ fn pages_stack() -> impl IntoElement {
                 Route::Theme => pages::theme_choice(),
                 Route::Sounds(conversation) => pages::sound_choice(conversation),
                 Route::Devices => pages::devices(),
+                Route::Labels(conversation) => pages::labels(conversation),
+                Route::Label(id, first) => pages::label(id, first),
                 Route::Lock => pages::lock_settings(),
                 Route::Search(conversation) => pages::search(conversation),
                 Route::Picture(message) => pages::picture(message),

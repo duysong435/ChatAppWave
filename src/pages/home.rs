@@ -10,7 +10,7 @@ use nsh_core::{
 
 use super::{account, chats, edit_button, feed, friends};
 use crate::{
-    chat, icons,
+    chat, icons, labels,
     nav::{self, Route},
     people,
     supabase::strangers::Request,
@@ -86,7 +86,7 @@ fn unread() -> i64 {
         .filter(|conversation| {
             !conversation.muted && !conversation.archived && conversation.request != Some(Request::Received)
         })
-        .map(|conversation| conversation.unread)
+        .map(|conversation| if labels::unread(&conversation.id) { conversation.unread.max(1) } else { conversation.unread })
         .sum()
 }
 

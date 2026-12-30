@@ -14,13 +14,13 @@ fn with_hoa(state: &str) -> String {
     format!("{}{hoa}", CONVERSATIONS.trim_end().strip_suffix(']').unwrap())
 }
 
-fn against(routes: &[(&str, u16, &str)]) -> (Headless, Arc<StubNetwork>) {
+pub(super) fn against(routes: &[(&str, u16, &str)]) -> (Headless, Arc<StubNetwork>) {
     let routes = routes.iter().map(|(route, status, body)| on_server(route, answer(*status, body)));
     let network = Arc::new(StubNetwork::new(routes));
     (launch_against(Os::Android, signed_in(), network.clone(), None), network)
 }
 
-fn sent(network: &StubNetwork, name: &str) -> Vec<serde_json::Value> {
+pub(super) fn sent(network: &StubNetwork, name: &str) -> Vec<serde_json::Value> {
     let requests = network.requests();
     let to = requests.iter().filter(|request| request.url.ends_with(&format!("/rpc/{name}")));
     to.filter_map(|request| match &request.body {
