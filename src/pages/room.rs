@@ -938,6 +938,9 @@ fn bubble(
                 .pan_enabled(can_answer)
                 .pan_values(Some(&drag), None)
                 .on_pan_end(answer)
+                // On Android a view that is dragged keeps every touch from those
+                // around it. One that is also held passes the taps on.
+                .on_long_press(hold)
                 .bind_translate_x(&drag.interpolate(&[0.0, ANSWER, 4.0 * ANSWER], &[0.0, ANSWER, 1.4 * ANSWER]))
                 .flex_row()
                 .items_end()
