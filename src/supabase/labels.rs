@@ -21,10 +21,6 @@ pub(crate) struct Marks {
     pub(crate) unread: Vec<String>,
 }
 
-pub(crate) async fn mine(token: &str) -> Result<Marks, ApiError> {
-    http::post("/rest/v1/rpc/my_chat_marks", Some(token), &json!({})).await
-}
-
 /// Makes a label, or changes the one with its id.
 pub(crate) async fn save(token: &str, Label { id, name, color, chats }: &Label) -> Result<(), ApiError> {
     let body = json!({ "p_id": id, "p_name": name, "p_color": color, "p_conversations": chats });

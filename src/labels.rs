@@ -52,12 +52,9 @@ pub(crate) fn unread(conversation: &str) -> bool {
     state().with(|marks| marks.unread.iter().any(|chat| chat == conversation))
 }
 
-pub(crate) async fn refresh() -> Result<(), ApiError> {
-    let marks = labels::mine(&session::token().await?).await?;
-    if session::signed_in() {
-        change(|now| *now = marks);
-    }
-    Ok(())
+/// Takes over what the server has.
+pub(crate) fn learn(marks: Marks) {
+    change(|now| *now = marks);
 }
 
 fn change(with: impl FnOnce(&mut Marks)) {

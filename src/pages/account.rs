@@ -74,6 +74,13 @@ pub(super) fn account() -> impl IntoElement {
             .child(
                 ui::card()
                     .child(ui::setting(
+                        icons::STAR_FILL,
+                        ui::tile::ORANGE,
+                        "Tin đánh dấu sao",
+                        || "Tin bạn muốn tìm lại nhanh".to_owned(),
+                        || nav::push(Route::Starred),
+                    ))
+                    .child(ui::setting(
                         icons::KEY_FILL,
                         ui::tile::ORANGE,
                         "Tài khoản",

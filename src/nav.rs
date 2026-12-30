@@ -84,6 +84,8 @@ pub(crate) enum Route {
     SendPlace(String),
     /// Sending somebody's card to this conversation.
     SendPerson(String),
+    /// The messages with a star.
+    Starred,
     /// The labels: of this conversation, or all of them.
     Labels(Option<String>),
     /// This label, or a new one, which this conversation gets.
@@ -114,6 +116,7 @@ impl Route {
             | Self::StickerPack(_)
             | Self::NewPack
             | Self::Hidden(_)
+            | Self::Starred
             | Self::Join(_)
             | Self::MyCode
             | Self::Person(_)

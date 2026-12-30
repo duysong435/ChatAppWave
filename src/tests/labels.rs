@@ -3,9 +3,9 @@
 use super::{strangers::{against, sent}, *};
 
 const MINE: (&str, u16, &str) = (
-    "POST /rest/v1/rpc/my_chat_marks",
+    "POST /rest/v1/rpc/my_marks",
     200,
-    r#"{"labels":[{"id":"l1","name":"Gia đình","color":3,"chats":["g1"]},{"id":"l2","name":"Việc","color":0,"chats":[]}],"unread":["g1"]}"#,
+    r#"{"labels":[{"id":"l1","name":"Gia đình","color":3,"chats":["g1"]},{"id":"l2","name":"Việc","color":0,"chats":[]}],"unread":["g1"],"hidden":{"pin":false,"chats":[]},"stars":[]}"#,
 );
 
 #[test]

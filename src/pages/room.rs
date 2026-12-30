@@ -26,7 +26,7 @@ use crate::{
     icons, labels,
     look::Look,
     nav::{self, Route},
-    people, push, session,
+    people, push, session, stars,
     supabase::{db::Kind, strangers::Request},
     ui,
     wallpaper,
@@ -1066,6 +1066,7 @@ fn foot(
             line
         })
     };
+    let starred = move || message.with(|m| m.as_ref().is_some_and(|m| !m.recalled && stars::on(&m.id)));
     let sent = move || mine.get() && message.with(|m| m.as_ref().is_some_and(|m| m.delivery == Delivery::Sent && !m.recalled));
     view()
         .flex_row()
@@ -1084,6 +1085,9 @@ fn foot(
             Over::Paper => s.px(px(7.0)).py(px(2.0)).rounded(px(10.0)).bg(theme().card.opacity(0.9)),
             _ => s,
         })
+        .child(when(starred, move || {
+            view().label("Đánh dấu sao").child(ui::icon(icons::STAR_FILL, 12.0).text_color(ink))
+        }))
         .child(text(words).text_size(px(11.0)).text_color(ink))
         .child(when(sent, move || {
             view().label(move || SharedString::from(if read.get() { "Đã xem" } else { "Đã gửi" })).child(

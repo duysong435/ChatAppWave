@@ -12,10 +12,6 @@ pub(crate) struct Hidden {
     pub(crate) chats: Vec<String>,
 }
 
-pub(crate) async fn mine(token: &str) -> Result<Hidden, ApiError> {
-    http::post("/rest/v1/rpc/my_hidden_chats", Some(token), &json!({})).await
-}
-
 /// Whether this is the PIN.
 pub(crate) async fn open(token: &str, pin: &str) -> Result<bool, ApiError> {
     http::post("/rest/v1/rpc/open_hidden", Some(token), &json!({ "p_pin": pin })).await

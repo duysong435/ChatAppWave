@@ -105,12 +105,9 @@ fn shut_all() {
     }
 }
 
-pub(crate) async fn refresh() -> Result<(), ApiError> {
-    let known = hidden::mine(&session::token().await?).await?;
-    if session::signed_in() {
-        change(|now| *now = known);
-    }
-    Ok(())
+/// Takes over what the server has.
+pub(crate) fn learn(known: Hidden) {
+    change(|now| *now = known);
 }
 
 fn change(with: impl FnOnce(&mut Hidden)) {

@@ -2,8 +2,8 @@
 
 use super::{strangers::{against, sent}, *};
 
-const NONE: (&str, u16, &str) = ("POST /rest/v1/rpc/my_hidden_chats", 200, r#"{"pin":false,"chats":[]}"#);
-const LAN: (&str, u16, &str) = ("POST /rest/v1/rpc/my_hidden_chats", 200, r#"{"pin":true,"chats":["c1"]}"#);
+const NONE: (&str, u16, &str) = ("POST /rest/v1/rpc/my_marks", 200, r#"{"labels":[],"unread":[],"hidden":{"pin":false,"chats":[]},"stars":[]}"#);
+const LAN: (&str, u16, &str) = ("POST /rest/v1/rpc/my_marks", 200, r#"{"labels":[],"unread":[],"hidden":{"pin":true,"chats":["c1"]},"stars":[]}"#);
 const HIDDEN: (&str, u16, &str) = ("POST /rest/v1/rpc/hide_chat", 204, "");
 
 fn enter(app: &mut Headless, pin: &str) -> Result<(), String> {

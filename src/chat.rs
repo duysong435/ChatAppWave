@@ -42,7 +42,7 @@ use crate::{
         storage::{self, Bucket},
     },
     stickers::{Sticker, own, shelf},
-    sounds, ui, wallpaper,
+    sounds, stars, ui, wallpaper,
 };
 
 /// What a reply shows of the message it answers.
@@ -1134,11 +1134,8 @@ async fn catch_up() {
 
 async fn refresh_all() -> Result<(), ApiError> {
     refresh_conversations().await?;
-    if let Err(error) = hidden::refresh().await {
-        log::warn!("the hidden chats are not known: {error:?}");
-    }
-    if let Err(error) = labels::refresh().await {
-        log::warn!("the labels of the chats are not known: {error:?}");
+    if let Err(error) = stars::refresh().await {
+        log::warn!("the user's labels, stars and hidden chats are not known: {error:?}");
     }
     if let Err(error) = quiet::refresh().await {
         log::warn!("whether notifications are off is not known: {error:?}");

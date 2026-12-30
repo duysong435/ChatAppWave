@@ -8,7 +8,7 @@ use super::{Editing, REACTIONS, Shared, stop_editing};
 use crate::{
     chat::{self, Delivery, Message, cards},
     nav::{self, Route},
-    report, session,
+    report, session, stars,
     stickers::{own, shelf},
     supabase::{ApiError, stickers},
     ui,
@@ -178,6 +178,15 @@ fn content(conversation: SharedString, Menu { message, bubble }: Menu, shared: S
                 nav::push(Route::Schedule(saved, Some(line)));
                 Ok(())
             });
+        }));
+    }
+    if stored {
+        let id = id.clone();
+        let starred = untracked(|| stars::on(&id));
+        choices.push(action(if starred { "Bỏ dấu sao" } else { "Đánh dấu sao" }, false, move || {
+            close();
+            let id = id.clone();
+            go(page, error, async move { stars::set(&id, !starred).await });
         }));
     }
     if mine && stored && of.as_ref().is_some_and(|c| c.is_group) {

@@ -26,6 +26,7 @@ mod push;
 mod quiet;
 mod report;
 mod session;
+mod stars;
 mod stickers;
 mod share;
 mod sounds;
@@ -110,6 +111,7 @@ fn pages_stack() -> impl IntoElement {
                 Route::HideFirst(conversation) => pages::hide_first(conversation),
                 Route::SendPlace(conversation) => pages::send_place(conversation),
                 Route::SendPerson(conversation) => pages::send_person(conversation),
+                Route::Starred => pages::starred(),
                 Route::Labels(conversation) => pages::labels(conversation),
                 Route::Label(id, first) => pages::label(id, first),
                 Route::Lock => pages::lock_settings(),

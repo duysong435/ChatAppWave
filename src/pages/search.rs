@@ -70,7 +70,7 @@ pub(super) fn messages(query: Signal<String>, conversation: Option<String>) -> i
         ))
 }
 
-fn result(hit: Hit, everywhere: bool) -> impl IntoElement {
+pub(super) fn result(hit: Hit, everywhere: bool) -> impl IntoElement {
     let nickname = untracked(|| people::nickname(&hit.sender_id));
     let sender = if hit.sender_id == session::user_id() { "Bạn" } else { nickname.as_ref().unwrap_or(&hit.sender_name) };
     let place = everywhere
