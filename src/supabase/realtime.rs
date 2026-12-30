@@ -21,7 +21,8 @@ pub(crate) enum Event {
     /// Listening from now on; what came before must be fetched.
     Subscribed,
     Inserted(Row),
-    /// A stored message whose text is encrypted: its id, and whether it is new.
+    /// A stored message that only the server can tell all of, as its text is
+    /// encrypted: its id, and whether it is new.
     Sealed { id: String, new: bool },
     /// A message was taken back.
     Updated(Row),
@@ -274,7 +275,9 @@ fn parse(text: &str, personal: &str) -> Incoming {
         "postgres_changes" => {
             let data = &payload["data"];
             let row = || serde_json::from_value(data["record"].clone());
-            let sealed = data["record"]["sealed"].is_string().then(|| data["record"]["id"].as_str()).flatten();
+            // Nor does the row say who saw a picture that is seen once.
+            let once = data["record"]["once"] == true && data["record"]["deleted_at"].is_null();
+            let sealed = (data["record"]["sealed"].is_string() || once).then(|| data["record"]["id"].as_str()).flatten();
             match (data["table"].as_str(), data["type"].as_str()) {
                 (Some("messages"), Some(change @ ("INSERT" | "UPDATE"))) if let Some(id) = sealed => {
                     Incoming::Sealed { id: id.to_owned(), new: change == "INSERT" }
@@ -366,6 +369,9 @@ mod tests {
         assert_eq!(row("UPDATE", r#""\\xc30d""#), Incoming::Sealed { id: "m1".to_owned(), new: false });
         // Taken back, or a file without words: all of it is there.
         assert!(matches!(row("UPDATE", "null"), Incoming::Updated(_)));
+        // Whether a picture that is seen once was seen is not in the row.
+        assert_eq!(row("UPDATE", r#"null,"once":true"#), Incoming::Sealed { id: "m1".to_owned(), new: false });
+        assert!(matches!(row("UPDATE", r#"null,"once":true,"deleted_at":"2026-12-28T10:01:00+00:00""#), Incoming::Updated(_)));
     }
 
     #[test]

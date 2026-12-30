@@ -300,7 +300,12 @@ fn round_button(
 
 /// Lets the user pick pictures or files, and sends them.
 async fn attach(conversation: SharedString, Composer { reply, error, is_group, is_saved, .. }: Composer) {
-    let mut menu = alert_dialog().title("Gửi").action_sheet().action("image", "Ảnh").action("once", "Ảnh xem một lần").action("video", "Video").action("file", "File");
+    let mut menu = alert_dialog().title("Gửi").action_sheet().action("image", "Ảnh");
+    // Notes to oneself have nobody to see a picture once.
+    if !is_saved.get_untracked() {
+        menu = menu.action("once", "Ảnh xem một lần");
+    }
+    menu = menu.action("video", "Video").action("file", "File");
     if is_group.get_untracked() {
         menu = menu.action("poll", "Bình chọn");
     }

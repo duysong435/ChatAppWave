@@ -329,7 +329,7 @@ fn member_row(
     // Under the row: beside the button there is no room for it.
     view().child(row).child(when(
         move || told.with(|told| !told.is_empty()),
-        move || ui::hint(move || told.get()).pl(px(NAME_LEFT)).pb_2(),
+        move || ui::hint(move || told.get()).mt(px(-8.0)).pl(px(NAME_LEFT)).pb_2(),
     ))
 }
 
