@@ -131,7 +131,7 @@ fn content(conversation: SharedString, Menu { message, bubble }: Menu, shared: S
             close();
         }));
     }
-    if stored {
+    if stored && !message.once {
         let (conversation, id) = (conversation.clone(), id.clone());
         choices.push(action("Chuyển tiếp", false, move || {
             close();
@@ -162,7 +162,7 @@ fn content(conversation: SharedString, Menu { message, bubble }: Menu, shared: S
             });
         }));
     }
-    if stored && of.as_ref().is_some_and(|c| !c.is_saved) {
+    if stored && !message.once && of.as_ref().is_some_and(|c| !c.is_saved) {
         let message = message.clone();
         choices.push(action("Lưu lại", false, move || {
             close();

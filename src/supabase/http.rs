@@ -94,6 +94,7 @@ impl ApiError {
                 ("CW028", _) => "Bạn có tối đa 20 nhãn. Xóa bớt rồi tạo lại.",
                 ("CW029", _) => "Bạn đã nhập sai quá nhiều lần. Thử lại sau 10 phút.",
                 ("CW030", _) => "Bạn chưa đặt mã PIN cho trò chuyện ẩn.",
+                ("CW034", _) => "Bạn đã xem ảnh này rồi.",
                 ("CW033", _) => "Mỗi cuộc trò chuyện có tối đa 50 tin ghim. Bỏ ghim bớt rồi thử lại.",
                 ("CW032", _) => "Bạn đã trả lời câu đố này rồi.",
                 ("CW031", _) => "Bạn có tối đa 500 tin đánh dấu sao. Bỏ bớt rồi thử lại.",

@@ -779,7 +779,7 @@ pub(crate) fn send_shared(conversations: &[String], text: &str, files: &[(Picked
         open_thread(conversation);
         for kind in [Kind::Image, Kind::File] {
             let files = files.iter().filter(|(_, of)| *of == kind).map(|(file, _)| file.clone());
-            send_files(conversation, files.collect(), kind, None);
+            send_files(conversation, files.collect(), kind, None, false);
         }
         // As much in each as a message holds.
         let letters: Vec<char> = text.chars().collect();
@@ -803,6 +803,7 @@ pub(crate) fn send_files(
     files: Vec<PickedFile>,
     kind: Kind,
     mut reply_to: Option<String>,
+    once: bool,
 ) -> bool {
     let mut all = true;
     let album = (kind == Kind::Image && files.len() > 1).then(|| uuid::Uuid::new_v4().to_string());
@@ -821,9 +822,21 @@ pub(crate) fn send_files(
             attachment.height = Some(f64::from(file.size.height.0));
         }
         let (attachment, reply_to, album) = (Some(attachment), reply_to.take(), album.clone());
-        post(conversation, Message { attachment, reply_to, album, ..draft });
+        post(conversation, Message { attachment, reply_to, album, once, ..draft });
     }
     all
+}
+
+/// Lets the user see a picture that is seen once: from now on it was.
+pub(crate) async fn open_once(conversation: &str, id: &str) -> Result<(), ApiError> {
+    db::open_once(&session::token().await?, id).await?;
+    with_thread(conversation, |thread| {
+        if let Some(message) = thread.messages.iter_mut().find(|m| m.id == id) {
+            message.opened = true;
+        }
+    });
+    save_thread(conversation);
+    Ok(())
 }
 
 /// Sends the recording kept under `id`. Whether there was one.
@@ -921,6 +934,8 @@ fn save_thread(conversation: &str) {
                 reminder: m.reminder,
                 album: m.album.clone(),
                 sticker: m.sticker.clone(),
+                once: m.once,
+                opened: m.opened,
                 sender: chats.names.get(&m.sender_id).map(|name| SenderName { display_name: name.clone() }),
             })
         }).collect();
@@ -944,6 +959,7 @@ fn save_unsent() {
                 album: m.album.clone(),
                 sticker: m.sticker.clone(),
                 silent: m.silent,
+                once: m.once,
                 created_at: m.created_at.clone(),
                 refused: m.delivery == Delivery::Failed,
             })
@@ -973,6 +989,7 @@ fn restore() {
             album: unsent.album,
             sticker: unsent.sticker,
             silent: unsent.silent,
+            once: unsent.once,
             delivery: if unsent.refused { Delivery::Failed } else { Delivery::Sending },
             ..Message::draft(session::user_id(), &unsent.body, unsent.reply_to)
         };
@@ -1305,6 +1322,7 @@ async fn deliver(conversation: &str, id: &str) {
                 album: message.album.as_deref(),
                 sticker: message.sticker.as_deref(),
                 silent: message.silent,
+                once: message.once,
             };
             db::send_message(&token, &new).await
         }
@@ -1313,6 +1331,7 @@ async fn deliver(conversation: &str, id: &str) {
             Ok(row) => {
                 // Pictures and voices show from the device; files do not.
                 match &row.attachment {
+                    Some(_) if row.once => media::forget(id),
                     Some(file) if file.kind == Kind::File && !file.is_video() => media::forget(id),
                     // A forwarded one could not be fetched before it was there.
                     Some(file) => media::want_again(file),

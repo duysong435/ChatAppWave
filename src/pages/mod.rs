@@ -61,7 +61,7 @@ pub(crate) use new_poll::new_poll;
 pub(crate) use new_pack::new_pack;
 pub(crate) use new_sticker::new_sticker;
 pub(crate) use pick_friends::pick_friends;
-pub(crate) use picture::picture;
+pub(crate) use picture::{once, picture};
 pub(crate) use readers::readers;
 pub(crate) use room::room;
 pub(crate) use schedule::schedule;

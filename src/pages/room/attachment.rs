@@ -5,7 +5,7 @@ use nsh_core::{color::rgba, prelude::*};
 
 use super::{actions, counted, open_menu, words::STICKER};
 use crate::{
-    chat::{self, Delivery},
+    chat::{self, Delivery, Message},
     icons,
     look::Look,
     media::{self, File},
@@ -396,6 +396,34 @@ fn voice(attachment: &Attachment, mine: Memo<bool>, look: Memo<Look>) -> impl In
                         .text_color(ink),
                 )
         }))
+}
+
+/// A picture that is seen once says so in place of it.
+pub(super) fn once(message: Memo<Option<Message>>, mine: Memo<bool>, look: Memo<Look>) -> impl IntoElement {
+    let opened = computed(move || message.with(|m| m.as_ref().is_some_and(|m| m.opened)));
+    // Of one that was being looked at when the app was stopped.
+    if opened.get_untracked()
+        && let Some(file) = message.with_untracked(|m| m.as_ref().and_then(|m| m.attachment.clone()))
+        && !untracked(|| media::asked(&file))
+    {
+        media::discard(file.message_id());
+    }
+    let state = move || match (opened.get(), mine.get()) {
+        (true, _) => "Đã xem",
+        (false, true) => "Chưa xem",
+        (false, false) => "Chạm để xem",
+    };
+    view()
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .child(emblem(move || if opened.get() { icons::EYE_SLASH } else { icons::IMAGE }, mine, look))
+        .child(
+            view()
+                .flex_shrink(1.0)
+                .child(line("Ảnh xem một lần".to_owned(), mine))
+                .child(text(state).text_sm().opacity(0.75).text_color(ink(mine))),
+        )
 }
 
 fn file(attachment: &Attachment, mine: Memo<bool>, look: Memo<Look>) -> impl IntoElement {

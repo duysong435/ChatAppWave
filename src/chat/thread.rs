@@ -65,6 +65,10 @@ pub(crate) struct Message {
     pub(crate) sticker: Option<String>,
     /// Of one not sent yet: whether it is to notify nobody.
     pub(crate) silent: bool,
+    /// A picture that is seen once.
+    pub(crate) once: bool,
+    /// Whether the user saw it; of an own one, whether anybody did.
+    pub(crate) opened: bool,
 }
 
 /// What a message is in the pictures sent with it.
@@ -104,6 +108,8 @@ impl Message {
             album: None,
             sticker: None,
             silent: false,
+            once: false,
+            opened: false,
         }
     }
 
@@ -154,6 +160,8 @@ impl From<Row> for Message {
             album: row.album,
             sticker: row.sticker,
             silent: false,
+            once: row.once,
+            opened: row.opened,
         }
     }
 }
@@ -285,6 +293,8 @@ mod tests {
             reminder: false,
             album: None,
             sticker: None,
+            once: false,
+            opened: false,
             sender: None,
         }
     }

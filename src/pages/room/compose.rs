@@ -277,7 +277,7 @@ fn round_button(
 
 /// Lets the user pick pictures or files, and sends them.
 async fn attach(conversation: SharedString, Composer { reply, error, is_group, is_saved, .. }: Composer) {
-    let mut menu = alert_dialog().title("Gửi").action_sheet().action("image", "Ảnh").action("video", "Video").action("file", "File");
+    let mut menu = alert_dialog().title("Gửi").action_sheet().action("image", "Ảnh").action("once", "Ảnh xem một lần").action("video", "Video").action("file", "File");
     if is_group.get_untracked() {
         menu = menu.action("poll", "Bình chọn");
     }
@@ -289,10 +289,11 @@ async fn attach(conversation: SharedString, Composer { reply, error, is_group, i
     let Ok(answer) = menu.cancel("cancel", "Hủy").show().await else {
         return;
     };
+    let once = answer.action.as_deref() == Some("once");
     let video = answer.action.as_deref() == Some("video") && media::MAX_VIDEO_BYTES > media::MAX_BYTES;
     let (files, kind) = match answer.action.as_deref() {
-        Some("image") => {
-            let mut request = PickRequest::new(true, MAX_FILES);
+        Some("image" | "once") => {
+            let mut request = PickRequest::new(!once, if once { 1 } else { MAX_FILES });
             request.max_dimension = Some(DevicePixels(PICTURE_SIZE));
             request.quality = Some(percentage(0.8));
             (pick_images(request).await, Kind::Image)
@@ -332,7 +333,7 @@ async fn attach(conversation: SharedString, Composer { reply, error, is_group, i
         return;
     }
     let answered = reply.get_untracked();
-    let all = chat::send_files(&conversation, files, kind, answered);
+    let all = chat::send_files(&conversation, files, kind, answered, once);
     let _ = reply.try_set(None);
     if !all {
         let _ = error.try_set(Some(if video {

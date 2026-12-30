@@ -17,7 +17,7 @@ const CHANGES: usize = 200;
 
 /// A message with its sender's name, for people no longer in the group.
 /// The text is stored encrypted: `message_text` opens it for who may read it.
-const MESSAGE: &str = "select=id,seq,conversation_id,sender_id,body:message_text,created_at,deleted_at,reply_to,reactions,attachment,is_event,edited_at,forwarded,expires_at,poll,votes,picked:my_choices,answer:quiz_answer,mentions,reminder,album,sticker,sender:profiles!sender_id(display_name)";
+const MESSAGE: &str = "select=id,seq,conversation_id,sender_id,body:message_text,created_at,deleted_at,reply_to,reactions,attachment,is_event,edited_at,forwarded,expires_at,poll,votes,picked:my_choices,answer:quiz_answer,mentions,reminder,album,sticker,once,opened,sender:profiles!sender_id(display_name)";
 
 const PROFILE: &str = "id,username,display_name,avatar_path";
 
@@ -313,6 +313,12 @@ pub(crate) struct Row {
     /// The name of the sticker it shows as.
     #[serde(default)]
     pub(crate) sticker: Option<String>,
+    /// A picture that is seen once.
+    #[serde(default)]
+    pub(crate) once: bool,
+    /// Whether the user saw it; of an own one, whether anybody did.
+    #[serde(default)]
+    pub(crate) opened: bool,
     /// When it deletes itself.
     #[serde(default)]
     pub(crate) expires_at: Option<String>,
@@ -847,7 +853,7 @@ pub(crate) async fn messages_with_files(
     };
     let before = before.map(|seq| format!("&seq=lt.{seq}")).unwrap_or_default();
     let path = format!(
-        "/rest/v1/messages?conversation_id=eq.{conversation}&attachment=not.is.null&attachment-%3E%3Ekind=eq.{kind}&attachment-%3E%3Ename=neq.{STICKER}{before}&order=seq.desc&limit={PAGE}&{MESSAGE}"
+        "/rest/v1/messages?conversation_id=eq.{conversation}&attachment=not.is.null&once=is.false&attachment-%3E%3Ekind=eq.{kind}&attachment-%3E%3Ename=neq.{STICKER}{before}&order=seq.desc&limit={PAGE}&{MESSAGE}"
     );
     http::get(&path, token).await
 }
@@ -904,11 +910,19 @@ pub(crate) struct NewMessage<'a> {
     pub(crate) sticker: Option<&'a str>,
     #[serde(rename = "p_silent")]
     pub(crate) silent: bool,
+    #[serde(rename = "p_once")]
+    pub(crate) once: bool,
 }
 
 /// Sends a message; the same `id` again returns the one already stored.
 pub(crate) async fn send_message(token: &str, body: &NewMessage<'_>) -> Result<Row, ApiError> {
     http::post("/rest/v1/rpc/send_message", Some(token), body).await
+}
+
+/// Has the server let the user fetch a picture that is seen once, for a few
+/// minutes.
+pub(crate) async fn open_once(token: &str, id: &str) -> Result<(), ApiError> {
+    call(token, "open_once", json!({ "p_id": id })).await
 }
 
 /// Has the server send a message at this time.

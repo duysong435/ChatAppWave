@@ -753,7 +753,8 @@ fn bubble(
     let event = computed(move || message.with(|m| m.as_ref().is_some_and(|m| m.is_event)));
     let event_in = conversation.clone();
     let recalled = move || message.with(|m| m.as_ref().is_some_and(|m| m.recalled));
-    let file = computed(move || message.with(|m| m.as_ref().and_then(|m| m.attachment.clone())));
+    let file = computed(move || message.with(|m| m.as_ref().filter(|m| !m.once).and_then(|m| m.attachment.clone())));
+    let once = computed(move || message.with(|m| m.as_ref().is_some_and(|m| m.once && !m.recalled)));
     // A file without words is not under an empty line.
     let wordy = move || {
         message.with(|m| m.as_ref().is_none_or(|m| m.recalled || (!m.body.is_empty() && m.poll.is_none())))
@@ -848,6 +849,11 @@ fn bubble(
         .on_press(move || {
             match message.get_untracked() {
                 Some(Message { id, delivery: Delivery::Failed, .. }) => chat::retry(&conversation, &id),
+                Some(Message { id, once: true, opened, recalled, seq, sender_id, .. }) => {
+                    if !opened && !recalled && seq.is_some() && sender_id != session::user_id() {
+                        nav::push(Route::Once(conversation.to_string(), id));
+                    }
+                }
                 Some(Message { attachment: Some(file), .. }) => attachment::press(&file, shared.error),
                 _ => {}
             }
@@ -967,6 +973,7 @@ fn bubble(
                                     })
                                     .otherwise(move || attachment::content(file, mine, shared.look)),
                                 )
+                                .child(when(once, move || attachment::once(message, mine, shared.look)))
                                 .child(poll::content(poll_in, message, mine, hold, shared.error))
                                 .child(
                                     view()
