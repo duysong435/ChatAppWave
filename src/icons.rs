@@ -30,6 +30,7 @@ pub(crate) const COPY: &str = include_str!("icons/copy.svg");
 pub(crate) const DEVICES_FILL: &str = include_str!("icons/devices-fill.svg");
 pub(crate) const DOODLES: &str = include_str!("icons/doodles.svg");
 pub(crate) const DOTS_THREE: &str = include_str!("icons/dots-three.svg");
+pub(crate) const DOWNLOAD_SIMPLE: &str = include_str!("icons/download-simple.svg");
 pub(crate) const EYE_SLASH: &str = include_str!("icons/eye-slash.svg");
 pub(crate) const EYE_SLASH_FILL: &str = include_str!("icons/eye-slash-fill.svg");
 pub(crate) const FILE_TEXT: &str = include_str!("icons/file-text.svg");

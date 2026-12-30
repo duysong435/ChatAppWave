@@ -7,7 +7,7 @@ use nsh_core::{element::NavPage, prelude::*};
 
 use super::room::attachment::bytes;
 use crate::{
-    chat, icons,
+    chat, export, icons,
     look::Look,
     nav::{self, Route},
     people::{self, Change},
@@ -51,6 +51,7 @@ fn settings(id: String, Status { busy, error }: Status) -> View {
     let look = look_row(id.clone());
     let paper = wallpaper_row(id.clone());
     let sounds = sounds_row(id.clone());
+    let export = export::AVAILABLE.then(|| export_row(id.clone(), Status { busy, error }));
     let is_saved = untracked(|| chat::conversation(&id)).is_some_and(|c| c.is_saved);
     // Nobody else writes in the user's own.
     let notifies = (!is_saved).then(|| ui::switch_row(
@@ -101,7 +102,8 @@ fn settings(id: String, Status { busy, error }: Status) -> View {
                                 .text_color(move || theme().card_foreground),
                         )
                         .child(ui::icon(icons::CARET_RIGHT, 16.0).text_color(move || theme().muted_foreground)),
-                ),
+                )
+                .child(export),
         )
         .child(ui::section("File đã gửi"))
         .child(ui::card().child(files))
@@ -173,6 +175,44 @@ fn sounds_row(id: String) -> impl IntoElement {
         .child(text("Âm thanh").flex_1().text_size(px(16.0)).text_color(move || theme().foreground))
         .child(ui::hint(now))
         .child(ui::icon(icons::CARET_RIGHT, 16.0).text_color(move || theme().muted_foreground))
+}
+
+/// Saves the messages as a file.
+fn export_row(id: String, Status { busy, error }: Status) -> impl IntoElement {
+    let (working, so_far) = (signal(false), signal(0_usize));
+    let start = move || {
+        let id = id.clone();
+        ui::attempt(busy, error, async move {
+            let question = "Lưu các tin nhắn thành file chữ trong mục Tải xuống? File không được mã hóa: ai mở được máy này đều đọc được.";
+            if !ui::confirm(question, "Lưu").await {
+                return Ok(());
+            }
+            batch(|| {
+                working.set(true);
+                so_far.set(0);
+            });
+            let saved = export::save(&id, so_far).await;
+            let _ = working.try_set(false);
+            let told = match saved? {
+                Some(name) => format!("Đã lưu vào Tải xuống: {name}"),
+                None => "Máy này không lưu được. Cần Android 10 trở lên và còn chỗ trống.".to_owned(),
+            };
+            let _ = alert_dialog().title(told).action("ok", "Đóng").show().await;
+            Ok(())
+        });
+    };
+    button()
+        .disabled(move || working.get())
+        .accessibility_label("Xuất cuộc trò chuyện")
+        .on_press(start)
+        .flex_row()
+        .items_center()
+        .gap_3()
+        .py_3()
+        .active(|s| s.opacity(0.6))
+        .child(ui::icon(icons::DOWNLOAD_SIMPLE, 22.0).text_color(move || theme().muted_foreground))
+        .child(text("Xuất cuộc trò chuyện").flex_1().text_size(px(16.0)).text_color(move || theme().foreground))
+        .child(ui::hint(move || if working.get() { format!("{} tin…", so_far.get()) } else { String::new() }))
 }
 
 /// After how long new messages delete themselves, and the times to choose from.

@@ -8,6 +8,7 @@ mod chat;
 mod config;
 mod contacts;
 mod devices;
+mod export;
 mod google;
 mod hidden;
 mod icons;

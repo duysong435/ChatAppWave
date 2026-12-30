@@ -14,6 +14,7 @@ use nsh_testing::{DialogAnswer, DragOptions, Headless, MemoryStorage, StubNetwor
 
 mod birthdays;
 mod cards;
+mod export;
 mod google;
 mod hidden;
 mod invites;
