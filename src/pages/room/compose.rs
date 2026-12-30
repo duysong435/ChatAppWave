@@ -131,7 +131,8 @@ fn write_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
     };
     let (quiet_to, cell) = (conversation.clone(), Owner::current());
     let quietly = move || {
-        if editing.with_untracked(Option::is_some) {
+        // Nobody is told of the user's own notes anyway.
+        if editing.with_untracked(Option::is_some) || state.is_saved.get_untracked() {
             return;
         }
         let conversation = quiet_to.clone();

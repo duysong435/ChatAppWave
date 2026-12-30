@@ -899,6 +899,16 @@ pub(crate) async fn messages_with_files(
     http::get(&path, token).await
 }
 
+/// A page of what was done in a group: who came, who left, what was changed.
+/// Newest first.
+pub(crate) async fn events(token: &str, conversation: &str, before: Option<i64>) -> Result<Vec<Row>, ApiError> {
+    let before = before.map(|seq| format!("&seq=lt.{seq}")).unwrap_or_default();
+    let path = format!(
+        "/rest/v1/messages?conversation_id=eq.{conversation}&is_event=is.true{before}&order=seq.desc&limit={PAGE}&{MESSAGE}"
+    );
+    http::get(&path, token).await
+}
+
 /// Messages by id; those gone or not readable are left out.
 pub(crate) async fn messages_by_id(token: &str, ids: &[String]) -> Result<Vec<Row>, ApiError> {
     http::get(&format!("/rest/v1/messages?id=in.({})&{MESSAGE}", ids.join(",")), token).await

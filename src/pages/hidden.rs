@@ -71,7 +71,7 @@ pub(crate) fn hide_first(conversation: String) -> NavPage {
 }
 
 fn steps(step: Signal<Step>, opened: impl Fn() + Clone + 'static) -> impl IntoElement {
-    view().flex_1().child(dynamic(move || match step.get() {
+    view().flex_1().bg(move || nsh_base::theme().background).child(dynamic(move || match step.get() {
         Step::List => list_of().into_element(),
         Step::Prove => prove(step).into_element(),
         asked => asking(asked, step, opened.clone()).into_element(),

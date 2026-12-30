@@ -16,6 +16,7 @@ mod birthdays;
 mod cards;
 mod export;
 mod google;
+mod group_log;
 mod hidden;
 mod invites;
 mod kept;

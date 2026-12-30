@@ -51,7 +51,7 @@ pub(super) fn group(conversation: Conversation, settings: View, status: Status) 
     let invite = id.clone();
     let leads = computed(move || of.with(|of| of.as_ref().is_some_and(Conversation::leads)));
     let (count, list, row, rules, end) = (id.clone(), id.clone(), id.clone(), id.clone(), id.clone());
-    let slow = id.clone();
+    let (slow, log) = (id.clone(), id.clone());
     view()
         .gap_3()
         .child(ui::error_line(error))
@@ -81,6 +81,9 @@ pub(super) fn group(conversation: Conversation, settings: View, status: Status) 
         })))
         .child(when(is_owner, move || rule_switches(rules.clone(), of, status)))
         .child(when(leads, move || slow_mode(slow.clone(), status)))
+        .child(view().items_center().child(ui::text_button("Nhật ký nhóm", move || {
+            nav::push(Route::GroupLog(log.to_string()));
+        })))
         .child(ui::danger_button("Rời nhóm", || true, leave))
         .child(when(is_owner, move || {
             let id = end.clone();

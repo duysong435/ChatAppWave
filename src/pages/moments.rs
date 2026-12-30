@@ -166,6 +166,7 @@ pub(crate) fn shown(user: String) -> NavPage {
     ui::titled_page(title).child(
         view()
             .flex_1()
+            .bg(move || theme().background)
             .child(bars(all, at, gone))
             .child(
                 view()
