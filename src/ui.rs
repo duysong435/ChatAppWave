@@ -549,8 +549,9 @@ pub(crate) fn person_row(person: &Profile, note: Option<&str>) -> View {
                         .text_color(move || theme().foreground),
                 )
                 .child(
+                    // A long username must not push the note off the row.
                     hint(match note {
-                        Some(note) => format!("{handle} · {note}"),
+                        Some(note) => format!("{note} · {handle}"),
                         None => handle,
                     })
                     .number_of_lines(1),

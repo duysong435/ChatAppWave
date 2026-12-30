@@ -1,9 +1,11 @@
 //! Friends: find people, answer requests, open a chat.
 
 mod contacts;
+mod nearby;
 mod person;
 
 pub(crate) use contacts::from_contacts;
+pub(crate) use nearby::nearby;
 pub(crate) use person::{my_code, person};
 
 use std::time::Duration;
@@ -13,6 +15,7 @@ use nsh_core::{element::NavPage, prelude::*};
 use crate::{
     chat, contacts as address_book, icons,
     nav::{self, Route},
+    nearby as location,
     people::{self, Change},
     phone, session,
     supabase::{
@@ -158,6 +161,18 @@ pub(crate) fn friends() -> impl IntoElement {
                                 ))
                             },
                         ))
+                        .child(when(
+                            || location::AVAILABLE,
+                            || {
+                                view().mx(px(-16.0)).child(ui::setting(
+                                    icons::MAP_PIN_FILL,
+                                    ui::tile::ORANGE,
+                                    "Tìm quanh đây",
+                                    || "Kết bạn với người ở gần bạn".to_owned(),
+                                    || nav::push(Route::Nearby),
+                                ))
+                            },
+                        ))
                         .child(group("Lời mời kết bạn", Relation::Incoming, actions))
                         .child(group("Bạn bè", Relation::Friend, actions))
                         .child(group("Đã gửi lời mời", Relation::Outgoing, actions))
@@ -258,7 +273,11 @@ fn found_row(person: Profile, note: Option<String>, actions: Actions) -> impl In
             Some(Relation::Outgoing) => Some("đã gửi lời mời"),
             _ => note.as_deref(),
         };
-        buttons(ui::person_row(&person, note), person.id.clone(), relation, actions).into_element()
+        let user = person.id.clone();
+        let row = ui::person_row(&person, note)
+            .label(SharedString::from(format!("Trang của {}", person.display_name)))
+            .on_press(move || nav::push(Route::Wall(user.clone())));
+        buttons(row, person.id.clone(), relation, actions).into_element()
     }))
 }
 

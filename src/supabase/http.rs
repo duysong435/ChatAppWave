@@ -74,6 +74,7 @@ impl ApiError {
                 ("CW015", _) => "Link mời đã hết hạn hoặc bị hủy.",
                 ("CW016", _) => "Bạn đã gửi quá nhiều báo cáo hôm nay. Thử lại vào ngày mai.",
                 ("CW017", _) => "Tên người dùng đã có người dùng. Chọn tên khác.",
+                ("CW018", _) => "Bạn đã tìm quanh đây quá nhiều lần hôm nay. Thử lại vào ngày mai.",
                 // 42703: a column that a newer migration adds.
                 ("PGRST202" | "PGRST205" | "42703", _) => "Máy chủ chưa chạy migration của Wave.",
                 ("InvalidMimeType" | "invalid_mime_type", _) => "Loại ảnh này không dùng được. Chọn ảnh JPEG hoặc PNG.",

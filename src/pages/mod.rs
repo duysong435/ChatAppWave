@@ -36,7 +36,7 @@ pub(crate) use files::files;
 pub(crate) use video::video;
 pub(crate) use forward::{forward, shared};
 use friends::friends;
-pub(crate) use friends::{blocked, from_contacts, my_code, person};
+pub(crate) use friends::{blocked, from_contacts, my_code, nearby, person};
 pub(crate) use home::home;
 pub(crate) use invite::{invite, join};
 pub(crate) use lock::{lock_screen, lock_settings};

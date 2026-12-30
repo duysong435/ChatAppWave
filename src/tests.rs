@@ -14,6 +14,7 @@ use nsh_testing::{DialogAnswer, DragOptions, Headless, MemoryStorage, StubNetwor
 
 mod invites;
 mod lock;
+mod nearby;
 mod phone;
 mod posts;
 mod safety;
@@ -289,7 +290,7 @@ fn the_owner_sees_members_and_can_remove_them() -> Result<(), String> {
     app.wait_for("Khỏe không?")?;
     app.press("role:button[Chi tiết]")?;
     app.wait_for("text:Thành viên (2)")?;
-    app.wait_for("text:@toi · trưởng nhóm")?;
+    app.wait_for("text:trưởng nhóm · @toi")?;
     assert_eq!(app.screen().count("role:button[Quản lý]")?, 1);
     Ok(())
 }
@@ -333,8 +334,8 @@ fn an_admin_manages_only_ordinary_members() -> Result<(), String> {
     open_group(&mut app)?;
     app.wait_for("text:Nhắn tin")?;
     app.press("role:button[Chi tiết]")?;
-    app.wait_for("text:@hoa · phó nhóm")?;
-    app.wait_for("text:@lan · trưởng nhóm")?;
+    app.wait_for("text:phó nhóm · @hoa")?;
+    app.wait_for("text:trưởng nhóm · @lan")?;
     assert_eq!(app.screen().count("role:button[Quản lý]")?, 1);
     assert!(app.shows("Lưu") && !app.shows("Giải tán nhóm") && !app.shows("Thành viên được phép"));
     Ok(())
@@ -403,7 +404,7 @@ fn a_members_own_rights_come_before_the_rules() -> Result<(), String> {
     ]);
     open_group(&mut app)?;
     app.press("role:button[Chi tiết]")?;
-    app.wait_for("text:@toi · bạn")?;
+    app.wait_for("text:bạn · @toi")?;
     app.wait_for("text:Không được thêm người · Được sửa nhóm")?;
     // As the rules say: nothing to tell.
     app.wait_for("text:@minh")?;
@@ -1182,7 +1183,7 @@ fn a_friend_is_found_by_phone_number() -> Result<(), String> {
     let mut app = start(true, &[LIST, FRIENDS, HOA, ("GET /rest/v1/profiles*", 200, "[]")]);
     open_tab(&mut app, FRIENDS_TAB)?;
     app.type_text("text:Tên người dùng hoặc số điện thoại", "0912 345 678")?;
-    app.wait_for("text:@hoa · số chưa xác minh")
+    app.wait_for("text:số chưa xác minh · @hoa")
 }
 
 #[test]
@@ -1192,7 +1193,7 @@ fn friends_are_found_in_the_address_book() -> Result<(), String> {
     app.press("role:button[Tìm bạn từ danh bạ]")?;
     app.press("role:button[Tìm trong danh bạ]")?;
     app.wait_for("text:Hoa Trần")?;
-    app.wait_for("text:@hoa · danh bạ: Chị Hoa")?;
+    app.wait_for("text:danh bạ: Chị Hoa · @hoa")?;
     app.press("role:button[Kết bạn]")
 }
 

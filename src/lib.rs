@@ -13,6 +13,7 @@ mod lock;
 mod look;
 mod media;
 mod nav;
+mod nearby;
 mod pages;
 mod people;
 mod phone;
@@ -94,6 +95,7 @@ fn pages_stack() -> impl IntoElement {
                 Route::Security => pages::security(),
                 Route::Blocked => pages::blocked(),
                 Route::Contacts => pages::from_contacts(),
+                Route::Nearby => pages::nearby(),
                 Route::Theme => pages::theme_choice(),
                 Route::Devices => pages::devices(),
                 Route::Lock => pages::lock_settings(),

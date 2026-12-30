@@ -32,6 +32,7 @@ pub(crate) const INFO: &str = include_str!("icons/info.svg");
 pub(crate) const KEY_FILL: &str = include_str!("icons/key-fill.svg");
 pub(crate) const LOCK_FILL: &str = include_str!("icons/lock-fill.svg");
 pub(crate) const MAGNIFYING_GLASS: &str = include_str!("icons/magnifying-glass.svg");
+pub(crate) const MAP_PIN_FILL: &str = include_str!("icons/map-pin-fill.svg");
 pub(crate) const MICROPHONE: &str = include_str!("icons/microphone.svg");
 pub(crate) const MICROPHONE_FILL: &str = include_str!("icons/microphone-fill.svg");
 pub(crate) const MICROPHONE_SLASH_FILL: &str = include_str!("icons/microphone-slash-fill.svg");

@@ -45,6 +45,17 @@ async fn search(refused: Signal<Option<Refused>>) -> Result<Option<Vec<Found>>, 
     ))
 }
 
+/// To the page of the system's settings that allows what was refused for good.
+pub(super) fn settings_button() -> impl IntoElement {
+    ui::text_button("Mở cài đặt máy", || {
+        spawn(async {
+            if !matches!(open_app_settings().await, Ok(true)) {
+                log::warn!("the system's settings did not open");
+            }
+        });
+    })
+}
+
 pub(crate) fn from_contacts() -> NavPage {
     let found = signal(None::<Vec<Found>>);
     let refused = signal(None::<Refused>);
@@ -77,15 +88,7 @@ pub(crate) fn from_contacts() -> NavPage {
             ))
             .child(when(
                 move || refused.get() == Some(Refused::ForGood),
-                || {
-                    ui::text_button("Mở cài đặt máy", || {
-                        spawn(async {
-                            if !matches!(open_app_settings().await, Ok(true)) {
-                                log::warn!("the system's settings did not open");
-                            }
-                        });
-                    })
-                },
+                settings_button,
             ))
             .child(
                 when(

@@ -13,6 +13,8 @@ pub(crate) enum Route {
     Blocked,
     /// Friends among the phone's contacts.
     Contacts,
+    /// People nearby who look around as well.
+    Nearby,
     /// Light or dark.
     Theme,
     /// The app's lock on this device.
@@ -72,6 +74,7 @@ impl Route {
             | Self::Security
             | Self::Blocked
             | Self::Contacts
+            | Self::Nearby
             | Self::Theme
             | Self::Devices
             | Self::Lock

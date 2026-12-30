@@ -99,6 +99,10 @@ Các máy nối thẳng với nhau bằng WebRTC, chạy trong web view (`src/ca
 - **Trả lời, "Đã đọc" ngay trên thông báo**: không cần mở app. Máy đang khóa thì phải mở khóa mới trả lời được (Android 12 trở lên). Thông báo mang một khóa chỉ dùng cho tin đó, trong 7 ngày, và hết dùng được khi người nhận đã đăng xuất mọi thiết bị.
 - **Báo cáo** người hoặc tin nhắn: nhấn giữ tin, hoặc trang chi tiết của một người. Tối đa 20 báo cáo mỗi ngày. Bản sao của tin bị báo cáo được giữ 180 ngày, kể cả khi tin bị thu hồi.
 - **Mã QR của tôi** (tab Bạn bè): quét bằng camera của điện thoại thì mở trang kết bạn. Mã theo tên người dùng, nên đổi tên người dùng thì mã cũ hết dùng được.
+- **Tìm quanh đây** (tab Bạn bè, chỉ Android): xem ai trong 20 km cũng tìm trong một giờ qua, rồi kết bạn. Muốn thấy người khác thì mình cũng phải hiện ra: tên, ảnh và khoảng cách ước chừng, trong 1 giờ kể từ lần tìm cuối. Mở trang không làm mình hiện ra, bấm nút mới hiện. "Ẩn tôi" hoặc đăng xuất thì ẩn ngay.
+  - App chỉ xin quyền vị trí **gần đúng** và làm tròn về ô khoảng 1 km trước khi gửi. Máy chủ chỉ lưu ô đó, xóa sau 1 giờ (`pg_cron`), và chỉ báo khoảng cách làm tròn, không dưới 2 km: đo từ nhiều phía cũng không ra được nhà ai.
+  - Hai người chặn nhau không thấy nhau. Tối đa 40 lần tìm mỗi ngày, để không ai dùng vị trí giả quét cả nước. Đổi các số này ở `private.people_nearby` và `private.look_around`; đổi thời gian hiện thì sửa cả `SHOWN_MS` trong `src/pages/friends/nearby.rs`.
+  - Vị trí lấy thẳng từ Android (`android/java/com/chatwave/app/Place.java`), không cần dịch vụ Google. Lên Google Play thì khai "Approximate location" trong mục Data safety.
 - **Tốc độ tin thoại**: 1x, 1,5x, 2x; hiện khi tin đang phát.
 - **Xem trước liên kết**: Edge Function `link-preview` tải trang và trả về tiêu đề, mô tả. Trang web đó không biết ai đọc tin, nhưng máy chủ biết địa chỉ được hỏi. Function không gọi vào địa chỉ mạng nội bộ.
 
@@ -154,6 +158,7 @@ Khóa một tài khoản: dashboard → Authentication → Users → Ban user. G
 | `src/invite.rs`, `supabase/functions/join/` | Link và mã QR của nhóm, của người |
 | `src/lock.rs`, `src/lock/android.rs` | Khóa ứng dụng: PIN, vân tay |
 | `src/share.rs` | Nhận những gì app khác chia sẻ |
+| `src/nearby.rs`, `src/nearby/`, `src/pages/friends/nearby.rs` | Tìm quanh đây: vị trí gần đúng của máy, màn hình |
 | `src/people.rs` | Bạn bè, lời mời, chặn, ai đang online, ảnh đại diện |
 | `src/pages/`, `src/ui.rs` | Các màn hình và control dùng chung |
 | `supabase/migrations/` | Bảng, RLS, RPC |

@@ -10,7 +10,7 @@ use crate::{
     supabase::{
         ApiError,
         auth::{self, Session},
-        db,
+        db, nearby,
     },
 };
 
@@ -104,6 +104,8 @@ pub(crate) fn run_farewells() {
                 if let Some(device) = device {
                     let _ = db::unregister_device(&token, &device).await;
                 }
+                // Nobody could hide from the people nearby once signed out.
+                let _ = nearby::leave(&token).await;
                 let _ = auth::sign_out(&token).await;
             }
             push::settle().await;
