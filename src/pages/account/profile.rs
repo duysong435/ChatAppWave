@@ -9,7 +9,7 @@ use nsh_core::{
 
 use super::me;
 use crate::{
-    about, chat,
+    Route, about, birthdays, chat, icons, nav,
     pages::auth::{BAD_USERNAME, valid_username},
     people, phone, session,
     supabase::{
@@ -62,6 +62,11 @@ pub(crate) fn profile() -> NavPage {
         if let Ok(number) = known {
             let _ = phone_text.try_set(number.clone().unwrap_or_default());
             let _ = phone_saved.try_set(Some(number));
+        }
+    });
+    spawn(async {
+        if let Err(problem) = birthdays::refresh().await {
+            log::warn!("the birthdays are not known: {problem:?}");
         }
     });
     let picture = computed(|| people::picture(&session::user_id()));
@@ -152,6 +157,10 @@ pub(crate) fn profile() -> NavPage {
                         .child(ui::hint("Hiện trên trang cá nhân. Mọi người dùng Wave đều xem được."))
                 },
             ))
+            .child(when(birthdays::loaded, || {
+                let now = || birthdays::mine().map_or("Chưa đặt".to_owned(), |(month, day)| format!("{day} tháng {month}"));
+                ui::card().child(ui::setting(icons::CAKE_FILL, ui::tile::ORANGE, "Sinh nhật", now, || nav::push(Route::Birthday)))
+            }))
             .child(when(
                 move || phone_saved.with(Option::is_some),
                 move || {

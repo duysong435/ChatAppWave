@@ -514,6 +514,24 @@ pub(crate) async fn about(token: &str, user_id: &str) -> Result<Option<About>, A
     Ok(found.into_iter().next())
 }
 
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub(crate) struct Birthday {
+    pub(crate) user_id: String,
+    pub(crate) month: u32,
+    pub(crate) day: u32,
+}
+
+/// The user's own, and their friends'.
+pub(crate) async fn birthdays(token: &str) -> Result<Vec<Birthday>, ApiError> {
+    http::post("/rest/v1/rpc/birthdays", Some(token), &json!({})).await
+}
+
+/// A month and a day, or none any more.
+pub(crate) async fn set_birthday(token: &str, birthday: Option<(u32, u32)>) -> Result<(), ApiError> {
+    let (month, day) = birthday.unzip();
+    call(token, "set_birthday", json!({ "p_month": month, "p_day": day })).await
+}
+
 pub(crate) async fn set_bio(token: &str, user_id: &str, bio: &str) -> Result<(), ApiError> {
     let path = format!("/rest/v1/profiles?id=eq.{user_id}");
     http::change("PATCH", &path, token, &json!({ "bio": bio })).await

@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use nsh_core::{element::NavPage, prelude::*};
 
-use super::strangers;
+use super::{birthday, strangers};
 use crate::{
     chat, contacts as address_book, icons,
     nav::{self, Route},
@@ -184,6 +184,7 @@ pub(crate) fn friends() -> impl IntoElement {
                                 )
                             },
                         )))
+                        .child(birthday::soon(move |user| actions.open_chat(user)))
                         .child(group("Lời mời kết bạn", Relation::Incoming, actions))
                         .child(group("Bạn bè", Relation::Friend, actions))
                         .child(group("Đã gửi lời mời", Relation::Outgoing, actions))

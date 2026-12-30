@@ -2,6 +2,7 @@
 
 mod about;
 mod appearance;
+mod birthdays;
 mod call;
 mod chat;
 mod config;
@@ -113,6 +114,7 @@ fn pages_stack() -> impl IntoElement {
                 Route::SendPlace(conversation) => pages::send_place(conversation),
                 Route::SendPerson(conversation) => pages::send_person(conversation),
                 Route::Starred => pages::starred(),
+                Route::Birthday => pages::birthday(),
                 Route::QuickMessages => pages::quick_messages(),
                 Route::QuickMessage(name) => pages::quick_message(name),
                 Route::Labels(conversation) => pages::labels(conversation),
