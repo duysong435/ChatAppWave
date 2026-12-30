@@ -108,6 +108,8 @@ fn pages_stack() -> impl IntoElement {
                 Route::Devices => pages::devices(),
                 Route::Hidden(goal) => pages::hidden_chats(goal),
                 Route::HideFirst(conversation) => pages::hide_first(conversation),
+                Route::SendPlace(conversation) => pages::send_place(conversation),
+                Route::SendPerson(conversation) => pages::send_person(conversation),
                 Route::Labels(conversation) => pages::labels(conversation),
                 Route::Label(id, first) => pages::label(id, first),
                 Route::Lock => pages::lock_settings(),

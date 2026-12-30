@@ -80,6 +80,10 @@ pub(crate) enum Route {
     Hidden(Option<String>),
     /// Hiding this conversation, the first one.
     HideFirst(String),
+    /// Sending where the user is to this conversation.
+    SendPlace(String),
+    /// Sending somebody's card to this conversation.
+    SendPerson(String),
     /// The labels: of this conversation, or all of them.
     Labels(Option<String>),
     /// This label, or a new one, which this conversation gets.
@@ -119,7 +123,7 @@ impl Route {
             | Self::Picture(_)
             | Self::Video(_) => None,
             Self::PickFriends(id) | Self::Sounds(id) | Self::Labels(id) | Self::Label(_, id) => id.as_ref(),
-            Self::Room(id) | Self::HideFirst(id) | Self::Details(id) | Self::Invite(id) | Self::Readers(id, _) | Self::Search(id) | Self::NewPoll(id) | Self::Look(id) | Self::Wallpaper(id) => Some(id),
+            Self::Room(id) | Self::SendPlace(id) | Self::SendPerson(id) | Self::HideFirst(id) | Self::Details(id) | Self::Invite(id) | Self::Readers(id, _) | Self::Search(id) | Self::NewPoll(id) | Self::Look(id) | Self::Wallpaper(id) => Some(id),
             Self::Files(id, _) | Self::Forward(id, _) | Self::Schedule(id, _) => Some(id),
         }
     }

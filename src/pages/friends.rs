@@ -5,6 +5,7 @@ mod nearby;
 mod person;
 
 pub(crate) use contacts::from_contacts;
+pub(super) use contacts::settings_button;
 pub(crate) use nearby::nearby;
 pub(crate) use person::{my_code, person};
 

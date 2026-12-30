@@ -12,6 +12,7 @@ use nsh_core::{
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::{DialogAnswer, DragOptions, Headless, MemoryStorage, StubNetwork, StubResponse};
 
+mod cards;
 mod google;
 mod hidden;
 mod invites;

@@ -20,6 +20,7 @@ use crate::{
     look::Look,
     media::{self, recorder},
     nav::{self, Route},
+    nearby,
     stickers::{Sticker, shelf},
     supabase::db::Kind,
     ui,
@@ -257,6 +258,10 @@ async fn attach(conversation: SharedString, Composer { reply, error, is_group, i
     if is_group.get_untracked() {
         menu = menu.action("poll", "Bình chọn");
     }
+    if nearby::AVAILABLE {
+        menu = menu.action("place", "Vị trí");
+    }
+    menu = menu.action("person", "Danh thiếp");
     menu = menu.action("later", if is_saved.get_untracked() { "Nhắc hẹn" } else { "Hẹn giờ gửi" });
     let Ok(answer) = menu.cancel("cancel", "Hủy").show().await else {
         return;
@@ -277,6 +282,16 @@ async fn attach(conversation: SharedString, Composer { reply, error, is_group, i
             let videos = FileFilter::new("Video", ["mp4", "m4v", "mov", "webm", "3gp", "mkv"]);
             let request = FilePickRequest::new(true, MAX_FILES).max_size(media::MAX_VIDEO_BYTES).filter(videos);
             (pick_files(request).await, Kind::File)
+        }
+        Some("place") => {
+            dismiss_keyboard();
+            nav::push(Route::SendPlace(conversation.to_string()));
+            return;
+        }
+        Some("person") => {
+            dismiss_keyboard();
+            nav::push(Route::SendPerson(conversation.to_string()));
+            return;
         }
         Some("poll") => {
             dismiss_keyboard();

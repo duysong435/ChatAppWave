@@ -6,7 +6,7 @@ use nsh_core::{color::rgba, element::StyleRefinement, prelude::*};
 
 use super::{Editing, REACTIONS, Shared, stop_editing};
 use crate::{
-    chat::{self, Delivery, Message},
+    chat::{self, Delivery, Message, cards},
     nav::{self, Route},
     report, session,
     stickers::{own, shelf},
@@ -63,7 +63,7 @@ fn place(top: f32, bottom: f32, card: f32, start: f32, end: f32) -> (f32, f32) {
 fn can_edit(message: &Message) -> bool {
     let recent = chrono::DateTime::parse_from_rfc3339(&message.created_at)
         .is_ok_and(|at| (chrono::Utc::now() - at.to_utc()).num_hours() < EDITABLE_HOURS);
-    message.seq.is_some() && !message.forwarded && message.poll.is_none() && message.attachment.is_none() && message.sticker.is_none() && recent
+    message.seq.is_some() && !message.forwarded && message.poll.is_none() && message.attachment.is_none() && message.sticker.is_none() && cards::of(&message.body).is_none() && recent
 }
 
 /// Runs in the page, which stays when the menu goes, and shows an error there.

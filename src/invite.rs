@@ -41,7 +41,7 @@ pub(crate) fn link_to_person(username: &str) -> String {
 }
 
 /// The username in a link to a person.
-fn person_of(link: &str) -> Option<&str> {
+pub(crate) fn person_of(link: &str) -> Option<&str> {
     let name = link
         .strip_prefix(PERSON_IN_APP)
         .or_else(|| link.strip_prefix(config::base_url())?.strip_prefix(PERSON_ON_SERVER))?

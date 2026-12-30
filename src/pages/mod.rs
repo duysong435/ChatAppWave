@@ -3,6 +3,7 @@
 mod account;
 mod auth;
 pub(crate) mod chats;
+mod cards;
 mod choose_name;
 mod confirm_phone;
 mod details;
@@ -37,6 +38,7 @@ mod wallpaper;
 use account::{account, edit_button};
 pub(crate) use account::{profile, sound_choice, theme_choice};
 pub(crate) use auth::auth;
+pub(crate) use cards::{send_person, send_place};
 use chats::chats;
 pub(crate) use details::details;
 pub(crate) use devices::devices;

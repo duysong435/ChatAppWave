@@ -2,6 +2,7 @@
 //! step with the server.
 
 mod cache;
+pub(crate) mod cards;
 mod drafts;
 mod expiry;
 mod later;
@@ -31,7 +32,9 @@ use words::{EVERYONE, Piece};
 use crate::{
     call, hidden, labels,
     look::Look,
-    media, nav, people, preview, quiet, session,
+    media, nav,
+    nearby::Place,
+    people, preview, quiet, session,
     supabase::{
         ApiError,
         db::{self, Attachment, Conversation, Kind, Member, NewMessage, Poll, Row, Sender as SenderName},
@@ -228,7 +231,7 @@ pub(crate) fn message(conversation: &str, id: &str) -> Option<Message> {
 
 /// A message in one line.
 pub(crate) fn summary(message: &Message) -> String {
-    words::unmarked(&db::summary(&message.body, message.attachment.as_ref(), message.poll))
+    cards::in_line(&db::summary(&message.body, message.attachment.as_ref(), message.poll))
 }
 
 pub(crate) fn reaction_of(conversation: &str, id: &str, user_id: &str) -> Option<String> {
@@ -652,7 +655,7 @@ pub(crate) async fn load_quotes(conversation: &str) -> Result<(), ApiError> {
 fn quote_of(row: Row) -> Quote {
     Quote {
         seq: Some(row.seq),
-        body: words::unmarked(&db::summary(&row.body, row.attachment.as_ref(), row.poll)),
+        body: cards::in_line(&db::summary(&row.body, row.attachment.as_ref(), row.poll)),
         sender_id: row.sender_id,
         recalled: row.deleted_at.is_some(),
         expires_at: row.expires_at,
@@ -667,6 +670,15 @@ pub(crate) fn send(conversation: &str, body: &str, reply_to: Option<String>) {
     }
     let mentions = mentioned_in(conversation, body);
     post(conversation, Message { mentions, ..Message::draft(session::user_id(), body, reply_to) });
+}
+
+pub(crate) fn send_place(conversation: &str, place: Place) {
+    post(conversation, Message::draft(session::user_id(), &cards::place(place), None));
+}
+
+/// Sends who somebody is, for others to find them by.
+pub(crate) fn send_person(conversation: &str, name: &str, username: &str) {
+    post(conversation, Message::draft(session::user_id(), &cards::person(name, username), None));
 }
 
 pub(crate) fn send_sticker(conversation: &str, sticker: &Sticker, reply_to: Option<String>) {

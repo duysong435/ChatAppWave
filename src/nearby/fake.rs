@@ -8,7 +8,7 @@ use super::{Place, Refused};
 pub(super) const AVAILABLE: bool = true;
 pub(crate) const KEY: &str = "no-place";
 
-pub(super) async fn find() -> Result<Place, Refused> {
+pub(super) async fn find(_exact: bool) -> Result<Place, Refused> {
     match Storage::get_item(KEY).as_deref() {
         None => Ok(Place { lat: 10.776_912, lon: 106.700_987 }),
         Some("by user") => Err(Refused::ByUser),

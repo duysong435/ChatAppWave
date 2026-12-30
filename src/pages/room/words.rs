@@ -7,9 +7,10 @@ use nsh_core::prelude::*;
 use crate::{
     chat::{
         self, Message,
+        cards::{self, Card},
         words::{Piece, Style, address, cover, only_emoji, styled},
     },
-    invite, preview,
+    icons, invite, preview,
     stickers::pictures,
     supabase::db::Attachment,
     ui,
@@ -55,7 +56,7 @@ pub(super) fn content(
     // Empty while it is all plain.
     let parts = computed(move || {
         let parts = message.with(|m| {
-            m.as_ref().filter(|m| !m.recalled).map(|m| styled(&m.body, &chat::names_in(m))).unwrap_or_default()
+            m.as_ref().filter(|m| !m.recalled && cards::of(&m.body).is_none()).map(|m| styled(&m.body, &chat::names_in(m))).unwrap_or_default()
         });
         if parts.iter().all(|part| matches!(part, (Style { bold: false, italic: false, strike: false, mono: false, secret: false }, Piece::Plain(_)))) { Vec::new() } else { parts }
     });
@@ -72,6 +73,9 @@ pub(super) fn content(
     if let Some(id) = message.with_untracked(|m| m.as_ref().and_then(|m| m.sticker.clone())) {
         pictures::want(&id);
     }
+    let shown_card = computed(move || {
+        message.with(|m| m.as_ref().filter(|m| !m.recalled && m.poll.is_none() && m.attachment.is_none()).and_then(|m| cards::of(&m.body)))
+    });
     let sticker = computed(move || message.with(|m| m.as_ref().and_then(shown_sticker)));
     let rich = move || {
         dynamic(move || {
@@ -110,7 +114,7 @@ pub(super) fn content(
         )
         .child(
             when(move || parts.with(|parts| !parts.is_empty()), rich).otherwise(move || {
-                when(move || sticker.with(Option::is_none), move || {
+                when(move || sticker.with(Option::is_none) && shown_card.with(Option::is_none), move || {
                 text(move || {
                     if recalled() {
                         return "Tin nhắn đã thu hồi".into();
@@ -122,7 +126,42 @@ pub(super) fn content(
                 })
             }),
         )
+        .child(dynamic(move || match shown_card.get() {
+            Some(shown) => place_or_person(shown, color, hold, error).into_element(),
+            None => view().into_element(),
+        }))
         .child(card(link, color, hold, error))
+}
+
+fn place_or_person(
+    shown: Card,
+    color: impl Fn() -> AdaptiveColor + Copy + 'static,
+    hold: impl Fn() + Copy + 'static,
+    error: Signal<Option<&'static str>>,
+) -> impl IntoElement {
+    let (icon, title, note, link) = match shown {
+        Card::Place(place) => (icons::MAP_PIN_FILL, "Vị trí".to_owned(), "Mở bản đồ".to_owned(), cards::map(place)),
+        Card::Person { name, username } => {
+            (icons::IDENTIFICATION_CARD_FILL, name, format!("@{username}"), invite::link_to_person(&username))
+        }
+    };
+    view()
+        .role(AccessibilityRole::Link)
+        .flex_row()
+        .items_center()
+        .gap_3()
+        .py_1()
+        .min_w(px(180.0))
+        .active(|s| s.opacity(0.6))
+        .on_press(move || open(link.clone(), error))
+        .on_long_press(hold)
+        .child(ui::icon(icon, 36.0).text_color(color))
+        .child(
+            view()
+                .flex_shrink(1.0)
+                .child(text(title).number_of_lines(2).text_size(px(16.0)).font_weight(FontWeight::SEMIBOLD).text_color(color))
+                .child(text(note).text_sm().number_of_lines(1).opacity(0.8).text_color(color)),
+        )
 }
 
 fn in_style(mut words: Text, style: Style) -> Text {

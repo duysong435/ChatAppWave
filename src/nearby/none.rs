@@ -4,6 +4,6 @@ use super::{Place, Refused};
 
 pub(super) const AVAILABLE: bool = false;
 
-pub(super) async fn find() -> Result<Place, Refused> {
+pub(super) async fn find(_exact: bool) -> Result<Place, Refused> {
     Err(Refused::Failed)
 }

@@ -1,4 +1,4 @@
-//! Where this device is, for finding people nearby.
+//! Where this device is, for finding people nearby and for telling somebody.
 
 #[cfg(all(target_os = "android", not(test)))]
 #[path = "nearby/android.rs"]
@@ -39,7 +39,12 @@ pub(crate) const AVAILABLE: bool = platform::AVAILABLE;
 /// Where the device is, after asking the user if need be, and only to about a
 /// kilometer: what does not leave the device cannot be told to anybody.
 pub(crate) async fn find() -> Result<Place, Refused> {
-    let Place { lat, lon } = platform::find().await?;
+    let Place { lat, lon } = platform::find(false).await?;
     let rough = |degrees: f64| (degrees * 100.0).round() / 100.0;
     Ok(Place { lat: rough(lat), lon: rough(lon) })
+}
+
+/// As exactly as the user lets the app know: to send it to somebody.
+pub(crate) async fn exact() -> Result<Place, Refused> {
+    platform::find(true).await
 }

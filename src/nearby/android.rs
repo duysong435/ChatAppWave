@@ -13,16 +13,18 @@ use super::{Place, Refused};
 
 pub(super) const AVAILABLE: bool = true;
 
-/// The exact place is not asked for: nothing needs it.
-const PERMISSION: &str = "android.permission.ACCESS_COARSE_LOCATION";
+const ROUGH: &str = "android.permission.ACCESS_COARSE_LOCATION";
+/// Asked for only when the user sends where they are. They may allow the rough
+/// place alone, which is taken then.
+const EXACT: &str = "android.permission.ACCESS_FINE_LOCATION";
 
-pub(super) async fn find() -> Result<Place, Refused> {
-    let answer = permissions::request(&[PERMISSION]).await.map_err(|error| {
+pub(super) async fn find(exact: bool) -> Result<Place, Refused> {
+    let answer = permissions::request(if exact { &[ROUGH, EXACT] } else { &[ROUGH] }).await.map_err(|error| {
         log::warn!("location: {error}");
         Refused::Failed
     })?;
     match answer.first() {
-        Some(Permission::Granted) => {}
+        _ if answer.contains(&Permission::Granted) => {}
         Some(Permission::Default) => return Err(Refused::ByUser),
         Some(Permission::Denied) => return Err(Refused::ForGood),
         _ => return Err(Refused::Failed),

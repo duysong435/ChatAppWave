@@ -38,7 +38,7 @@
   "android": {
     "allowBackup": false,
     "permissions": [
-      "RECORD_AUDIO", "MODIFY_AUDIO_SETTINGS", "WAKE_LOCK", "CAMERA", "READ_CONTACTS", "ACCESS_COARSE_LOCATION", "VIBRATE", "USE_FULL_SCREEN_INTENT"
+      "RECORD_AUDIO", "MODIFY_AUDIO_SETTINGS", "WAKE_LOCK", "CAMERA", "READ_CONTACTS", "ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION", "VIBRATE", "USE_FULL_SCREEN_INTENT"
     ],
     "libraries": [
       "android/chatwave.jar",
