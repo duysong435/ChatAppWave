@@ -4,9 +4,10 @@
 use nsh_base::{button, theme};
 use nsh_core::{color::rgba, element::StyleRefinement, prelude::*};
 
-use super::{Editing, REACTIONS, Shared, stop_editing};
+use super::{Editing, REACTIONS, Shared, panel::EMOJI, stop_editing};
 use crate::{
     chat::{self, Delivery, Message, cards},
+    icons,
     nav::{self, Route},
     report, session, stars,
     stickers::{own, shelf},
@@ -18,6 +19,8 @@ const GAP: f32 = 8.0;
 const REACTION: f32 = 44.0;
 /// The bar's padding is 6 on each side.
 const BAR: f32 = REACTION + 12.0;
+/// The width and height of all the reactions.
+const MORE: (f32, f32) = (REACTION * 7.0 + 12.0, REACTION * 5.0);
 const ACTION: f32 = 46.0;
 /// The server lets a message be changed this long.
 const EDITABLE_HOURS: i64 = 48;
@@ -94,7 +97,12 @@ fn content(conversation: SharedString, Menu { message, bubble }: Menu, shared: S
     let of = untracked(|| chat::conversation(&conversation));
     let is_pinned = untracked(|| chat::pins(&conversation)).contains(&message.id);
 
-    let bar = stored.then(|| reactions(conversation.clone(), id.clone(), shared, page));
+    let more = signal(false);
+    let bar = stored.then(|| reactions(conversation.clone(), id.clone(), shared, page, more));
+    let all = {
+        let (conversation, id) = (conversation.clone(), id.clone());
+        move || all_reactions(conversation.clone(), id.clone(), shared, page)
+    };
     let mut choices = Vec::new();
     if stored {
         let id = id.clone();
@@ -189,6 +197,13 @@ fn content(conversation: SharedString, Menu { message, bubble }: Menu, shared: S
             go(page, error, async move { stars::set(&id, !starred).await });
         }));
     }
+    if stored && !message.reactions.is_empty() && of.as_ref().is_some_and(|c| c.is_group) {
+        let (conversation, id) = (conversation.clone(), id.clone());
+        choices.push(action("Xem cảm xúc", false, move || {
+            close();
+            nav::push(Route::Reacted(conversation.to_string(), id.to_string()));
+        }));
+    }
     if mine && stored && of.as_ref().is_some_and(|c| c.is_group) {
         let (conversation, id) = (conversation.clone(), id.clone());
         choices.push(action("Ai đã xem", false, move || {
@@ -273,10 +288,24 @@ fn content(conversation: SharedString, Menu { message, bubble }: Menu, shared: S
         .child(bar.map(|bar| {
             bar.absolute().style_with(move |s| aside(s).top(px(tops.get().0)))
         }))
+        // In the place of the actions, once asked for.
+        .child(when(move || more.get(), move || {
+            view()
+                .absolute()
+                .style_with(move |s| aside(s).top(px(tops.get().1)))
+                .w(px(MORE.0))
+                .h(px(MORE.1))
+                .rounded(px(24.0))
+                .bg(move || theme().card)
+                .shadow_lg()
+                .overflow_hidden()
+                .child(all())
+        }))
         .child(
             view()
                 .absolute()
                 .style_with(move |s| aside(s).top(px(tops.get().1)))
+                .style_when(move || more.get(), |s| s.hidden())
                 .w(px(200.0))
                 .py(px(6.0))
                 .rounded(px(24.0))
@@ -287,19 +316,8 @@ fn content(conversation: SharedString, Menu { message, bubble }: Menu, shared: S
         )
 }
 
-/// The reactions to choose from. The one the user gave is marked; pressing it
-/// takes it back.
-fn reactions(
-    conversation: SharedString,
-    id: SharedString,
-    Shared { error, menu, .. }: Shared,
-    page: Owner,
-) -> View {
-    let close = move || menu.set(None);
-    let given = {
-        let (conversation, id) = (conversation.clone(), id.clone());
-        computed(move || chat::reaction_of(&conversation, &id, &session::user_id()))
-    };
+/// The reactions given most, and a way to the others.
+fn reactions(conversation: SharedString, id: SharedString, shared: Shared, page: Owner, more: Signal<bool>) -> View {
     let mut row = view()
         .flex_row()
         .p(px(6.0))
@@ -307,27 +325,54 @@ fn reactions(
         .bg(move || theme().card)
         .shadow_lg();
     for emoji in REACTIONS {
-        let (conversation, id) = (conversation.clone(), id.clone());
-        row = row.child(
-            button()
-                .size(px(REACTION))
-                .items_center()
-                .justify_center()
-                .rounded(px(REACTION / 2.0))
-                .bg(move || {
-                    let mine = given.with(|given| given.as_deref() == Some(emoji));
-                    if mine { theme().accent } else { theme().card }
-                })
-                .active(|s| s.opacity(0.6))
-                .on_press(move || {
-                    close();
-                    let (conversation, id) = (conversation.clone(), id.clone());
-                    go(page, error, async move { chat::react(&conversation, &id, emoji).await });
-                })
-                .child(text(emoji).text_size(px(26.0))),
-        );
+        row = row.child(reaction(emoji, conversation.clone(), id.clone(), shared, page));
     }
-    row
+    row.child(
+        button()
+            .accessibility_label("Cảm xúc khác")
+            .size(px(REACTION))
+            .items_center()
+            .justify_center()
+            .active(|s| s.opacity(0.6))
+            .on_press(move || more.update(|more| *more = !*more))
+            .child(ui::icon(icons::PLUS, 22.0).text_color(move || theme().muted_foreground)),
+    )
+}
+
+fn all_reactions(conversation: SharedString, id: SharedString, shared: Shared, page: Owner) -> impl IntoElement {
+    let others = EMOJI.iter().filter(|emoji| !REACTIONS.contains(emoji));
+    let others = others.map(|emoji| reaction(emoji, conversation.clone(), id.clone(), shared, page).into_element());
+    scroll().flex_1().child(view().flex_row().flex_wrap().p(px(6.0)).children(others.collect::<Vec<_>>()))
+}
+
+/// The one the user gave is marked; pressing it takes it back.
+fn reaction(
+    emoji: &'static str,
+    conversation: SharedString,
+    id: SharedString,
+    Shared { error, menu, .. }: Shared,
+    page: Owner,
+) -> impl IntoElement {
+    let given = {
+        let (conversation, id) = (conversation.clone(), id.clone());
+        computed(move || chat::reaction_of(&conversation, &id, &session::user_id()))
+    };
+    button()
+        .size(px(REACTION))
+        .items_center()
+        .justify_center()
+        .rounded(px(REACTION / 2.0))
+        .bg(move || {
+            let mine = given.with(|given| given.as_deref() == Some(emoji));
+            if mine { theme().accent } else { theme().card }
+        })
+        .active(|s| s.opacity(0.6))
+        .on_press(move || {
+            menu.set(None);
+            let (conversation, id) = (conversation.clone(), id.clone());
+            go(page, error, async move { chat::react(&conversation, &id, emoji).await });
+        })
+        .child(text(emoji).text_size(px(26.0)))
 }
 
 pub(super) fn action(label: &'static str, destroys: bool, on_press: impl Fn() + 'static) -> AnyElement {

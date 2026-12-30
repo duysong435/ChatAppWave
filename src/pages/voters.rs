@@ -1,4 +1,4 @@
-//! Who chose what in a poll.
+//! Who chose what in a poll, and who gave a message which reaction.
 
 use nsh_core::{element::NavPage, prelude::*};
 
@@ -26,7 +26,7 @@ fn told(conversation: &str, message: &Message) -> impl IntoElement {
             .votes
             .iter()
             .filter(|(_, chosen)| chosen.contains(&at))
-            .map(|(id, _)| person(chat::who(conversation, id), id.clone()).into_element())
+            .map(|(id, _)| person(chat::who(conversation, id), id.clone(), None).into_element())
             .collect();
         view()
             .gap_2()
@@ -37,7 +37,26 @@ fn told(conversation: &str, message: &Message) -> impl IntoElement {
     view().gap_3().child(ui::hint(question)).children(options.collect::<Vec<_>>())
 }
 
-fn person(name: String, id: String) -> impl IntoElement {
+pub(crate) fn reacted(conversation: String, message: String) -> NavPage {
+    let given = {
+        let conversation = conversation.clone();
+        computed(move || chat::message(&conversation, &message).map(|m| m.reactions).unwrap_or_default())
+    };
+    ui::titled_page("Cảm xúc").child(ui::scroll_body(view().child(dynamic(move || {
+        let given = given.get();
+        if given.is_empty() {
+            return ui::hint("Chưa ai bày tỏ cảm xúc.").into_element();
+        }
+        let mut people: Vec<_> = given.into_iter().collect();
+        people.sort_by(|(_, one), (_, other)| one.cmp(other));
+        let people = people
+            .into_iter()
+            .map(|(id, emoji)| person(chat::who(&conversation, &id), id, Some(emoji)).into_element());
+        view().children(people.collect::<Vec<_>>()).into_element()
+    }))))
+}
+
+fn person(name: String, id: String, gave: Option<String>) -> impl IntoElement {
     // Somebody whose account is gone has none.
     let shown = if name.is_empty() { "Người dùng Wave".to_owned() } else { name };
     let face = shown.clone();
@@ -48,4 +67,5 @@ fn person(name: String, id: String) -> impl IntoElement {
         .py_1()
         .child(ui::small_avatar(move || face.clone(), move || Some(id.clone()), 36.0))
         .child(text(shown).flex_1().text_size(px(16.0)).text_color(move || nsh_base::theme().foreground))
+        .child(gave.map(|emoji| text(emoji).text_size(px(22.0))))
 }

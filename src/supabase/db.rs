@@ -345,6 +345,9 @@ pub(crate) struct Scheduled {
     pub(crate) send_at: String,
     /// It could not be sent, and is not tried again.
     pub(crate) failed: bool,
+    /// How often it is sent again: "day", "week", "month" or "year".
+    #[serde(default)]
+    pub(crate) repeats: Option<String>,
 }
 
 /// What a page says of itself.
@@ -916,9 +919,11 @@ pub(crate) async fn schedule_message(
     body: &str,
     at: &str,
     mentions: &[String],
+    repeats: Option<&str>,
 ) -> Result<(), ApiError> {
     let body = json!({
         "p_id": id, "p_conversation_id": conversation, "p_body": body, "p_send_at": at, "p_mentions": mentions,
+        "p_repeats": repeats,
     });
     call(token, "schedule_message", body).await
 }

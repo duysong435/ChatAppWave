@@ -8,7 +8,7 @@ mod panel;
 mod poll;
 pub(super) mod words;
 
-use std::{collections::BTreeMap, time::Duration};
+use std::{cmp::Reverse, collections::BTreeMap, time::Duration};
 
 use nsh_base::{button, theme};
 use nsh_core::{
@@ -724,16 +724,19 @@ fn quoted(conversation: &str, id: &str) -> String {
     }
 }
 
-/// "👍 2  😂": each reaction, with how many gave it if several did.
+/// "👍 2  😂": each reaction, with how many gave it if several did; the most
+/// given first.
 fn counted(reactions: &BTreeMap<String, String>) -> String {
-    let counts = REACTIONS.iter().filter_map(|emoji| {
-        match reactions.values().filter(|given| given == emoji).count() {
-            0 => None,
-            1 => Some((*emoji).to_owned()),
-            count => Some(format!("{emoji} {count}")),
-        }
-    });
-    counts.collect::<Vec<_>>().join("  ")
+    let mut counts = BTreeMap::<&str, usize>::new();
+    for given in reactions.values() {
+        *counts.entry(given).or_default() += 1;
+    }
+    let mut counts: Vec<_> = counts.into_iter().collect();
+    // Then in the order they are chosen from.
+    let place = |emoji: &str| REACTIONS.iter().position(|known| *known == emoji).unwrap_or(REACTIONS.len());
+    counts.sort_by_key(|&(emoji, count)| (Reverse(count), place(emoji)));
+    let shown = counts.into_iter().map(|(emoji, count)| if count > 1 { format!("{emoji} {count}") } else { emoji.to_owned() });
+    shown.collect::<Vec<_>>().join("  ")
 }
 
 /// A recycled cell: everything it shows is bound to the row it is at.

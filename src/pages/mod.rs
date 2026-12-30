@@ -71,6 +71,6 @@ pub(crate) use starred::starred;
 pub(crate) use sticker_store::{sticker_pack, sticker_store};
 pub(crate) use strangers::strangers;
 use wall::feed;
-pub(crate) use voters::voters;
+pub(crate) use voters::{reacted, voters};
 pub(crate) use wall::{post, wall, write_post};
 pub(crate) use wallpaper::wallpaper;

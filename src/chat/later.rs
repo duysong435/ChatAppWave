@@ -51,11 +51,17 @@ pub(super) async fn refresh_all() {
     }
 }
 
-pub(crate) async fn schedule(conversation: &str, body: &str, at: DateTime<Utc>) -> Result<(), ApiError> {
+/// `repeats`: as in [`Scheduled`].
+pub(crate) async fn schedule(
+    conversation: &str,
+    body: &str,
+    at: DateTime<Utc>,
+    repeats: Option<&str>,
+) -> Result<(), ApiError> {
     let id = uuid::Uuid::new_v4().to_string();
     let mentions = mentioned_in(conversation, body);
     let token = session::token().await?;
-    db::schedule_message(&token, &id, conversation, body.trim(), &at.to_rfc3339(), &mentions).await?;
+    db::schedule_message(&token, &id, conversation, body.trim(), &at.to_rfc3339(), &mentions, repeats).await?;
     refresh_scheduled(conversation).await
 }
 

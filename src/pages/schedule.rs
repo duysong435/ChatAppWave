@@ -16,6 +16,14 @@ use crate::{
 const DAYS: u64 = 30;
 /// Minutes go by this much.
 const STEP: u32 = 5;
+/// How often it can be sent again, as the server knows it.
+const REPEATS: [(Option<&str>, &str); 5] = [
+    (None, "Không lặp"),
+    (Some("day"), "Hằng ngày"),
+    (Some("week"), "Hằng tuần"),
+    (Some("month"), "Hằng tháng"),
+    (Some("year"), "Hằng năm"),
+];
 
 /// A moment as the page's controls have it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -67,6 +75,7 @@ pub(crate) fn schedule(conversation: String, begun: Option<String>) -> NavPage {
     let today = now.date_naive();
     let words = signal(begun.unwrap_or_else(|| untracked(|| chat::draft(&id))));
     let moment = signal(Moment::from(now + TimeDelta::hours(1)));
+    let repeats = signal(None::<&'static str>);
     let busy = signal(false);
     let error = signal(None::<&'static str>);
     {
@@ -84,8 +93,9 @@ pub(crate) fn schedule(conversation: String, begun: Option<String>) -> NavPage {
             let id = id.clone();
             ui::attempt(busy, error, async move {
                 let body = words.get_untracked();
-                chat::schedule(&id, &body, at).await?;
+                chat::schedule(&id, &body, at, repeats.get_untracked()).await?;
                 let _ = words.try_set(String::new());
+                let _ = repeats.try_set(None);
                 // What was being written there is on its way.
                 if untracked(|| chat::draft(&id)).trim() == body.trim() {
                     chat::keep_draft(&id, "");
@@ -117,6 +127,9 @@ pub(crate) fn schedule(conversation: String, begun: Option<String>) -> NavPage {
             move || moment.update(|moment| moment.day = day),
         )
     });
+    let often = REPEATS.map(|(how, label)| {
+        ui::chip(label, move || repeats.get() == how, move || repeats.set(how))
+    });
     ui::titled_page(title).child(ui::scroll_body(
         view()
             .child(
@@ -147,6 +160,8 @@ pub(crate) fn schedule(conversation: String, begun: Option<String>) -> NavPage {
                         moment.update(|m| m.minute = turned(m.minute, STEP, 60, up));
                     })),
             )
+            .child(ui::section("Lặp lại"))
+            .child(view().flex_row().flex_wrap().gap_2().children(often))
             .child(ui::error_line(error))
             .child(ui::primary_button(
                 move || {
@@ -215,8 +230,11 @@ fn waiting_row(
     let when = if one.failed {
         "Không gửi được. Có thể bạn không còn quyền nhắn ở đây.".to_owned()
     } else {
-        untracked(|| at_label(&one.send_at))
+        let often = REPEATS.iter().find(|(how, _)| how.is_some() && one.repeats.as_deref() == *how);
+        untracked(|| at_label(&one.send_at)) + &often.map(|(_, label)| format!(" · {label}")).unwrap_or_default()
     };
+    // Sent now, one that repeats would be gone afterwards.
+    let once = one.repeats.is_none();
     let cancel = {
         let (conversation, id) = (conversation.clone(), one.id.clone());
         move || {
@@ -249,7 +267,7 @@ fn waiting_row(
                 .items_center()
                 .gap_2()
                 .child(ui::hint(when).flex_1())
-                .child((!reminds).then(|| ui::text_button("Gửi ngay", send)))
+                .child((!reminds && once).then(|| ui::text_button("Gửi ngay", send)))
                 .child(ui::text_button("Hủy", cancel)),
         )
 }
