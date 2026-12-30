@@ -13,6 +13,8 @@ pub(crate) enum Bucket {
     Media,
     /// Pictures of people, for everybody.
     Avatars,
+    /// Pictures of the store's stickers, for everybody.
+    Stickers,
 }
 
 impl Bucket {
@@ -20,6 +22,7 @@ impl Bucket {
         match self {
             Self::Media => "chat-media",
             Self::Avatars => "avatars",
+            Self::Stickers => "stickers",
         }
     }
 }
@@ -63,6 +66,12 @@ fn already_there(error: &ApiError) -> bool {
 pub(crate) async fn download(token: &str, path: &str) -> Result<Vec<u8>, ApiError> {
     let path = format!("/storage/v1/object/authenticated/{}/{path}", Bucket::Media.id());
     http::transfer(HttpRequest::new("GET", http::url(&path)), Some(token)).await
+}
+
+/// The picture of a sticker of the store.
+pub(crate) async fn sticker(id: &str) -> Result<Vec<u8>, ApiError> {
+    let path = format!("/storage/v1/object/public/{}/{id}", Bucket::Stickers.id());
+    http::transfer(HttpRequest::new("GET", http::url(&path)), None).await
 }
 
 /// An address that saves a message's file under `name`, for minutes.

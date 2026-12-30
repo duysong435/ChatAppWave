@@ -1,64 +1,51 @@
-//! Stickers: those users make are in `own`; the app's come in `packs`, of which
-//! the user keeps some at hand (`shelf`). A message with one of the app's
-//! carries its name; its words are the emoji it is like, for lists,
-//! notifications and apps without it.
+//! Stickers: those users make are in `own`; packs of them come with the app
+//! (`basic`) or from the store on the server, of which the user keeps some at
+//! hand (`shelf`). A message with one of a pack names it; its words are for
+//! lists, notifications and apps that cannot show the picture (`pictures`).
 
+pub(crate) mod basic;
 pub(crate) mod make;
 pub(crate) mod own;
-mod packs;
+pub(crate) mod pictures;
 pub(crate) mod shelf;
 
-use nsh_core::element::ImageAsset;
+use serde::{Deserialize, Serialize};
 
-pub(crate) use packs::PACKS;
+/// The words of a sticker that is like no emoji, as the server has them.
+const WORDS: &str = "Sticker";
 
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 pub(crate) struct Sticker {
-    pub(crate) name: &'static str,
-    pub(crate) emoji: &'static str,
-    pub(crate) picture: ImageAsset,
+    /// Kept in messages, and the name of its picture.
+    pub(crate) id: String,
+    /// The emoji it is like, if there is one.
+    pub(crate) words: String,
+}
+
+impl Sticker {
+    /// One that a user shared.
+    pub(crate) fn of_a_user(id: String) -> Self {
+        Self { id, words: WORDS.to_owned() }
+    }
+
+    /// For screen readers.
+    pub(crate) fn label(&self) -> String {
+        if self.words == WORDS { WORDS.to_owned() } else { format!("{WORDS} {}", self.words) }
+    }
 }
 
 /// Stickers that are kept at hand or not together.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
 pub(crate) struct Pack {
-    pub(crate) id: &'static str,
-    pub(crate) title: &'static str,
-    pub(crate) stickers: &'static [Sticker],
-}
-
-pub(crate) fn named(name: &str) -> Option<&'static Sticker> {
-    PACKS.iter().flat_map(|pack| pack.stickers).find(|sticker| sticker.name == name)
-}
-
-pub(crate) fn pack(id: &str) -> Option<&'static Pack> {
-    PACKS.iter().find(|pack| pack.id == id)
-}
-
-/// The pack this sticker is in.
-pub(crate) fn pack_of(name: &str) -> Option<&'static Pack> {
-    PACKS.iter().find(|pack| pack.stickers.iter().any(|sticker| sticker.name == name))
-}
-
-#[cfg(test)]
-mod tests {
-    use std::collections::HashSet;
-
-    use super::*;
-    use crate::chat::words::only_emoji;
-
-    #[test]
-    fn a_sticker_is_known_by_its_name() {
-        let mut names = HashSet::new();
-        for pack in PACKS {
-            for sticker in pack.stickers {
-                let name = sticker.name;
-                assert!(only_emoji(sticker.emoji), "{name}");
-                assert!(names.insert(name), "{name} twice");
-                // As the database checks it.
-                assert!(name.len() <= 30 && name.chars().all(|c| c.is_ascii_lowercase() || c == '-'), "{name}");
-                assert_eq!(named(name).map(|found| found.emoji), Some(sticker.emoji));
-                assert_eq!(pack_of(name).map(|found| found.id), Some(pack.id));
-            }
-        }
-        assert!(named("../a").is_none());
-    }
+    pub(crate) id: String,
+    pub(crate) title: String,
+    pub(crate) stickers: Vec<Sticker>,
+    /// Who shared it; Wave if nobody did.
+    #[serde(default)]
+    pub(crate) author_id: Option<String>,
+    #[serde(default)]
+    pub(crate) author: Option<String>,
+    /// Out of the store until reports of it were looked at.
+    #[serde(default)]
+    pub(crate) hidden: bool,
 }

@@ -272,6 +272,7 @@ fn an_account_of_googles_can_be_deleted() -> Result<(), String> {
         &[
             LIST, FRIENDS, ME, EMAIL, LOGOUT, NO_PASSWORD, LET_IN,
             ("POST /rest/v1/rpc/my_files", 200, "[]"),
+            ("POST /rest/v1/rpc/my_sticker_files", 200, "[]"),
             ("POST /rest/v1/rpc/delete_account", 204, ""),
         ],
     );

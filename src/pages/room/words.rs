@@ -9,7 +9,8 @@ use crate::{
         self, Message,
         words::{Piece, address, only_emoji, pieces},
     },
-    invite, preview, stickers,
+    invite, preview,
+    stickers::pictures,
     supabase::db::Attachment,
     ui,
 };
@@ -22,7 +23,16 @@ pub(super) fn is_large(message: &Message) -> bool {
         && !message.forwarded
         && message.reply_to.is_none()
         && message.poll.is_none()
-        && message.attachment.as_ref().map_or_else(|| only_emoji(&message.body), Attachment::is_sticker)
+        && message.attachment.as_ref().map_or_else(
+            || shown_sticker(message).is_some() || only_emoji(&message.body),
+            Attachment::is_sticker,
+        )
+}
+
+/// The sticker a message shows as (tracked); none for one whose picture could
+/// not be fetched: its words show.
+fn shown_sticker(message: &Message) -> Option<String> {
+    message.sticker.as_ref().filter(|id| !message.recalled && pictures::shows(id)).map(ToString::to_string)
 }
 
 /// `hold`: what a long press on the bubble does. A link takes the presses on it,
@@ -55,10 +65,11 @@ pub(super) fn content(
             })
         })
     });
-    // One a newer app has shows as its emoji.
-    let sticker = computed(move || {
-        message.with(|m| m.as_ref().filter(|m| !m.recalled).and_then(|m| stickers::named(m.sticker.as_deref()?)).map(|s| s.name))
-    });
+    // One that could not be fetched before is asked for again.
+    if let Some(id) = message.with_untracked(|m| m.as_ref().and_then(|m| m.sticker.clone())) {
+        pictures::want(&id);
+    }
+    let sticker = computed(move || message.with(|m| m.as_ref().and_then(shown_sticker)));
     let rich = move || {
         dynamic(move || {
             let mut line = text("").text_size(px(16.0)).text_color(color);
@@ -80,8 +91,8 @@ pub(super) fn content(
         .max_w_full()
         .child(
             when(move || sticker.with(Option::is_some), move || {
-                dynamic(move || match sticker.get().and_then(stickers::named) {
-                    Some(sticker) => image(sticker.picture).size(px(STICKER)).label("Sticker").into_element(),
+                dynamic(move || match sticker.get() {
+                    Some(sticker) => view().label("Sticker").child(pictures::picture(&sticker, STICKER)).into_element(),
                     None => view().into_element(),
                 })
             }),

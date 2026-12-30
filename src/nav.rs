@@ -2,7 +2,10 @@
 
 use nsh_core::prelude::*;
 
-use crate::supabase::db::{Attachment, Kind};
+use crate::{
+    stickers::Pack,
+    supabase::db::{Attachment, Kind},
+};
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Route {
@@ -38,8 +41,10 @@ pub(crate) enum Route {
     NewSticker,
     /// Every pack of stickers.
     StickerStore,
-    /// What is in this pack, by id.
-    StickerPack(&'static str),
+    /// What is in this pack.
+    StickerPack(Pack),
+    /// Sharing a pack of stickers.
+    NewPack,
     /// A message to this conversation for later, which begins with this text.
     Schedule(String, Option<String>),
     /// Messages of this conversation, or of all.
@@ -95,6 +100,7 @@ impl Route {
             | Self::NewSticker
             | Self::StickerStore
             | Self::StickerPack(_)
+            | Self::NewPack
             | Self::Join(_)
             | Self::MyCode
             | Self::Person(_)

@@ -9,7 +9,7 @@ use crate::{
     supabase::{
         ApiError,
         db::{self, Relation},
-        posts,
+        posts, stickers,
     },
     ui,
 };
@@ -41,6 +41,15 @@ pub(crate) async fn ask_post(user: &str, id: &str, title: &'static str) -> Resul
         return Ok(());
     };
     posts::report(&session::token().await?, id, reason).await?;
+    reported(user).await
+}
+
+/// As [`ask`], for a pack of stickers that `user` shared.
+pub(crate) async fn ask_pack(user: &str, id: &str) -> Result<(), ApiError> {
+    let Some(reason) = reason("Báo cáo bộ sticker này vì").await else {
+        return Ok(());
+    };
+    stickers::report(&session::token().await?, id, reason).await?;
     reported(user).await
 }
 

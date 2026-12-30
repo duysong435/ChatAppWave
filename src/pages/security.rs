@@ -12,7 +12,7 @@ use crate::{
     supabase::{
         ApiError,
         auth::{self, Login},
-        db,
+        db, stickers,
         storage::{self, Bucket},
     },
     ui,
@@ -23,11 +23,12 @@ async fn delete_files(token: &str) -> Result<(), ApiError> {
     // As many times as there are pages; one that stays must not be a loop
     // without end.
     for _ in 0..200 {
-        let files = db::my_files(token).await?;
+        let mut files = db::my_files(token).await?;
+        files.extend(stickers::files(token).await?);
         if files.is_empty() {
             return Ok(());
         }
-        for bucket in [Bucket::Media, Bucket::Avatars] {
+        for bucket in [Bucket::Media, Bucket::Avatars, Bucket::Stickers] {
             let paths: Vec<String> =
                 files.iter().filter(|f| f.bucket == bucket.id()).map(|f| f.path.clone()).collect();
             if !paths.is_empty() {

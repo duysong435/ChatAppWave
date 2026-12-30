@@ -9,8 +9,8 @@ use crate::{
     chat::{self, Delivery, Message},
     nav::{self, Route},
     report, session,
-    stickers::{self, own, shelf},
-    supabase::ApiError,
+    stickers::{own, shelf},
+    supabase::{ApiError, stickers},
     ui,
 };
 
@@ -141,11 +141,17 @@ fn content(conversation: SharedString, Menu { message, bubble }: Menu, shared: S
             });
         }));
     }
-    let pack = message.sticker.as_deref().and_then(stickers::pack_of);
-    if let Some(pack) = pack.filter(|pack| !untracked(|| shelf::has(pack.id))) {
+    if let Some(sticker) = message.sticker.clone().filter(|sticker| stored && !untracked(|| shelf::holds(sticker))) {
         choices.push(action("Xem bộ sticker", false, move || {
             close();
-            nav::push(Route::StickerPack(pack.id));
+            let sticker = sticker.clone();
+            go(page, error, async move {
+                match stickers::pack_of(&session::token().await?, &sticker).await? {
+                    Some(pack) => nav::push(Route::StickerPack(pack)),
+                    None => drop(notice.try_set(Some("Bộ sticker này không còn trong kho."))),
+                }
+                Ok(())
+            });
         }));
     }
     if stored && of.as_ref().is_some_and(|c| !c.is_saved) {

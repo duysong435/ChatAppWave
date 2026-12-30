@@ -46,14 +46,15 @@ pub(crate) async fn refresh() -> Result<(), ApiError> {
     Ok(())
 }
 
-/// Keeps a sticker that was made here.
-pub(crate) async fn add(png: Vec<u8>) -> Result<(), ApiError> {
+/// Keeps a sticker that was made here; its id.
+pub(crate) async fn add(png: Vec<u8>) -> Result<String, ApiError> {
     let id = uuid::Uuid::new_v4().to_string();
     let token = session::token().await?;
     storage::upload(&token, Bucket::Media, &picture(&id).path, "image/png", png.clone()).await?;
     // Only shows faster with it on the device.
     media::keep(&id, &png);
-    accept(&token, id).await
+    accept(&token, id.clone()).await?;
+    Ok(id)
 }
 
 /// Keeps the sticker of a message.
@@ -63,6 +64,17 @@ pub(crate) async fn take(from: &Attachment) -> Result<(), ApiError> {
     storage::copy(&token, &from.path, &picture(&id).path).await?;
     media::duplicate(from.message_id(), &id);
     accept(&token, id).await
+}
+
+/// Its picture, from the device or else the server.
+pub(crate) async fn bytes(id: &str) -> Result<Vec<u8>, ApiError> {
+    let picture = picture(id);
+    if let media::File::Here(path) = untracked(|| media::file(&picture))
+        && let Ok(bytes) = std::fs::read(path)
+    {
+        return Ok(bytes);
+    }
+    storage::download(&session::token().await?, &picture.path).await
 }
 
 async fn accept(token: &str, id: String) -> Result<(), ApiError> {

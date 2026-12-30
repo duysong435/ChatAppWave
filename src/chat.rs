@@ -665,8 +665,8 @@ pub(crate) fn send(conversation: &str, body: &str, reply_to: Option<String>) {
 }
 
 pub(crate) fn send_sticker(conversation: &str, sticker: &Sticker, reply_to: Option<String>) {
-    let draft = Message::draft(session::user_id(), sticker.emoji, reply_to);
-    post(conversation, Message { sticker: Some(sticker.name.to_owned()), ..draft });
+    let draft = Message::draft(session::user_id(), &sticker.words, reply_to);
+    post(conversation, Message { sticker: Some(sticker.id.clone()), ..draft });
 }
 
 /// Sends one of the user's own stickers: a copy, which stays when they remove it.

@@ -22,6 +22,7 @@ mod requests;
 mod safety;
 mod sounds;
 mod stickers;
+mod store;
 mod strangers;
 mod usernames;
 mod videos;
@@ -585,6 +586,7 @@ fn a_deleted_account_leaves_nothing_on_the_device() -> Result<(), String> {
     let mut app = launch(storage.clone(), &[
         LIST, FRIENDS, ME, EMAIL, LOGOUT, CONFIRMED,
         ("POST /rest/v1/rpc/my_files", 200, "[]"),
+        ("POST /rest/v1/rpc/my_sticker_files", 200, "[]"),
         ("POST /rest/v1/rpc/delete_account", 204, ""),
     ]);
     open_security(&mut app)?;

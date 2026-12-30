@@ -77,6 +77,7 @@ fn SignedIn() -> impl IntoElement {
     people::follow();
     quiet::follow();
     preview::run();
+    stickers::pictures::run();
     push::run();
     devices::run();
     call::run();
@@ -111,7 +112,8 @@ fn pages_stack() -> impl IntoElement {
                 Route::NewPoll(conversation) => pages::new_poll(conversation),
                 Route::NewSticker => pages::new_sticker(),
                 Route::StickerStore => pages::sticker_store(),
-                Route::StickerPack(id) => pages::sticker_pack(id),
+                Route::StickerPack(pack) => pages::sticker_pack(pack),
+                Route::NewPack => pages::new_pack(),
                 Route::Schedule(conversation, text) => pages::schedule(conversation, text),
                 Route::PickFriends(group) => pages::pick_friends(group),
                 Route::Room(conversation) => pages::room(conversation),

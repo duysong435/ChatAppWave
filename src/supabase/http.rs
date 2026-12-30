@@ -89,6 +89,8 @@ impl ApiError {
                 ("CW021", _) => "Người này không nhận cuộc gọi từ người lạ.",
                 ("CW022", _) => "Bạn đã nhắn cho quá nhiều người lạ hôm nay. Thử lại vào ngày mai.",
                 ("CW023", _) => "Bạn đã nhập sai quá nhiều lần. Chọn “Tôi không biết mật khẩu”.",
+                ("CW024", _) => "Bạn đã đăng quá nhiều bộ sticker. Gỡ bớt, hoặc thử lại vào ngày mai.",
+                ("CW025", _) => "Bạn có tối đa 100 bộ sticker. Bỏ bớt rồi tải lại.",
                 // 42703: a column that a newer migration adds.
                 ("PGRST202" | "PGRST205" | "42703", _) => "Máy chủ chưa chạy migration của Wave.",
                 ("InvalidMimeType" | "invalid_mime_type", _) => "Loại ảnh này không dùng được. Chọn ảnh JPEG hoặc PNG.",

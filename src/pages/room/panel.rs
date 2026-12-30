@@ -12,7 +12,7 @@ use crate::{
     icons, media,
     nav::{self, Route},
     pages::chats::plain,
-    stickers::{Sticker, own, pack, shelf},
+    stickers::{Pack, Sticker, basic, own, pictures, shelf},
     ui,
 };
 
@@ -89,7 +89,7 @@ pub(super) fn emoji(
     tab: Signal<Tab>,
     error: Signal<Option<&'static str>>,
     send: impl Fn(&'static str) + Clone + 'static,
-    send_sticker: impl Fn(&'static Sticker) + Clone + 'static,
+    send_sticker: impl Fn(&Sticker) + Clone + 'static,
     send_own: impl Fn(&str) + Clone + 'static,
 ) -> impl IntoElement {
     let choice = move |label: &'static str, of: Tab| ui::chip(label, move || tab.get() == of, move || tab.set(of));
@@ -106,7 +106,7 @@ pub(super) fn emoji(
         )
         .child(dynamic(move || match tab.get() {
             Tab::Own => own_pictures(error, send_own.clone()).into_element(),
-            Tab::Stickers => pictures(send_sticker.clone()).into_element(),
+            Tab::Stickers => packs(send_sticker.clone()).into_element(),
             Tab::Emoji => faces(send.clone()).into_element(),
         }));
     view().pb_safe_area_plus(px(10.0)).child(card)
@@ -207,10 +207,16 @@ fn own_picture(id: String, error: Signal<Option<&'static str>>, send: impl Fn(&s
 }
 
 /// The stickers sent last or a pack, under the way to each of them.
-fn pictures(send: impl Fn(&'static Sticker) + Clone + 'static) -> impl IntoElement {
+fn packs(send: impl Fn(&Sticker) + Clone + 'static) -> impl IntoElement {
+    // Another device may have added some.
+    spawn(async {
+        if let Err(problem) = shelf::refresh().await {
+            log::warn!("the packs at hand may be old: {problem:?}");
+        }
+    });
     // The id of a pack; none: those sent last.
-    let shown = signal(untracked(shelf::recent).is_empty().then_some("basic"));
-    let packs = scroll().horizontal().flex_1().keyboard_taps(KeyboardTaps::Handled).child(
+    let shown = signal(untracked(shelf::recent).is_empty().then(|| basic::ID.to_owned()));
+    let strip = scroll().horizontal().flex_1().keyboard_taps(KeyboardTaps::Handled).child(
         view()
             .flex_row()
             .gap_1()
@@ -222,16 +228,20 @@ fn pictures(send: impl Fn(&'static Sticker) + Clone + 'static) -> impl IntoEleme
                 },
             ))
             .child(each(
-                || shelf::packs().iter().map(|pack| pack.id).collect::<Vec<_>>(),
-                |id| *id,
-                move |id, _| {
-                    pack(id.get_untracked()).map(|pack| {
-                        let first = image(pack.stickers[0].picture).size(px(28.0));
-                        shelf_button(pack.title, shown, Some(pack.id), first)
-                    })
+                || std::iter::once(basic::pack()).chain(shelf::packs()).collect::<Vec<_>>(),
+                |pack: &Pack| pack.id.clone(),
+                move |pack, _| {
+                    let pack = pack.get_untracked();
+                    let first = pack.stickers.first().map(|sticker| pictures::picture(&sticker.id, 28.0));
+                    shelf_button(pack.title, shown, Some(pack.id), view().child(first))
                 },
             )),
     );
+    // A pack that was taken away meanwhile leaves its place to the first.
+    let chosen = computed(move || {
+        let id = shown.get()?;
+        Some(shelf::packs().into_iter().find(|pack| pack.id == id).unwrap_or_else(basic::pack))
+    });
     let store = button()
         .accessibility_label("Kho sticker")
         .on_press(|| nav::push(Route::StickerStore))
@@ -242,26 +252,25 @@ fn pictures(send: impl Fn(&'static Sticker) + Clone + 'static) -> impl IntoEleme
         .child(ui::icon(icons::STOREFRONT, 24.0).text_color(move || theme().primary));
     view()
         .h(px(HEIGHT))
-        .child(view().flex_row().items_center().gap_1().px_3().pt_2().child(packs).child(store))
+        .child(view().flex_row().items_center().gap_1().px_3().pt_2().child(strip).child(store))
         .child(dynamic(move || {
-            // A pack that was taken away meanwhile leaves its place to the first.
-            let of = shown.get().map(|id| if shelf::has(id) { id } else { "basic" });
             // Those sent last do not move under the finger that sends them.
-            let stickers = match of.and_then(pack) {
-                Some(pack) => pack.stickers.iter().collect(),
+            let stickers = match chosen.get() {
+                Some(pack) => pack.stickers,
                 None => untracked(shelf::recent),
             };
             let pictures = stickers.into_iter().map(|sticker| {
                 let send = send.clone();
+                let picture = pictures::picture(&sticker.id, TILE);
                 button()
-                    .accessibility_label(format!("Sticker {}", sticker.emoji))
+                    .accessibility_label(sticker.label())
                     .on_press(move || {
-                        shelf::sent(sticker);
-                        send(sticker);
+                        shelf::sent(&sticker);
+                        send(&sticker);
                     })
                     .p(px(6.0))
                     .active(|s| s.opacity(0.5))
-                    .child(image(sticker.picture).size(px(TILE)))
+                    .child(picture)
                     .into_element()
             });
             scroll()
@@ -273,17 +282,19 @@ fn pictures(send: impl Fn(&'static Sticker) + Clone + 'static) -> impl IntoEleme
 
 /// Shows a pack, or the stickers sent last, in the panel.
 fn shelf_button(
-    label: &'static str,
-    shown: Signal<Option<&'static str>>,
-    of: Option<&'static str>,
+    label: impl Into<SharedString>,
+    shown: Signal<Option<String>>,
+    of: Option<String>,
     picture: impl IntoElement,
 ) -> impl IntoElement {
-    let chosen = computed(move || shown.get() == of);
+    let label = label.into();
+    let to = of.clone();
+    let chosen = computed(move || shown.with(|shown| *shown == of));
     button()
         .accessibility_label(move || {
-            Some(if chosen.get() { format!("{label}, đang chọn").into() } else { SharedString::from(label) })
+            Some(if chosen.get() { format!("{label}, đang chọn").into() } else { label.clone() })
         })
-        .on_press(move || shown.set(of))
+        .on_press(move || shown.set(to.clone()))
         .size(px(44.0))
         .rounded(px(14.0))
         .items_center()

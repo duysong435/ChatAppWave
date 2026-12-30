@@ -130,14 +130,20 @@ Các máy nối thẳng với nhau bằng WebRTC, chạy trong web view (`src/ca
 - **Nhắc hẹn**: tin tự gửi cho mình trong Tin nhắn đã lưu, có thông báo. Đặt từ menu + trong Tin nhắn đã lưu hoặc "Nhắc tôi" khi nhấn giữ một tin.
 - **Link mời nhóm** (Chi tiết nhóm → Link mời): kèm mã QR; đặt được hạn, số người và bắt buộc duyệt. Mỗi nhóm một link, tạo link mới thì link cũ hết dùng được. Chỉ trưởng, phó nhóm tạo và hủy; ai được thêm người thì xem và gửi được. Người từng bị xóa khỏi nhóm luôn phải chờ duyệt. Link là địa chỉ của Edge Function `join`, function này chỉ chuyển trình duyệt sang `chatwave://join/<mã>`; đổi mã app thì sửa cả ở đó.
 - **Ai đã xem**: nhấn giữ tin của mình trong nhóm. Chỉ tính người đã ở trong nhóm lúc tin được gửi.
-- **Sticker**: 158 hình Fluent Emoji 3D của Microsoft (giấy phép MIT) trong `assets/stickers/`, chia thành 9 bộ ở `src/stickers/packs.rs` và đi kèm app. Tin sticker mang tên hình, nội dung là emoji tương ứng để app bản cũ và thông báo vẫn hiện được: app chưa có hình nào thì hiện emoji của hình đó. Không đổi tên hình đã phát hành; tên chỉ gồm chữ thường và gạch nối, tối đa 30 ký tự (database kiểm tra). Bảng sticker và emoji nằm dưới ô nhập, thay chỗ bàn phím: chạm ô nhập thì bảng đóng.
-- **Kho sticker** (nút mặt cười → Kho sticker): mọi bộ, miễn phí. Bộ "Cơ bản" luôn có trong bảng sticker; bộ khác hiện ở đó sau khi bấm Thêm, và Bỏ thì ẩn đi. Mục "Gần đây" giữ 20 sticker vừa gửi. Nhấn giữ một tin sticker thuộc bộ chưa thêm → Xem bộ sticker để mở bộ đó. Bộ đã thêm và mục Gần đây chỉ lưu trên máy (`src/stickers/shelf.rs`) và bị xóa khi đăng xuất. Thêm bộ mới: hình WebP vào `assets/stickers/`, danh sách vào `packs.rs`; không cần đổi database.
+- **Sticker**: tin sticker mang tên hình, nội dung là emoji tương ứng (sticker người dùng đăng thì là chữ "Sticker") để thông báo và app bản cũ vẫn hiện được. App đi kèm một bộ, "Cơ bản" (30 hình ở `assets/stickers/`, danh sách ở `src/stickers/basic.rs`); các bộ khác nằm trên máy chủ. Người nhận không cần có bộ đó: app tải riêng hình trong tin, không tải được thì hiện nội dung. Không đổi tên hình đã phát hành; tên chỉ gồm chữ thường, số và gạch nối, tối đa 36 ký tự (database kiểm tra). Hình của Wave là Fluent Emoji 3D của Microsoft (giấy phép MIT). Bảng sticker và emoji nằm dưới ô nhập, thay chỗ bàn phím: chạm ô nhập thì bảng đóng.
+- **Kho sticker** (nút mặt cười → Kho sticker): các bộ trên máy chủ, miễn phí, tìm được theo tên. "Tải về" thì bộ hiện trong bảng sticker và mọi hình được tải về máy; "Bỏ" thì ẩn đi. Bộ đã tải đi theo tài khoản, có trên mọi thiết bị, tối đa 100 bộ. Mục "Gần đây" giữ 20 sticker vừa gửi, chỉ trên máy này. Nhấn giữ một tin sticker thuộc bộ chưa tải → Xem bộ sticker để mở bộ đó. Đăng xuất thì xóa hết hình trên máy.
+  - **Đăng bộ của mình** (Kho sticker → Đăng bộ sticker của bạn): 3 đến 30 hình, chọn từ sticker tự tạo hoặc ảnh trong máy. Bộ hiện ngay cho mọi người, kèm tên người đăng; không có bước duyệt trước. Tối đa 20 bộ mỗi người, 10 bộ mỗi ngày.
+  - Gỡ một bộ khỏi kho thì người đã tải vẫn giữ và tin đã gửi vẫn hiện hình. Xóa tài khoản thì hình bị xóa hẳn. Không thấy bộ của người mình chặn hoặc chặn mình.
+  - 5 người báo cáo một bộ thì bộ tự ẩn khỏi kho, chờ xem xét (xem Xử lý báo cáo).
+  - Hình nằm trong bucket công khai `stickers`: ai có đường dẫn cũng tải được. Ảnh gốc của sticker tự tạo vẫn riêng tư; bộ đăng lên dùng bản sao.
+  - Cài cho một project mới, trước khi phát hành app: chạy migration `20261231010000_sticker_store.sql`, rồi `node supabase/setup-stickers.mjs` để đưa các hình ở `supabase/stickers/` lên (`--check` chỉ kiểm tra). Thêm bộ của Wave: hình WebP vào thư mục đó, một migration thêm dòng vào `private.sticker_packs` và `private.pack_stickers`, rồi chạy lại script; không cần ra bản app mới.
+  - 8 bộ của Wave do họa sĩ khác vẽ (migration `20261231020000_more_sticker_packs.sql`, 224 hình, hai bộ hình động của Google và một bộ pixel động). Tác giả và giấy phép ở `supabase/stickers/CREDITS.md`. Năm bộ bắt buộc ghi tác giả cho người dùng thấy: app phải có chỗ hiện phần này trước khi phát hành kho. Với bộ mới, chạy script trước rồi mới chạy migration, để kho không có bộ thiếu hình.
 - **Sticker tự tạo** (nút mặt cười → Của tôi → dấu cộng): chọn ảnh, cắt vuông, tròn, trái tim hoặc giữ cả ảnh, phóng to, thêm viền trắng. App không tự xóa nền: ảnh PNG đã xóa nền thì giữ "Cả ảnh". Tối đa 100 sticker mỗi người, có trên mọi thiết bị của họ; nhấn giữ để xóa. Nhấn giữ sticker người khác gửi để thêm vào bộ của mình. Ảnh nằm ở `chat-media/<người dùng>/<sticker>`, chỉ chủ đọc được; mỗi tin gửi đi là một bản sao, nên xóa sticker không mất tin cũ. Tin mang tên file `wave-sticker.png` (hằng `STICKER` trong `src/supabase/db.rs` và trong SQL): app bản cũ hiện thành ảnh. Vẽ sticker ở `src/stickers/make.rs`.
 - **Biệt danh**: đặt trong trang chi tiết của một người; chỉ mình thấy, giống nhau trên mọi thiết bị.
 - **Khóa ứng dụng** (Tài khoản → Khóa ứng dụng): mã PIN 6 số, chỉ trên máy này; mở được bằng vân tay hoặc khóa máy của Android. Khóa khi mở app lại từ đầu, hoặc khi rời app quá thời gian đã chọn. Sai từ lần thứ 5 phải chờ, mỗi lần sai chờ gấp đôi. Quên PIN thì đăng xuất rồi đăng nhập lại. Khóa chặn người cầm máy đang mở; nó không mã hóa dữ liệu của app, và không ẩn cuộc gọi đến.
 - **Ẩn nội dung thông báo** (cùng trang Khóa ứng dụng): thông báo chỉ ghi "Bạn có tin nhắn mới". Riêng từng máy. Máy chủ bỏ tên và nội dung trước khi gửi, nên Google cũng không nhận được.
 - **Trả lời, "Đã đọc" ngay trên thông báo**: không cần mở app. Máy đang khóa thì phải mở khóa mới trả lời được (Android 12 trở lên). Thông báo mang một khóa chỉ dùng cho tin đó, trong 7 ngày, và hết dùng được khi người nhận đã đăng xuất mọi thiết bị.
-- **Báo cáo** người hoặc tin nhắn: nhấn giữ tin, hoặc trang chi tiết của một người. Tối đa 20 báo cáo mỗi ngày. Bản sao của tin bị báo cáo được giữ 180 ngày, kể cả khi tin bị thu hồi.
+- **Báo cáo** người, tin nhắn hoặc bộ sticker: nhấn giữ tin, trang chi tiết của một người, hoặc trang của bộ sticker. Tối đa 20 báo cáo mỗi ngày. Bản sao của tin bị báo cáo được giữ 180 ngày, kể cả khi tin bị thu hồi.
 - **Mã QR của tôi** (tab Bạn bè): quét bằng camera của điện thoại thì mở trang kết bạn. Mã theo tên người dùng, nên đổi tên người dùng thì mã cũ hết dùng được.
 - **Tìm quanh đây** (tab Bạn bè, chỉ Android): xem ai trong 20 km cũng tìm trong một giờ qua, rồi kết bạn. Muốn thấy người khác thì mình cũng phải hiện ra: tên, ảnh và khoảng cách ước chừng, trong 1 giờ kể từ lần tìm cuối. Mở trang không làm mình hiện ra, bấm nút mới hiện. "Ẩn tôi" hoặc đăng xuất thì ẩn ngay.
   - App chỉ xin quyền vị trí **gần đúng** và làm tròn về ô khoảng 1 km trước khi gửi. Máy chủ chỉ lưu ô đó, xóa sau 1 giờ (`pg_cron`), và chỉ báo khoảng cách làm tròn, không dưới 2 km: đo từ nhiều phía cũng không ra được nhà ai.
@@ -173,6 +179,16 @@ update private.reports set handled_at = now() where id = 1;  -- đã xử lý
 
 Bài đăng và bình luận bị báo cáo cũng ở đây: cột `note` ghi loại, `message` là nội dung lúc bị báo cáo, `message_id` là mã của bài hoặc bình luận.
 
+Bộ sticker bị báo cáo: `message_id` là mã của bộ, `attachment` liệt kê các hình (dashboard → Storage → `stickers`). Đủ 5 người báo cáo thì bộ tự ẩn khỏi kho:
+
+```sql
+select * from private.hidden_packs;
+update private.sticker_packs set hidden_at = null where id = '<mã>';  -- cho hiện lại; đánh dấu các báo cáo là đã xử lý trước
+update private.sticker_packs set hidden_at = now() where id = '<mã>'; -- ẩn ngay, không chờ đủ 5 người
+```
+
+Hình vi phạm thì xóa cả file trong bucket `stickers`: ẩn bộ không gỡ được hình khỏi máy của người đã tải hay tin đã gửi.
+
 Khóa một tài khoản: dashboard → Authentication → Users → Ban user. Google Play yêu cầu báo cáo được xem xét, nên cần có người xem đều đặn.
 
 ## Trang web
@@ -195,7 +211,8 @@ Khóa một tài khoản: dashboard → Authentication → Users → Ban user. G
 | `src/sounds.rs`, `src/sounds/`, `android/make-sounds.mjs` | Âm thanh tin nhắn và cuộc gọi: lựa chọn, tạo file âm |
 | `supabase/functions/push/` | Gửi thông báo qua Firebase |
 | `android/java/` | Khi app đóng: nhận tin đẩy, đổ chuông, thông báo trả lời được |
-| `src/report.rs` | Báo cáo người, tin nhắn, bài đăng |
+| `src/stickers.rs`, `src/stickers/`, `supabase/stickers/` | Sticker: bộ đi kèm, bộ đã tải, hình trên máy, tự tạo; hình của các bộ trên máy chủ |
+| `src/report.rs` | Báo cáo người, tin nhắn, bài đăng, bộ sticker |
 | `src/posts.rs`, `src/about.rs`, `src/pages/wall.rs`, `src/pages/wall/` | Bảng tin, trang cá nhân: bài đăng, thích, bình luận, giới thiệu, ảnh bìa |
 | `docs/` | Trang web: quyền riêng tư, xóa tài khoản |
 | `src/call.rs`, `src/call/` | Cuộc gọi: trạng thái, chuông, màn hình, trang WebRTC |
