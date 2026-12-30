@@ -24,6 +24,7 @@ mod posts;
 mod requests;
 mod safety;
 mod sounds;
+mod sending;
 mod stars;
 mod stickers;
 mod store;

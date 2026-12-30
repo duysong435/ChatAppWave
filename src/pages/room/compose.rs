@@ -94,6 +94,7 @@ fn write_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
     };
     let (suggested, large) = (send_sticker.clone(), send_sticker.clone());
     let written = computed(move || draft.with(|draft| !draft.trim().is_empty()));
+    let ready = computed(move || written.get() && !busy.get());
     let submit = {
         let conversation = conversation.clone();
         move || {
@@ -110,6 +111,14 @@ fn write_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
             draft.set(String::new());
             reply.set(None);
         }
+    };
+    let (quiet_to, cell) = (conversation.clone(), Owner::current());
+    let quietly = move || {
+        if editing.with_untracked(Option::is_some) {
+            return;
+        }
+        let conversation = quiet_to.clone();
+        cell.run(|| spawn(send_quietly(conversation, state)));
     };
     let line = ui::bar()
         .child(when(
@@ -160,7 +169,7 @@ fn write_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
                     spawn(record(state));
                 }),
             )
-            .otherwise(move || ui::send_button(look, move || written.get() && !busy.get(), submit.clone())),
+            .otherwise(move || ui::send_or_hold(look, ready, submit.clone(), quietly.clone())),
         );
     let panel = move || emoji.get() && editing.with(Option::is_none);
     view()
@@ -203,6 +212,20 @@ fn write_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
                 )
             },
         ))
+}
+
+/// Offers to send what is written without a notification for the others.
+async fn send_quietly(conversation: SharedString, Composer { draft, reply, .. }: Composer) {
+    let (body, answered) = (draft.get_untracked(), reply.get_untracked());
+    let menu = alert_dialog().title("Gửi tin này").action_sheet().action("quietly", "Gửi không thông báo");
+    let Ok(answer) = menu.cancel("cancel", "Hủy").show().await else {
+        return;
+    };
+    if answer.action.as_deref() == Some("quietly") {
+        chat::send_quietly(&conversation, &body, answered);
+        let _ = draft.try_set(String::new());
+        let _ = reply.try_set(None);
+    }
 }
 
 /// How the selected words are to look.

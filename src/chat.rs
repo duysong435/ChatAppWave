@@ -664,12 +664,21 @@ fn quote_of(row: Row) -> Quote {
 
 /// Shows a message at once and queues it to be sent.
 pub(crate) fn send(conversation: &str, body: &str, reply_to: Option<String>) {
+    send_text(conversation, body, reply_to, false);
+}
+
+/// Sends a message that notifies nobody.
+pub(crate) fn send_quietly(conversation: &str, body: &str, reply_to: Option<String>) {
+    send_text(conversation, body, reply_to, true);
+}
+
+fn send_text(conversation: &str, body: &str, reply_to: Option<String>, silent: bool) {
     let body = body.trim();
     if body.is_empty() {
         return;
     }
     let mentions = mentioned_in(conversation, body);
-    post(conversation, Message { mentions, ..Message::draft(session::user_id(), body, reply_to) });
+    post(conversation, Message { mentions, silent, ..Message::draft(session::user_id(), body, reply_to) });
 }
 
 pub(crate) fn send_place(conversation: &str, place: Place) {
@@ -891,6 +900,7 @@ fn save_unsent() {
                 mentions: m.mentions.clone(),
                 album: m.album.clone(),
                 sticker: m.sticker.clone(),
+                silent: m.silent,
                 created_at: m.created_at.clone(),
                 refused: m.delivery == Delivery::Failed,
             })
@@ -919,6 +929,7 @@ fn restore() {
             mentions: unsent.mentions,
             album: unsent.album,
             sticker: unsent.sticker,
+            silent: unsent.silent,
             delivery: if unsent.refused { Delivery::Failed } else { Delivery::Sending },
             ..Message::draft(session::user_id(), &unsent.body, unsent.reply_to)
         };
@@ -1250,6 +1261,7 @@ async fn deliver(conversation: &str, id: &str) {
                 mentions: &message.mentions,
                 album: message.album.as_deref(),
                 sticker: message.sticker.as_deref(),
+                silent: message.silent,
             };
             db::send_message(&token, &new).await
         }

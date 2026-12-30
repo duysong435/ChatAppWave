@@ -870,6 +870,8 @@ pub(crate) struct NewMessage<'a> {
     pub(crate) album: Option<&'a str>,
     #[serde(rename = "p_sticker")]
     pub(crate) sticker: Option<&'a str>,
+    #[serde(rename = "p_silent")]
+    pub(crate) silent: bool,
 }
 
 /// Sends a message; the same `id` again returns the one already stored.

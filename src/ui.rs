@@ -254,6 +254,44 @@ pub(crate) fn send_button(
     wave_button(icons::PAPER_PLANE_RIGHT_FILL, "Gửi", look, enabled, on_press)
 }
 
+/// As [`send_button`], with other ways to send for those who hold it.
+pub(crate) fn send_or_hold(
+    look: Memo<Look>,
+    enabled: Memo<bool>,
+    on_press: impl Fn() + 'static,
+    on_hold: impl Fn() + 'static,
+) -> impl IntoElement {
+    // A button knows no long press.
+    view()
+        .role(AccessibilityRole::Button)
+        .label("Gửi")
+        .bg_linear_to_br()
+        .gradient_from(move || look.get().from())
+        .gradient_to(move || look.get().to())
+        .on_press(move || {
+            if enabled.get_untracked() {
+                on_press();
+            }
+        })
+        .on_long_press(move || {
+            if enabled.get_untracked() {
+                haptic(Haptic::Impact(HapticImpact::Medium));
+                on_hold();
+            }
+        })
+        .flex_shrink_0()
+        .w(px(56.0))
+        .h(px(48.0))
+        .rounded(px(24.0))
+        .items_center()
+        .justify_center()
+        .transition_transform()
+        .ease_spring(springy())
+        .active(|s| s.scale(0.92))
+        .style_when(move || !enabled.get(), |s| s.opacity(0.4))
+        .child(icon(icons::PAPER_PLANE_RIGHT_FILL, 22.0).text_color(on_wave))
+}
+
 /// What to do next in a conversation, on its gradient.
 pub(crate) fn wave_button(
     source: &'static str,

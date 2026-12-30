@@ -59,6 +59,8 @@ pub(crate) struct Message {
     pub(crate) album: Option<String>,
     /// The name of the sticker it shows as.
     pub(crate) sticker: Option<String>,
+    /// Of one not sent yet: whether it is to notify nobody.
+    pub(crate) silent: bool,
 }
 
 /// What a message is in the pictures sent with it.
@@ -96,6 +98,7 @@ impl Message {
             reminder: false,
             album: None,
             sticker: None,
+            silent: false,
         }
     }
 
@@ -136,6 +139,7 @@ impl From<Row> for Message {
             reminder: row.reminder,
             album: row.album,
             sticker: row.sticker,
+            silent: false,
         }
     }
 }

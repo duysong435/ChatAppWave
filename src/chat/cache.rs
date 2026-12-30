@@ -40,6 +40,8 @@ pub(super) struct Unsent {
     pub(super) album: Option<String>,
     #[serde(default)]
     pub(super) sticker: Option<String>,
+    #[serde(default)]
+    pub(super) silent: bool,
     pub(super) created_at: String,
     /// The server said no: only the user sends it again.
     pub(super) refused: bool,
