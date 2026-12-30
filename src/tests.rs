@@ -32,6 +32,7 @@ mod quick;
 mod requests;
 mod days;
 mod safety;
+mod slow;
 mod sounds;
 mod sending;
 mod stars;

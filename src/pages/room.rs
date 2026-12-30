@@ -924,6 +924,7 @@ fn bubble(
         .child(when(move || !event.get() && !within(), move || {
             let grid_in = grid_in.clone();
             let poll_in = poll_in.clone();
+            let tagged_in = poll_in.clone();
             // The corner on the writer's side.
             let corner = move |theirs: bool, joined: bool| {
                 move || {
@@ -983,7 +984,15 @@ fn bubble(
                                             && author.with(|author| author.as_ref().is_some_and(|(_, name)| !name.is_empty()))
                                     },
                                     move || {
-                                        text(author_name)
+                                        let tagged_in = tagged_in.clone();
+                                        let tag = move || {
+                                            let user = author.with(|a| a.as_ref().map(|(user, _)| user.clone()));
+                                            user.and_then(|user| chat::tag_of(&tagged_in, &user))
+                                        };
+                                        text(move || match tag() {
+                                            Some(tag) => format!("{} · {tag}", author_name()),
+                                            None => author_name(),
+                                        })
                                             .number_of_lines(1)
                                             .text_size(px(13.0))
                                             .font_weight(FontWeight::SEMIBOLD)

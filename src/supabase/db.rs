@@ -242,7 +242,7 @@ impl Rights {
 }
 
 impl Conversation {
-    fn leads(&self) -> bool {
+    pub(crate) fn leads(&self) -> bool {
         self.is_owner || self.is_admin
     }
 
@@ -278,7 +278,20 @@ pub(crate) struct Member {
     pub(crate) is_admin: bool,
     #[serde(flatten)]
     pub(crate) rights: Rights,
+    /// A word or two about them, which everybody in the group sees.
+    #[serde(default)]
+    pub(crate) tag: Option<String>,
+    /// What the group asks of all of them.
+    #[serde(default)]
+    pub(crate) group: Pace,
     pub(crate) profile: Profile,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize)]
+pub(crate) struct Pace {
+    /// How long an ordinary member waits between two messages; 0: not at all.
+    #[serde(default)]
+    pub(crate) slow_seconds: u32,
 }
 
 /// A stored message.
@@ -681,7 +694,7 @@ pub(crate) async fn create_group(
 
 pub(crate) async fn members(token: &str, conversation: &str) -> Result<Vec<Member>, ApiError> {
     let path = format!(
-        "/rest/v1/conversation_members?conversation_id=eq.{conversation}&select=is_owner,is_admin,may_add,may_edit,profile:profiles({PROFILE})&order=joined_at,user_id"
+        "/rest/v1/conversation_members?conversation_id=eq.{conversation}&select=is_owner,is_admin,may_add,may_edit,tag,group:conversations(slow_seconds),profile:profiles({PROFILE})&order=joined_at,user_id"
     );
     http::get(&path, token).await
 }
@@ -744,6 +757,16 @@ pub(crate) async fn set_group_admin(
 }
 
 /// Sets what one member may do; `None` leaves it as it is.
+pub(crate) async fn set_slow_mode(token: &str, conversation: &str, seconds: u32) -> Result<(), ApiError> {
+    call(token, "set_slow_mode", json!({ "p_conversation_id": conversation, "p_seconds": seconds })).await
+}
+
+/// An empty one is taken away.
+pub(crate) async fn set_member_tag(token: &str, conversation: &str, user: &str, tag: &str) -> Result<(), ApiError> {
+    let body = json!({ "p_conversation_id": conversation, "p_user_id": user, "p_tag": tag });
+    call(token, "set_member_tag", body).await
+}
+
 pub(crate) async fn set_member_rights(
     token: &str,
     conversation: &str,

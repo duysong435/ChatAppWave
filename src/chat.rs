@@ -169,6 +169,38 @@ pub(crate) fn members(conversation: &str) -> Vec<Member> {
     chats().with(|chats| chats.members.get(conversation).cloned().unwrap_or_default())
 }
 
+/// How long an ordinary member of this group waits between two messages, in
+/// seconds; 0: not at all (tracked).
+pub(crate) fn slow_seconds(conversation: &str) -> u32 {
+    chats().with(|chats| chats.members.get(conversation)?.first().map(|one| one.group.slow_seconds)).unwrap_or(0)
+}
+
+/// How many seconds the user still waits before the next message (tracked).
+pub(crate) fn slow_wait(conversation: &str, now: f64) -> u32 {
+    let me = session::user_id();
+    let left = chats().with(|chats| {
+        let mine = chats.members.get(conversation)?.iter().find(|one| one.profile.id == me)?;
+        let slow = f64::from(mine.group.slow_seconds) * 1000.0;
+        if mine.is_owner || mine.is_admin || slow == 0.0 {
+            return None;
+        }
+        let messages = &chats.threads.get(conversation)?.messages;
+        let counts = |m: &&Message| m.sender_id == me && !m.is_event && m.delivery != Delivery::Failed;
+        let last = messages.iter().rev().find(counts)?;
+        let at = chrono::DateTime::parse_from_rfc3339(&last.created_at).ok()?.timestamp_millis();
+        // The clock of the device may be wrong: never longer than the rule.
+        #[allow(clippy::cast_precision_loss)]
+        Some((at as f64 + slow - now).clamp(0.0, slow))
+    });
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    left.map_or(0, |left| (left / 1000.0).ceil() as u32)
+}
+
+/// What the group says of one of its people (tracked).
+pub(crate) fn tag_of(conversation: &str, user_id: &str) -> Option<String> {
+    chats().with(|chats| chats.members.get(conversation)?.iter().find(|one| one.profile.id == user_id)?.tag.clone())
+}
+
 pub(crate) fn name_of(user_id: &str) -> String {
     people::nickname(user_id).unwrap_or_else(|| own_name(user_id))
 }

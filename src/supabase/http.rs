@@ -94,6 +94,7 @@ impl ApiError {
                 ("CW028", _) => "Bạn có tối đa 20 nhãn. Xóa bớt rồi tạo lại.",
                 ("CW029", _) => "Bạn đã nhập sai quá nhiều lần. Thử lại sau 10 phút.",
                 ("CW030", _) => "Bạn chưa đặt mã PIN cho trò chuyện ẩn.",
+                ("CW037", _) => "Nhóm đang bật chế độ chậm. Chờ một lát rồi gửi lại.",
                 ("CW036", _) => "Bạn có tối đa 30 khoảnh khắc trong 24 giờ.",
                 ("CW035", _) => "Bạn có tối đa 50 tin nhắn nhanh.",
                 ("CW034", _) => "Bạn đã xem ảnh này rồi.",

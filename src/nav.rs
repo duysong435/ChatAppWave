@@ -94,6 +94,8 @@ pub(crate) enum Route {
     SendPerson(String),
     /// The messages with a star.
     Starred,
+    /// What a group says of one of its members: the group and the user.
+    MemberTag(String, String),
     /// The moments of a person, by id.
     Moments(String),
     /// Who saw a moment of the user's, by its id.
@@ -154,7 +156,7 @@ impl Route {
             | Self::Picture(_)
             | Self::Video(_) => None,
             Self::PickFriends(id) | Self::Sounds(id) | Self::Labels(id) | Self::Label(_, id) => id.as_ref(),
-            Self::Room(id) | Self::Pins(id) | Self::SendPlace(id) | Self::SendPerson(id) | Self::HideFirst(id) | Self::Details(id) | Self::Invite(id) | Self::Readers(id, _) | Self::Voters(id, _) | Self::Once(id, _) | Self::Reacted(id, _) | Self::Search(id) | Self::NewPoll(id) | Self::Look(id) | Self::Wallpaper(id) => Some(id),
+            Self::Room(id) | Self::Pins(id) | Self::SendPlace(id) | Self::SendPerson(id) | Self::HideFirst(id) | Self::Details(id) | Self::Invite(id) | Self::Readers(id, _) | Self::Voters(id, _) | Self::MemberTag(id, _) | Self::Once(id, _) | Self::Reacted(id, _) | Self::Search(id) | Self::NewPoll(id) | Self::Look(id) | Self::Wallpaper(id) => Some(id),
             Self::Files(id, _) | Self::Forward(id, _) | Self::Schedule(id, _) => Some(id),
         }
     }

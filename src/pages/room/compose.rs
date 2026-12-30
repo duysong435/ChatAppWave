@@ -94,7 +94,24 @@ fn write_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
     };
     let (suggested, large) = (send_sticker.clone(), send_sticker.clone());
     let written = computed(move || draft.with(|draft| !draft.trim().is_empty()));
-    let ready = computed(move || written.get() && !busy.get());
+    let now = signal(unix_ms());
+    let wait = {
+        let conversation = conversation.clone();
+        // An old message may be changed all the while.
+        computed(move || if editing.with(Option::is_some) { 0 } else { chat::slow_wait(&conversation, now.get()) })
+    };
+    if is_group.get_untracked() {
+        let conversation = conversation.clone();
+        spawn(async move {
+            loop {
+                timer(Duration::from_secs(1)).await;
+                if untracked(|| chat::slow_seconds(&conversation)) > 0 {
+                    now.set(unix_ms());
+                }
+            }
+        });
+    }
+    let ready = computed(move || written.get() && !busy.get() && wait.get() == 0);
     let submit = {
         let conversation = conversation.clone();
         move || {
@@ -181,6 +198,10 @@ fn write_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
         ))
         .child(packs::large(preview, large))
         .child(when(move || selected.with(Option::is_some) && written.get(), move || styles(draft, selected)))
+        .child(when(move || wait.get() > 0, move || {
+            let left = move || format!("Chế độ chậm: gửi được sau {}", ui::clock(f64::from(wait.get())));
+            view().items_center().pt_2().child(ui::hint(left))
+        }))
         // The panel under it is what keeps off the edge of the screen then.
         .child(ui::floating(line).style_when(panel, |s| s.pb(px(0.0))))
         .child(when(

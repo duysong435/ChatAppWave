@@ -49,7 +49,9 @@ pub(super) fn group(conversation: Conversation, settings: View, status: Status) 
         move || remove(id.clone(), session::user_id(), "Rời nhóm này?", "Rời nhóm", status)
     };
     let invite = id.clone();
+    let leads = computed(move || of.with(|of| of.as_ref().is_some_and(Conversation::leads)));
     let (count, list, row, rules, end) = (id.clone(), id.clone(), id.clone(), id.clone(), id.clone());
+    let slow = id.clone();
     view()
         .gap_3()
         .child(ui::error_line(error))
@@ -62,7 +64,9 @@ pub(super) fn group(conversation: Conversation, settings: View, status: Status) 
                 members.sort_by_key(|member| (!member.is_owner, !member.is_admin));
                 members
             },
-            |member: &Member| (member.profile.id.clone(), member.is_owner, member.is_admin, member.rights),
+            |member: &Member| {
+                (member.profile.id.clone(), member.is_owner, member.is_admin, member.rights, member.tag.clone())
+            },
             move |member, _| member_row(row.clone(), member.get_untracked(), of, status),
         ))
         .child(when(can_add, move || {
@@ -76,6 +80,7 @@ pub(super) fn group(conversation: Conversation, settings: View, status: Status) 
                 .child(ui::text_button("Link mời", move || nav::push(Route::Invite(id.to_string()))))
         })))
         .child(when(is_owner, move || rule_switches(rules.clone(), of, status)))
+        .child(when(leads, move || slow_mode(slow.clone(), status)))
         .child(ui::danger_button("Rời nhóm", || true, leave))
         .child(when(is_owner, move || {
             let id = end.clone();
@@ -235,6 +240,40 @@ fn rule_switches(id: SharedString, of: Memo<Option<Conversation>>, status: Statu
     .child(ui::hint("Muốn khác cho một người, bấm Quản lý cạnh tên người đó."))
 }
 
+/// Each choice, in seconds: the database knows no others.
+const PACES: [(u32, &str); 7] = [
+    (0, "Tắt"),
+    (10, "10 giây"),
+    (30, "30 giây"),
+    (60, "1 phút"),
+    (300, "5 phút"),
+    (900, "15 phút"),
+    (3600, "1 giờ"),
+];
+
+/// How long ordinary members wait between two messages.
+fn slow_mode(id: SharedString, status: Status) -> impl IntoElement {
+    let now = {
+        let id = id.clone();
+        computed(move || chat::slow_seconds(&id))
+    };
+    let choices = PACES.map(|(seconds, label)| {
+        let id = id.clone();
+        ui::chip(label, move || now.get() == seconds, move || {
+            let id = id.clone();
+            ui::attempt(status.busy, status.error, async move {
+                db::set_slow_mode(&session::token().await?, &id, seconds).await?;
+                chat::refresh_members(&id).await
+            });
+        })
+    });
+    view()
+        .gap_2()
+        .child(ui::section("Chế độ chậm"))
+        .child(view().flex_row().flex_wrap().gap_2().children(choices))
+        .child(ui::hint("Mỗi thành viên phải chờ chừng ấy giữa hai tin. Trưởng nhóm và phó nhóm không phải chờ."))
+}
+
 /// What an ordinary member may do unlike the others; empty: nothing.
 fn exceptions(rights: Rights, rules: Rules) -> String {
     let (add, edit) = (rights.add(rules), rights.edit(rules));
@@ -263,10 +302,12 @@ fn member_row(
     };
     let row = ui::person_row(&member.profile, note);
     let ordinary = !member.is_owner && !member.is_admin;
-    let rights = member.rights;
+    let (rights, tag) = (member.rights, member.tag.clone());
     let told = computed(move || {
         let rules = of.with(|of| of.as_ref().map(|of| of.rules));
-        rules.filter(|_| ordinary).map(|rules| exceptions(rights, rules)).unwrap_or_default()
+        let apart = rules.filter(|_| ordinary).map(|rules| exceptions(rights, rules));
+        let told = [tag.clone(), apart.filter(|apart| !apart.is_empty())];
+        told.into_iter().flatten().collect::<Vec<_>>().join(" · ")
     });
     let row = row.child(when(
         move || {
@@ -307,6 +348,7 @@ async fn manage(group: SharedString, member: Member, rules: Option<Rules>, statu
             .action("admin", if admin { "Thôi làm phó nhóm" } else { "Chọn làm phó nhóm" })
             .action("transfer", "Chuyển quyền trưởng nhóm");
     }
+    menu = menu.action("tag", if member.tag.is_some() { "Sửa nhãn" } else { "Đặt nhãn" });
     let Ok(answer) = menu.destructive("remove", "Xóa khỏi nhóm").cancel("cancel", "Hủy").show().await else {
         return;
     };
@@ -332,6 +374,7 @@ async fn manage(group: SharedString, member: Member, rules: Option<Rules>, statu
             chat::refresh_members(&group).await?;
             chat::refresh_conversations().await
         }),
+        Some("tag") => nav::push(Route::MemberTag(group.to_string(), user)),
         Some("remove") => remove(group, user, "Xóa người này khỏi nhóm?", "Xóa", status),
         _ => {}
     }
