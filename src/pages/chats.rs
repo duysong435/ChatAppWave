@@ -3,16 +3,17 @@
 use nsh_base::{alert_dialog, theme};
 use nsh_core::prelude::*;
 
-use super::search;
+use super::{search, strangers};
 use crate::{
     chat, icons,
     nav::{self, Route},
     quiet, session,
-    supabase::{ApiError, db::Conversation},
+    supabase::{ApiError, db::Conversation, strangers::Request},
     ui,
 };
 
-/// Which conversations the list shows.
+/// Which conversations the list shows. Those that strangers began are on a page
+/// of their own.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Filter {
     All,
@@ -24,6 +25,9 @@ enum Filter {
 
 impl Filter {
     fn takes(self, of: &Conversation) -> bool {
+        if of.request == Some(Request::Received) {
+            return false;
+        }
         match self {
             Self::All => !of.archived,
             Self::Unread => !of.archived && of.unread > 0,
@@ -46,7 +50,7 @@ pub(crate) fn chats() -> impl IntoElement {
         let filter = filter.get();
         every().filter(|of| filter.takes(of)).map(|of| of.id).collect::<Vec<_>>()
     });
-    let archived = computed(|| every().any(|of| of.archived));
+    let archived = computed(|| every().any(|of| Filter::Archived.takes(&of)));
     // The last one came back: its list is no more.
     effect(move || {
         if !archived.get() && filter.get_untracked() == Filter::Archived {
@@ -94,6 +98,7 @@ pub(crate) fn chats() -> impl IntoElement {
             })
                 .keys(move || shown.get())
                 .estimated_item_size(px(75.0))
+                .header(strangers::entry(move || filter.get() == Filter::All))
                 .empty(empty(error, load))
                 .flex_1()
                 .style_when(move || searching.get(), |s| s.hidden()),
@@ -198,6 +203,9 @@ fn empty(error: Signal<Option<&'static str>>, load: impl Fn() + Copy + 'static) 
 
 /// What can be done with a conversation, after a long press.
 async fn manage(of: Conversation) -> Result<(), ApiError> {
+    if of.request == Some(Request::Received) {
+        return strangers::answer(of).await;
+    }
     let mut sheet = alert_dialog().title(of.title.clone()).action_sheet();
     if !of.archived {
         sheet = sheet.action("pin", if of.pinned { "Bỏ ghim" } else { "Ghim lên đầu" });
@@ -230,7 +238,7 @@ const INNER: f32 = 8.0;
 
 /// `ends`: whether it is the first row, and the last. Together the rows look
 /// like one card, cut where one ends and the next begins.
-fn row(
+pub(super) fn row(
     conversation: Memo<Option<Conversation>>,
     ends: impl Fn() -> (bool, bool) + 'static,
     problem: Signal<Option<&'static str>>,

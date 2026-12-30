@@ -12,7 +12,9 @@ use super::{account, chats, edit_button, feed, friends};
 use crate::{
     chat, icons,
     nav::{self, Route},
-    people, ui,
+    people,
+    supabase::strangers::Request,
+    ui,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -76,11 +78,14 @@ impl Tab {
     }
 }
 
-/// The unread messages of the conversations neither muted nor put away.
+/// The unread messages of the conversations neither muted nor put away, nor
+/// begun by a stranger.
 fn unread() -> i64 {
     (0..chat::conversation_count())
         .filter_map(chat::conversation_at)
-        .filter(|conversation| !conversation.muted && !conversation.archived)
+        .filter(|conversation| {
+            !conversation.muted && !conversation.archived && conversation.request != Some(Request::Received)
+        })
         .map(|conversation| conversation.unread)
         .sum()
 }
@@ -205,6 +210,13 @@ fn bar_tab(item: Tab, current: Signal<Tab>) -> impl IntoElement {
     let chosen = move || current.get() == item;
     let color = move || if chosen() { ui::on_wave() } else { theme().muted_foreground };
     let badge = computed(move || item.badge());
+    // A longer number reaches further towards the name beside the icon.
+    let room = move || match badge.with(|badge| badge.as_ref().map_or(0, String::len)) {
+        1 if chosen() => px(2.0),
+        2 if chosen() => px(9.0),
+        3.. if chosen() => px(16.0),
+        _ => px(0.0),
+    };
     tab()
         .test_id(item.id())
         .selected(chosen)
@@ -224,6 +236,7 @@ fn bar_tab(item: Tab, current: Signal<Tab>) -> impl IntoElement {
         .gap_2()
         .child(
             view()
+                .mr(room)
                 .child(ui::changing_icon(
                     move || {
                         let (icon, filled) = item.icons();

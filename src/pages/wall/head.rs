@@ -168,27 +168,30 @@ fn buttons(user: String, name: Memo<String>, error: Problem) -> impl IntoElement
                 });
             })
         };
+        // To a stranger too, who may refuse it.
+        let write = || {
+            let user = user.clone();
+            tile(icons::CHAT_CIRCLE_FILL, "Nhắn tin", move || {
+                let user = user.clone();
+                ui::attempt(busy, error, async move {
+                    nav::open_room(&chat_with(&user).await?);
+                    Ok(())
+                });
+            })
+        };
         let known = relation.get();
         let row = match known {
-            Some(Relation::Friend) => {
-                let user = user.clone();
-                row()
-                    .child(tile(icons::CHAT_CIRCLE_FILL, "Nhắn tin", move || {
-                        let user = user.clone();
-                        ui::attempt(busy, error, async move {
-                            nav::open_room(&chat_with(&user).await?);
-                            Ok(())
-                        });
-                    }))
-                    .child(call(icons::PHONE_FILL, "Gọi", false))
-                    .child(call(icons::VIDEO_CAMERA_FILL, "Gọi video", true))
-            }
+            Some(Relation::Friend) => row()
+                .child(write())
+                .child(call(icons::PHONE_FILL, "Gọi", false))
+                .child(call(icons::VIDEO_CAMERA_FILL, "Gọi video", true)),
             Some(Relation::Incoming) => row()
                 .child(change(icons::USER_PLUS_FILL, "Đồng ý", Change::Add))
-                .child(change(icons::X, "Từ chối", Change::Remove)),
-            Some(Relation::Outgoing) => row().child(change(icons::X, "Hủy lời mời", Change::Remove)),
+                .child(change(icons::X, "Từ chối", Change::Remove))
+                .child(write()),
+            Some(Relation::Outgoing) => row().child(change(icons::X, "Hủy lời mời", Change::Remove)).child(write()),
             Some(Relation::Blocked) => row().child(change(icons::CHECK, "Bỏ chặn", Change::Unblock)),
-            None => row().child(change(icons::USER_PLUS_FILL, "Kết bạn", Change::Add)),
+            None => row().child(change(icons::USER_PLUS_FILL, "Kết bạn", Change::Add)).child(write()),
         };
         let (page, user) = (page, user.clone());
         row.child(tile(icons::DOTS_THREE, "Thêm", move || {
@@ -199,7 +202,7 @@ fn buttons(user: String, name: Memo<String>, error: Problem) -> impl IntoElement
     })
 }
 
-/// The conversation with a friend, made the first time.
+/// The conversation with somebody, made the first time.
 async fn chat_with(user: &str) -> Result<String, ApiError> {
     if let Some(chat) = untracked(|| chat::with_person(user)) {
         return Ok(chat);

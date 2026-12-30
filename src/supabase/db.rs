@@ -5,7 +5,10 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::http::{self, ApiError};
+use super::{
+    http::{self, ApiError},
+    strangers::Request,
+};
 
 /// How many messages one page of history has.
 pub(crate) const PAGE: usize = 50;
@@ -180,6 +183,9 @@ pub(crate) struct Conversation {
     /// How many wait for the user to let them into the group.
     #[serde(default)]
     pub(crate) join_requests: i64,
+    /// Set while one of a chat of two is a stranger to the other.
+    #[serde(default)]
+    pub(crate) request: Option<Request>,
 }
 
 /// What a group lets its ordinary members do.
@@ -227,7 +233,10 @@ impl Conversation {
     }
 
     pub(crate) fn can_write(&self) -> bool {
-        !self.is_group || self.leads() || self.rules.members_write
+        if self.is_group {
+            return self.leads() || self.rules.members_write;
+        }
+        !matches!(self.request, Some(Request::Received | Request::Closed))
     }
 
     pub(crate) fn can_edit(&self) -> bool {

@@ -11,5 +11,6 @@ pub(crate) mod realtime;
 pub(crate) mod sessions;
 pub(crate) mod stickers;
 pub(crate) mod storage;
+pub(crate) mod strangers;
 
 pub(crate) use http::ApiError;

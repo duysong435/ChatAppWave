@@ -94,6 +94,7 @@ fn pages_stack() -> impl IntoElement {
                 Route::Profile => pages::profile(),
                 Route::Security => pages::security(),
                 Route::Blocked => pages::blocked(),
+                Route::Strangers => pages::strangers(),
                 Route::Contacts => pages::from_contacts(),
                 Route::Nearby => pages::nearby(),
                 Route::Theme => pages::theme_choice(),

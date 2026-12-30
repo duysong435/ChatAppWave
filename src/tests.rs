@@ -19,6 +19,7 @@ mod phone;
 mod posts;
 mod safety;
 mod stickers;
+mod strangers;
 mod videos;
 
 const SOON: Duration = Duration::from_secs(5);

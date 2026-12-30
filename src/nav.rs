@@ -9,8 +9,11 @@ pub(crate) enum Route {
     /// The user's own name and picture.
     Profile,
     Security,
-    /// The user's activity status, and the people they blocked.
+    /// The user's activity status, what strangers may do, and the people they
+    /// blocked.
     Blocked,
+    /// Messages from people who are not friends.
+    Strangers,
     /// Friends among the phone's contacts.
     Contacts,
     /// People nearby who look around as well.
@@ -75,6 +78,7 @@ impl Route {
             Self::Profile
             | Self::Security
             | Self::Blocked
+            | Self::Strangers
             | Self::Contacts
             | Self::Nearby
             | Self::Theme

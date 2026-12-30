@@ -18,6 +18,7 @@ use nsh_core::{
 
 use compose::{Composer, Editing, composer, stop_editing};
 
+use super::strangers;
 use crate::{
     call,
     chat::{self, Album, Delivery, Message},
@@ -25,7 +26,7 @@ use crate::{
     look::Look,
     nav::{self, Route},
     people, push, session,
-    supabase::db::Kind,
+    supabase::{db::Kind, strangers::Request},
     ui,
     wallpaper,
 };
@@ -219,6 +220,10 @@ pub(crate) fn room(conversation: String) -> NavPage {
         let id = id.clone();
         computed(move || chat::conversation(&id).is_none_or(|c| c.can_write()))
     };
+    let request = {
+        let id = id.clone();
+        computed(move || chat::conversation(&id).and_then(|c| c.request))
+    };
     // A call going on is joined from its line instead.
     let can_call_group = {
         let id = id.clone();
@@ -343,6 +348,11 @@ pub(crate) fn room(conversation: String) -> NavPage {
                 .child(call_bar(id.clone()))
                 .child(pinned_bar(id.clone(), pinned))
                 .child(requests_bar(id.clone()))
+                .child(when(move || request.get() == Some(Request::Sent), || {
+                    strip(view()).px_4().py(px(12.0)).child(ui::hint(
+                        "Hai bạn chưa kết bạn. Người này chỉ thấy tin của bạn trong mục Tin nhắn từ người lạ, cho tới khi họ trả lời.",
+                    ))
+                }))
                 .child(when(
                     move || error.get().is_some(),
                     move || {
@@ -390,13 +400,19 @@ pub(crate) fn room(conversation: String) -> NavPage {
                 })
                 .child({
                     let state = Composer { look, draft, reply, error, editing, is_group, is_saved, recording: signal(None) };
-                    when(can_write, move || composer(id.clone(), state)).otherwise(|| {
+                    let asked = id.clone();
+                    when(can_write, move || composer(id.clone(), state)).otherwise(move || {
+                        let asked = asked.clone();
                         view().pb_safe_area_plus(px(12.0)).child(
-                            strip(view())
-                                .items_center()
-                                .px_4()
-                                .py(px(14.0))
-                                .child(ui::hint("Chỉ trưởng nhóm và phó nhóm được nhắn tin.")),
+                            strip(view()).items_center().px_4().py(px(14.0)).child(dynamic(move || {
+                                match request.get() {
+                                    Some(Request::Received) => strangers::answer_bar(asked.clone()).into_element(),
+                                    Some(_) => ui::hint("Người này không nhận tin nhắn từ người lạ. Kết bạn để nhắn tiếp.")
+                                        .text_center()
+                                        .into_element(),
+                                    None => ui::hint("Chỉ trưởng nhóm và phó nhóm được nhắn tin.").into_element(),
+                                }
+                            })),
                         )
                     })
                 }),

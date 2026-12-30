@@ -12,6 +12,7 @@ use std::time::Duration;
 
 use nsh_core::{element::NavPage, prelude::*};
 
+use super::strangers;
 use crate::{
     chat, contacts as address_book, icons,
     nav::{self, Route},
@@ -188,7 +189,8 @@ pub(crate) fn friends() -> impl IntoElement {
     )
 }
 
-/// Who sees when the user is here, and the people they blocked.
+/// Who sees when the user is here, what strangers may do, and the people the
+/// user blocked.
 pub(crate) fn blocked() -> NavPage {
     let error = signal(None::<&'static str>);
     let actions = Actions { busy: signal(false), error };
@@ -226,6 +228,7 @@ pub(crate) fn blocked() -> NavPage {
         view()
             .child(ui::error_line(error))
             .child(activity)
+            .child(strangers::switches())
             .child(
                 ui::card()
                     .px_4()

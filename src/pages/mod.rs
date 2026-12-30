@@ -24,6 +24,7 @@ mod room;
 mod schedule;
 mod search;
 mod security;
+mod strangers;
 mod wall;
 mod wallpaper;
 
@@ -51,6 +52,7 @@ pub(crate) use room::room;
 pub(crate) use schedule::schedule;
 pub(crate) use search::search;
 pub(crate) use security::security;
+pub(crate) use strangers::strangers;
 use wall::feed;
 pub(crate) use wall::{post, wall, write_post};
 pub(crate) use wallpaper::wallpaper;

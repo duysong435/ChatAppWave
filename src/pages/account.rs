@@ -80,7 +80,7 @@ pub(super) fn account() -> impl IntoElement {
                         icons::LOCK_FILL,
                         ui::tile::GREEN,
                         "Quyền riêng tư",
-                        || "Trạng thái hoạt động, tài khoản đã chặn".to_owned(),
+                        || "Trạng thái hoạt động, người lạ, đã chặn".to_owned(),
                         || nav::push(Route::Blocked),
                     ))
                     .child(ui::setting(

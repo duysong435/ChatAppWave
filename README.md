@@ -111,6 +111,9 @@ Các máy nối thẳng với nhau bằng WebRTC, chạy trong web view (`src/ca
   - App chỉ xin quyền vị trí **gần đúng** và làm tròn về ô khoảng 1 km trước khi gửi. Máy chủ chỉ lưu ô đó, xóa sau 1 giờ (`pg_cron`), và chỉ báo khoảng cách làm tròn, không dưới 2 km: đo từ nhiều phía cũng không ra được nhà ai.
   - Hai người chặn nhau không thấy nhau. Tối đa 40 lần tìm mỗi ngày, để không ai dùng vị trí giả quét cả nước. Đổi các số này ở `private.people_nearby` và `private.look_around`; đổi thời gian hiện thì sửa cả `SHOWN_MS` trong `src/pages/friends/nearby.rs`.
   - Vị trí lấy thẳng từ Android (`android/java/com/chatwave/app/Place.java`), không cần dịch vụ Google. Lên Google Play thì khai "Approximate location" trong mục Data safety.
+- **Tin nhắn từ người lạ**: người chưa kết bạn cũng nhắn được cho nhau, từ nút Nhắn tin ở trang cá nhân. Người nhận thấy tin trong mục riêng ở đầu danh sách trò chuyện, không có thông báo và không cộng vào số trên tab. Phải bấm "Chấp nhận" mới trả lời được; kết bạn cũng là chấp nhận. Từ đó là cuộc trò chuyện bình thường, kể cả khi sau này xóa bạn. Người gửi không biết tin đã được xem cho tới lúc đó. Trong mục này, nhấn giữ một dòng để chấp nhận, báo cáo hoặc chặn.
+  - Hai nút bật tắt ở Tài khoản → Quyền riêng tư, giống nhau trên mọi thiết bị: **Người lạ nhắn tin cho bạn** (mặc định bật) và **Người lạ gọi cho bạn** (mặc định tắt: chuông khó bỏ qua hơn tin nhắn, và gọi thẳng làm hai bên biết IP của nhau). Tắt cũng chặn người lạ đang chờ trả lời; ai đã được chấp nhận hoặc trả lời thì không bị ảnh hưởng, muốn dừng thì chặn.
+  - Mỗi người nhắn được cho tối đa 20 người lạ mỗi ngày mà chưa ai trả lời. Đổi số này ở `private.start_direct_chat`. App bản cũ hiện các tin này lẫn trong danh sách chính; trả lời là chấp nhận.
 - **Tốc độ tin thoại**: 1x, 1,5x, 2x; hiện khi tin đang phát.
 - **Xem trước liên kết**: Edge Function `link-preview` tải trang và trả về tiêu đề, mô tả. Trang web đó không biết ai đọc tin, nhưng máy chủ biết địa chỉ được hỏi. Function không gọi vào địa chỉ mạng nội bộ.
 
@@ -118,7 +121,7 @@ Các máy nối thẳng với nhau bằng WebRTC, chạy trong web view (`src/ca
 
 - **Bảng tin** (tab thứ hai): bài của mình và của mọi bạn bè, mới nhất ở trên, 20 bài mỗi lần. Người lạ không thấy bài của nhau. Bấm tên người đăng để mở trang của họ.
 - **Trang cá nhân** của một người chỉ có bài của họ. Mở từ tab Tài khoản (trang của mình), hoặc bấm một người trong tab Bạn bè, hoặc trang chi tiết của cuộc trò chuyện với họ.
-- Đầu trang có ảnh bìa, ảnh đại diện, tên, và lần hoạt động gần nhất của bạn bè. Dưới đó là các nút: Nhắn tin, Gọi, Gọi video với bạn bè; Kết bạn, Đồng ý, Hủy lời mời hay Bỏ chặn với người khác. **Thêm** có biệt danh và thiết lập trò chuyện, báo cáo, xóa bạn, chặn. Trang của mình có Sửa hồ sơ và Mã QR.
+- Đầu trang có ảnh bìa, ảnh đại diện, tên, và lần hoạt động gần nhất của bạn bè. Dưới đó là các nút: Nhắn tin, Gọi, Gọi video với bạn bè; Nhắn tin cùng với Kết bạn, Đồng ý hay Hủy lời mời với người lạ; Bỏ chặn với người đã chặn. **Thêm** có biệt danh và thiết lập trò chuyện, báo cáo, xóa bạn, chặn. Trang của mình có Sửa hồ sơ và Mã QR.
 - **Giới thiệu** (tối đa 150 ký tự) và **ảnh bìa**: như tên và ảnh đại diện, mọi người đã đăng nhập đều xem được, kể cả người lạ. Ảnh bìa nằm ở `avatars/<người dùng>/<mã>`, là bucket công khai: ai có địa chỉ của ảnh thì mở được.
 - Hai mục **Bài đăng** và **Ảnh**: mục Ảnh gom ảnh trong các bài đã tải, bấm "Xem ảnh cũ hơn" để tải thêm.
 - **Bài đăng**: chữ (tối đa 5000 ký tự) và tối đa 10 ảnh. Cho mọi bạn bè, hoặc chỉ mình xem. Sửa được chữ và người xem, không sửa được ảnh. Ảnh hiện trọn vẹn trong bài, theo đúng tỉ lệ; chỉ ảnh dài hoặc rộng quá 5 lần mới bị cắt bớt.
@@ -173,7 +176,7 @@ Khóa một tài khoản: dashboard → Authentication → Users → Ban user. G
 
 ## Quy tắc
 
-- Chỉ bạn bè mới mở được chat mới hoặc thêm nhau vào nhóm. Chat đã có vẫn dùng được sau khi xóa bạn, trừ khi chặn.
+- Chỉ bạn bè mới thêm nhau vào nhóm. Người lạ mở được chat mới nếu người kia cho phép (xem Tin nhắn từ người lạ). Chat đã có vẫn dùng được sau khi xóa bạn, trừ khi chặn.
 - Nhóm tối đa 200 người. Trưởng nhóm đặt quyền cho thành viên: thêm bạn của mình (mặc định có), nhắn tin (có), sửa tên, ảnh, mô tả và ghim tin (không). Trưởng nhóm và phó nhóm luôn làm được cả ba; phó nhóm xóa được thành viên thường.
 - Trưởng nhóm đặt riêng được cho từng thành viên quyền thêm người và quyền sửa nhóm (Chi tiết → Quản lý cạnh tên); quyền riêng thắng quyền chung. Ai có quyền khác quyền chung thì ghi ngay dưới tên trong danh sách. Đặt trùng với quyền chung thì người đó lại theo quyền chung.
 - Chỉ trưởng nhóm chọn phó nhóm, chuyển quyền trưởng nhóm, đổi quyền và giải tán nhóm. Giải tán xóa mọi tin nhắn với tất cả mọi người.
