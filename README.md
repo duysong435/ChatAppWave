@@ -214,7 +214,7 @@ Khóa một tài khoản: dashboard → Authentication → Users → Ban user. G
 - Nhóm tối đa 200 người. Trưởng nhóm đặt quyền cho thành viên: thêm bạn của mình (mặc định có), nhắn tin (có), sửa tên, ảnh, mô tả và ghim tin (không). Trưởng nhóm và phó nhóm luôn làm được cả ba; phó nhóm xóa được thành viên thường.
 - Trưởng nhóm đặt riêng được cho từng thành viên quyền thêm người và quyền sửa nhóm (Chi tiết → Quản lý cạnh tên); quyền riêng thắng quyền chung. Ai có quyền khác quyền chung thì ghi ngay dưới tên trong danh sách. Đặt trùng với quyền chung thì người đó lại theo quyền chung.
 - Chỉ trưởng nhóm chọn phó nhóm, chuyển quyền trưởng nhóm, đổi quyền và giải tán nhóm. Giải tán xóa mọi tin nhắn với tất cả mọi người.
-- Người mới vào nhóm chỉ đọc được tin từ lúc vào. Trưởng nhóm rời đi thì phó nhóm vào sớm nhất lên thay; không có phó nhóm thì thành viên vào sớm nhất.
+- Người mới vào nhóm (được thêm hoặc qua link mời) đọc và tìm được mọi tin cũ của nhóm, trừ tin đã thu hồi hoặc đã hết hạn; tin cũ không tính là chưa đọc và không báo thông báo. Trưởng nhóm rời đi thì phó nhóm vào sớm nhất lên thay; không có phó nhóm thì thành viên vào sớm nhất.
 - Thay đổi của nhóm hiện thành một dòng trong cuộc trò chuyện ("Lan đã thêm Minh"); dòng này không báo thông báo và không tính là tin chưa đọc.
 - Mọi quy tắc trên do database giữ (RLS và RPC), không phải do app.
 - File gửi tối đa 25 MB, chỉ người đọc được tin nhắn mới tải được. Ảnh đại diện tối đa 2 MB, công khai với ai có đường dẫn.
