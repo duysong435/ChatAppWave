@@ -13,6 +13,7 @@ mod video;
 mod friends;
 mod home;
 mod invite;
+mod join_google;
 mod lock;
 mod look;
 mod new_poll;

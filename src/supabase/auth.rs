@@ -134,6 +134,17 @@ pub(crate) async fn exchange(code: &str, secret: &str) -> Result<Session, ApiErr
     Ok(response.into())
 }
 
+/// Whether the account was there before Google, and nobody said yet whose it is.
+pub(crate) async fn google_waits(token: &str) -> Result<bool, ApiError> {
+    http::post("/rest/v1/rpc/google_waits", Some(token), &json!({})).await
+}
+
+/// Says whose it is, with its password: `false` if that is wrong. `None` drops
+/// the password, and signs the others out.
+pub(crate) async fn settle_google(token: &str, password: Option<&str>) -> Result<bool, ApiError> {
+    http::post("/rest/v1/rpc/settle_google", Some(token), &json!({ "p_password": password })).await
+}
+
 /// Whether the account has a password: one made with Google has none until the
 /// user sets it.
 pub(crate) async fn has_password(token: &str) -> Result<bool, ApiError> {

@@ -203,6 +203,8 @@ pub(crate) fn security() -> NavPage {
                     .child(ui::hint(move || {
                         if has_password.get() {
                             "Nhập mật khẩu hiện tại ở trên. Hồ sơ, bạn bè và mọi tin nhắn bạn đã gửi sẽ bị xóa với tất cả mọi người."
+                        } else if confirmed.get().is_some() {
+                            "Hồ sơ, bạn bè và mọi tin nhắn bạn đã gửi sẽ bị xóa với tất cả mọi người."
                         } else {
                             "Xác nhận bằng Google ở trên. Hồ sơ, bạn bè và mọi tin nhắn bạn đã gửi sẽ bị xóa với tất cả mọi người."
                         }

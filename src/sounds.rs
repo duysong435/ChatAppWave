@@ -86,7 +86,7 @@ pub(crate) fn label(kind: Kind) -> &'static str {
 }
 
 pub(crate) fn choose(kind: Kind, name: &'static str) {
-    if Storage::set_item(&kind.key(), name).is_err() {
+    if Storage::set_item(kind.key(), name).is_err() {
         log::error!("sounds: the choice could not be kept");
     }
     global::<Chosen>().update(|chosen| chosen.0[kind as usize] = Some(name));

@@ -6,12 +6,13 @@ use nsh_core::{element::AutoFill, prelude::*};
 use super::{
     choose_name::{Newcomer, choose_name},
     confirm_phone::{Pending, confirm_phone},
+    join_google::join_google,
     recover::recover,
 };
 use crate::{
     google, icons, session,
     supabase::{
-        auth::{self as api, Login},
+        auth::{self as api, Login, Session},
         db,
     },
     ui,
@@ -32,10 +33,17 @@ pub(crate) fn auth() -> impl IntoElement {
     let recovering = signal(false);
     let pending = signal(None::<Pending>);
     let newcomer = signal(None::<Newcomer>);
+    let joining = signal(None::<Session>);
     let busy = signal(false);
     let error = signal(None::<&'static str>);
     // Here, not with the button: the system may have ended the app meanwhile.
     google::when_back(busy, error, move |session| async move {
+        if api::google_waits(&session.access_token).await? {
+            let _ = recovering.try_set(false);
+            let _ = pending.try_set(None);
+            let _ = joining.try_set(Some(session));
+            return Ok(());
+        }
         let me = db::profile(&session.access_token, &session.user_id).await?;
         match me {
             Some(me) if google::is_made_up(&me.username) => {
@@ -49,9 +57,11 @@ pub(crate) fn auth() -> impl IntoElement {
         Ok(())
     });
     when(move || newcomer.with(Option::is_some), move || choose_name(newcomer)).otherwise(move || {
-        when(recovering, move || recover(login, recovering)).otherwise(move || {
-            when(move || pending.with(Option::is_some), move || confirm_phone(pending))
-                .otherwise(move || sign_in(login, recovering, pending, busy, error))
+        when(move || joining.with(Option::is_some), move || join_google(joining)).otherwise(move || {
+            when(recovering, move || recover(login, recovering)).otherwise(move || {
+                when(move || pending.with(Option::is_some), move || confirm_phone(pending))
+                    .otherwise(move || sign_in(login, recovering, pending, busy, error))
+            })
         })
     })
 }

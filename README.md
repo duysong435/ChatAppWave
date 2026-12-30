@@ -59,7 +59,7 @@ App bản mới cần migration `20261230230000_usernames.sql`: chạy nó trư�
 
 ## Đăng ký bằng Google
 
-Nút "Tiếp tục với Google" ở trang đăng nhập mở trang của Google trong trình duyệt rồi quay về app bằng `chatwave://auth` (`src/google.rs`, OAuth với PKCE). Người mới chọn tên người dùng (có gợi ý từ tên Google) rồi vào app; người đã có tài khoản vào thẳng. Nút chỉ hiện khi server đã bật Google.
+Nút "Tiếp tục với Google" ở trang đăng nhập mở trang của Google trong trình duyệt rồi quay về app bằng `chatwave://auth` (`src/google.rs`, OAuth với PKCE). Người mới chọn tên người dùng (có gợi ý từ tên Google) rồi vào app; người đã có tài khoản Google ở Wave vào thẳng. Nút chỉ hiện khi server đã bật Google.
 
 Bật lần đầu:
 
@@ -68,7 +68,7 @@ Bật lần đầu:
 3. Chạy migration `20261230190000_google.sql`, rồi `node supabase/setup-google.mjs --check` và `node supabase/setup-google.mjs`. Tắt: thêm `--off`.
 
 - Trang của Google ghi tên miền `….supabase.co`. Muốn hiện tên miền riêng thì cần Custom Domain của Supabase (trả phí).
-- Email Google trùng với một tài khoản có sẵn thì vào chính tài khoản đó. Server không bắt xác nhận email khi đăng ký bằng mật khẩu, nên người đăng ký trước có thể không phải chủ email: khi Google xác nhận chủ thật, mật khẩu, số điện thoại đăng nhập và mọi phiên cũ của tài khoản bị xóa.
+- Email Google trùng với một tài khoản có sẵn thì vào chính tài khoản đó. Server không bắt xác nhận email khi đăng ký bằng mật khẩu, nên người đăng ký trước có thể không phải chủ email. Vì vậy lần đầu vào bằng Google, app hỏi mật khẩu của tài khoản đó (`src/pages/join_google.rs`): đúng thì giữ nguyên hết, không thiết bị nào bị đăng xuất; "Tôi không biết mật khẩu" thì mật khẩu, số điện thoại đăng nhập và mọi phiên khác bị xóa. Chưa trả lời thì chưa vào được, và lần sau hỏi lại. Chỉ phiên đến từ Google mới trả lời được, sai tối đa 10 lần. Cần migration `20261231000000_google_asks_first.sql`.
 - Tài khoản tạo bằng Google chưa có mật khẩu. Trang Tài khoản cho xác nhận bằng Google để tạo mật khẩu hoặc xóa tài khoản; tạo mật khẩu rồi thì đăng nhập được bằng cả hai cách.
 
 ## Đăng ký bằng số điện thoại

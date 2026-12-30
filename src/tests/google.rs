@@ -13,6 +13,9 @@ const NEW: (&str, u16, &str) = (
     200,
     r#"[{"id":"me","username":"user_0123456789ab","display_name":"Nguyễn Văn A"}]"#,
 );
+/// Of an account that Google made, or that is settled.
+const SETTLED: (&str, u16, &str) = ("POST /rest/v1/rpc/google_waits", 200, "false");
+const WAITS: (&str, u16, &str) = ("POST /rest/v1/rpc/google_waits", 200, "true");
 const NO_PASSWORD: (&str, u16, &str) = ("POST /rest/v1/rpc/has_password", 200, "false");
 const GOOGLE: &str = "role:button[Tiếp tục với Google]";
 const CONFIRM: &str = "role:button[Xác nhận bằng Google]";
@@ -52,7 +55,7 @@ fn leave(app: &mut Headless, button: &str) -> Result<String, String> {
 #[test]
 fn an_account_is_made_with_google_and_a_username() -> Result<(), String> {
     let named = ("POST /rest/v1/rpc/finish_sign_up", 204, "");
-    let (mut app, network) = against(MemoryStorage::new(None), &[OFFERED, LET_IN, NEW, named, LIST, FRIENDS]);
+    let (mut app, network) = against(MemoryStorage::new(None), &[OFFERED, LET_IN, SETTLED, NEW, named, LIST, FRIENDS]);
     let page = leave(&mut app, GOOGLE)?;
     assert!(page.starts_with(&format!("{SERVER}/auth/v1/authorize?provider=google&redirect_to=chatwave%3A%2F%2Fauth&")));
     assert!(page.contains("&code_challenge_method=s256") && page.contains("&prompt=select_account"), "{page}");
@@ -73,16 +76,80 @@ fn an_account_is_made_with_google_and_a_username() -> Result<(), String> {
 
 #[test]
 fn a_known_account_goes_straight_in() -> Result<(), String> {
-    let (mut app, _) = against(MemoryStorage::new(None), &[OFFERED, LET_IN, ME, LIST, FRIENDS]);
+    let (mut app, _) = against(MemoryStorage::new(None), &[OFFERED, LET_IN, SETTLED, ME, LIST, FRIENDS]);
     leave(&mut app, GOOGLE)?;
     app.open_with_url("chatwave://auth?code=abc")?;
     app.wait_for("Chào bạn")
 }
 
 #[test]
+fn an_account_from_before_google_stays_as_it_is_with_its_password() -> Result<(), String> {
+    let wrong = ("POST /rest/v1/rpc/settle_google", 200, "false");
+    let (mut app, network) = against(MemoryStorage::new(None), &[OFFERED, LET_IN, WAITS, wrong, ME, LIST, FRIENDS]);
+    leave(&mut app, GOOGLE)?;
+    app.open_with_url("chatwave://auth?code=abc")?;
+    app.wait_for("text:Email này đã có tài khoản")?;
+    app.type_text("text:Mật khẩu", "sai-roi-1")?;
+    app.press("role:button[Vào Wave]")?;
+    app.wait_for("Mật khẩu không đúng.")?;
+    assert!(body(&network, "/settle_google").unwrap().contains(r#""p_password":"sai-roi-1""#));
+    // Not signed in by the wrong one.
+    app.wait_for("text:Email này đã có tài khoản")?;
+
+    let right = ("POST /rest/v1/rpc/settle_google", 200, "true");
+    let (mut app, _) = against(MemoryStorage::new(None), &[OFFERED, LET_IN, WAITS, right, ME, LIST, FRIENDS]);
+    leave(&mut app, GOOGLE)?;
+    app.open_with_url("chatwave://auth?code=abc")?;
+    app.wait_for("text:Email này đã có tài khoản")?;
+    app.type_text("text:Mật khẩu", "matkhau123")?;
+    app.press("role:button[Vào Wave]")?;
+    app.wait_for("Chào bạn")
+}
+
+#[test]
+fn without_the_password_the_others_are_signed_out_once_the_user_agrees() -> Result<(), String> {
+    let settled = ("POST /rest/v1/rpc/settle_google", 200, "true");
+    let (mut app, network) = against(MemoryStorage::new(None), &[OFFERED, LET_IN, WAITS, settled, ME, LIST, FRIENDS]);
+    leave(&mut app, GOOGLE)?;
+    app.open_with_url("chatwave://auth?code=abc")?;
+    app.wait_for("text:Email này đã có tài khoản")?;
+    choose(&mut app, "Hủy");
+    app.press("role:button[Tôi không biết mật khẩu]")?;
+    for _ in 0..10 {
+        app.settle();
+    }
+    assert_eq!(body(&network, "/settle_google"), None);
+    choose(&mut app, "Tiếp tục");
+    app.press("role:button[Tôi không biết mật khẩu]")?;
+    app.wait_for("Chào bạn")?;
+    assert_eq!(body(&network, "/settle_google").unwrap(), r#"{"p_password":null}"#);
+    Ok(())
+}
+
+#[test]
+fn an_account_nobody_settled_is_left_alone() -> Result<(), String> {
+    let many = ("POST /rest/v1/rpc/settle_google", 400, r#"{"code":"CW023"}"#);
+    let (mut app, network) = against(MemoryStorage::new(None), &[OFFERED, LET_IN, WAITS, many, LOGOUT]);
+    leave(&mut app, GOOGLE)?;
+    app.open_with_url("chatwave://auth?code=abc")?;
+    app.wait_for("text:Email này đã có tài khoản")?;
+    app.type_text("text:Mật khẩu", "matkhau123")?;
+    app.press("role:button[Vào Wave]")?;
+    app.wait_for("Bạn đã nhập sai quá nhiều lần. Chọn “Tôi không biết mật khẩu”.")?;
+    app.press("role:button[Quay lại]")?;
+    app.wait_for(GOOGLE)?;
+    let until = std::time::Instant::now() + SOON;
+    while body(&network, "/logout?scope=local").is_none() {
+        assert!(std::time::Instant::now() < until, "the session stays");
+        app.settle();
+    }
+    Ok(())
+}
+
+#[test]
 fn a_username_that_is_taken_is_asked_for_again() -> Result<(), String> {
     let taken = ("POST /rest/v1/rpc/finish_sign_up", 400, r#"{"code":"CW017"}"#);
-    let (mut app, network) = against(MemoryStorage::new(None), &[OFFERED, LET_IN, NEW, taken, LOGOUT]);
+    let (mut app, network) = against(MemoryStorage::new(None), &[OFFERED, LET_IN, SETTLED, NEW, taken, LOGOUT]);
     leave(&mut app, GOOGLE)?;
     app.open_with_url("chatwave://auth?code=abc")?;
     app.press("role:button[Vào Wave]")?;
@@ -101,7 +168,7 @@ fn a_username_that_is_taken_is_asked_for_again() -> Result<(), String> {
 #[test]
 fn the_app_may_have_been_ended_meanwhile() -> Result<(), String> {
     let kept = MemoryStorage::new([("google".to_owned(), "a-secret".to_owned())]);
-    let (mut app, network) = against(kept, &[OFFERED, LET_IN, ME, LIST, FRIENDS]);
+    let (mut app, network) = against(kept, &[OFFERED, LET_IN, SETTLED, ME, LIST, FRIENDS]);
     app.open_with_url("chatwave://auth?code=abc")?;
     app.wait_for("Chào bạn")?;
     assert!(body(&network, "/token?grant_type=pkce").unwrap().contains("a-secret"));
@@ -156,7 +223,7 @@ fn a_server_without_google_does_not_offer_it() -> Result<(), String> {
 fn a_group_link_from_before_signing_in_waits() -> Result<(), String> {
     let group = r#"{"conversation_id":"g9","title":"Nhóm Leo Núi","description":"","avatar_path":null,"member_count":12,"joined":false,"approval":false,"requested":false}"#;
     let seen = ("POST /rest/v1/rpc/see_group_invite", 200, group);
-    let (mut app, _) = against(MemoryStorage::new(None), &[OFFERED, LET_IN, ME, LIST, FRIENDS, seen]);
+    let (mut app, _) = against(MemoryStorage::new(None), &[OFFERED, LET_IN, SETTLED, ME, LIST, FRIENDS, seen]);
     app.open_with_url("chatwave://join/abcdefghijklmnopqrst-_")?;
     leave(&mut app, GOOGLE)?;
     app.open_with_url("chatwave://auth?code=abc")?;
@@ -213,6 +280,7 @@ fn an_account_of_googles_can_be_deleted() -> Result<(), String> {
     leave(&mut app, CONFIRM)?;
     app.open_with_url("chatwave://auth?code=abc")?;
     app.wait_for(CONFIRMED)?;
+    app.wait_for("text:Hồ sơ, bạn bè và mọi tin nhắn bạn đã gửi sẽ bị xóa với tất cả mọi người.")?;
     choose(&mut app, "Xóa tài khoản");
     app.press("role:button[Xóa tài khoản]")?;
     app.wait_for("role:button[Đăng nhập]")?;
