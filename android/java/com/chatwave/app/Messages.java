@@ -46,7 +46,7 @@ final class Messages {
         String body = unsent == null ? message.getString(BODY) : "Chưa gửi được: " + unsent;
         Bundle extras = new Bundle();
         extras.putString(MESSAGE, id);
-        Notification.Builder builder = new Notification.Builder(context, Sounds.channel(context, Sounds.MESSAGES))
+        Notification.Builder builder = new Notification.Builder(context, Sounds.channel(context, Sounds.MESSAGES, conversation))
                 .setSmallIcon(context.getResources().getIdentifier("ic_notification", "drawable", context.getPackageName()))
                 .setContentTitle(message.getString(TITLE))
                 .setContentText(body)
@@ -71,6 +71,7 @@ final class Messages {
         }
         // One per conversation, as the server names those that Firebase shows.
         manager(context).notify(conversation, 0, builder.build());
+        if (unsent == null) Sounds.heard();
     }
 
     /**

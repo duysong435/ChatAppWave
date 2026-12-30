@@ -74,7 +74,7 @@ impl Drop for Folder {
     }
 }
 
-/// The user always picks the same file.
+/// The user always picks the same file of a kind.
 struct Picks;
 
 impl PickerBackend for Picks {
@@ -83,8 +83,10 @@ impl PickerBackend for Picks {
         Box::pin(std::future::ready(vec![file]))
     }
 
-    fn pick_files(&self, _: FilePickRequest) -> PickFuture {
-        let file = PickedFile::new("cv.pdf", "application/pdf", ImageData::new(b"document".to_vec()));
+    fn pick_files(&self, request: FilePickRequest) -> PickFuture {
+        let music = request.filters.iter().any(|filter| filter.extensions.iter().any(|of| of == "mp3"));
+        let (name, mime) = if music { ("Hạ trắng.mp3", "audio/mpeg") } else { ("cv.pdf", "application/pdf") };
+        let file = PickedFile::new(name, mime, ImageData::new(b"document".to_vec()));
         Box::pin(std::future::ready(vec![file]))
     }
 }

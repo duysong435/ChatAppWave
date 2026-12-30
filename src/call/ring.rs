@@ -45,9 +45,9 @@ pub(super) enum Ring {
 }
 
 impl Ring {
-    pub(super) fn start(sound: Sound) -> Option<Self> {
+    pub(super) fn start(sound: Sound, conversation: Option<&str>) -> Option<Self> {
         if sound == Sound::Here && cfg!(target_os = "android") {
-            return Some(Self::Chosen { _sound: Playing::ring() });
+            return Some(Self::Chosen { _sound: Playing::ring(conversation) });
         }
         let path = file(sound)?;
         let mut settings = PlayerSettings::default();

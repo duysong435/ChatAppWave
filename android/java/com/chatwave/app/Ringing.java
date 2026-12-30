@@ -7,6 +7,11 @@ import android.app.Person;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.PowerManager;
+import android.os.SystemClock;
+import android.service.notification.StatusBarNotification;
 import java.util.ArrayDeque;
 import java.util.Map;
 
@@ -50,7 +55,7 @@ final class Ringing {
 
         int icon = context.getResources().getIdentifier("ic_notification", "drawable", context.getPackageName());
         String title = data.get(TITLE) == null ? "Wave" : data.get(TITLE);
-        Notification.Builder builder = new Notification.Builder(context, Sounds.channel(context, Sounds.CALLS))
+        Notification.Builder builder = new Notification.Builder(context, Sounds.channel(context, Sounds.CALLS, of))
                 .setSmallIcon(icon)
                 .setContentTitle(title)
                 .setContentText(data.get(BODY))
@@ -67,12 +72,40 @@ final class Ringing {
             builder.addAction(new Notification.Action.Builder(null, "Từ chối", declined).build());
             builder.addAction(new Notification.Action.Builder(null, "Nghe", answered).build());
         }
+        ring(context, id, builder);
+        again(context, id, builder, SystemClock.elapsedRealtime() + left);
+        return manager(context).areNotificationsEnabled();
+    }
+
+    private static void ring(Context context, String id, Notification.Builder builder) {
         Notification notification = builder.build();
         // Rings until it goes.
         notification.flags |= Notification.FLAG_INSISTENT;
         // Not the conversation's tag, which its messages have: Android opens no page for a notification that changes.
         manager(context).notify(id, 0, notification);
-        return manager(context).areNotificationsEnabled();
+    }
+
+    /** Rings again once Android lets it be heard, if a message came just before the call. */
+    private static void again(Context context, String id, Notification.Builder builder, long end) {
+        long wait = Sounds.silenced();
+        if (wait == 0) return;
+        // A phone that sleeps would forget to.
+        context.getSystemService(PowerManager.class)
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "wave:ringing").acquire(wait + 1_000);
+        new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            synchronized (Ringing.class) {
+                long left = end - SystemClock.elapsedRealtime();
+                if (left > 0 && shown(context, id)) ring(context, id, builder.setTimeoutAfter(left));
+            }
+        }, wait);
+    }
+
+    /** Whether it was neither answered, here or in the app, nor declined or given up. */
+    private static boolean shown(Context context, String id) {
+        for (StatusBarNotification shown : manager(context).getActiveNotifications()) {
+            if (id.equals(shown.getTag())) return true;
+        }
+        return false;
     }
 
     /** The call rings no more here: answered, declined or given up. */

@@ -39,7 +39,7 @@ use crate::{
         storage::{self, Bucket},
     },
     stickers::{Sticker, own, shelf},
-    ui, wallpaper,
+    sounds, ui, wallpaper,
 };
 
 /// What a reply shows of the message it answers.
@@ -103,6 +103,7 @@ pub(crate) fn reset() {
     later::reset();
     preview::reset();
     wallpaper::reset();
+    sounds::reset();
     cache::clear();
     media::clear();
     own::reset();
@@ -325,6 +326,7 @@ pub(crate) async fn refresh_conversations() -> Result<(), ApiError> {
             });
             nav::keep_conversations(&ids);
             wallpaper::keep_conversations(&ids);
+            sounds::keep_conversations(&ids);
         });
         save_list();
         save_unsent();

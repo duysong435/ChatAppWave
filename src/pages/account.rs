@@ -107,8 +107,11 @@ pub(super) fn account() -> impl IntoElement {
                     icons::SPEAKER_HIGH_FILL,
                     ui::tile::ORANGE,
                     "Âm thanh",
-                    || format!("Tin nhắn: {} · Cuộc gọi: {}", chosen_sounds::label(Kind::Messages), chosen_sounds::label(Kind::Calls)),
-                    || nav::push(Route::Sounds),
+                    || {
+                        let label = |kind| chosen_sounds::heard(kind, None).label;
+                        format!("Tin nhắn: {} · Cuộc gọi: {}", label(Kind::Messages), label(Kind::Calls))
+                    },
+                    || nav::push(Route::Sounds(None)),
                 )
             })).child(ui::setting(
                 icons::CIRCLE_HALF_FILL,

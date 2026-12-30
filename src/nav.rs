@@ -23,8 +23,8 @@ pub(crate) enum Route {
     Nearby,
     /// Light or dark.
     Theme,
-    /// What messages and calls sound like.
-    Sounds,
+    /// What messages and calls sound like: all, or those of this conversation.
+    Sounds(Option<String>),
     /// The app's lock on this device.
     Lock,
     /// Where the account is signed in.
@@ -93,7 +93,6 @@ impl Route {
             | Self::Contacts
             | Self::Nearby
             | Self::Theme
-            | Self::Sounds
             | Self::Devices
             | Self::Lock
             | Self::Share
@@ -109,7 +108,7 @@ impl Route {
             | Self::WritePost(_)
             | Self::Picture(_)
             | Self::Video(_) => None,
-            Self::PickFriends(id) => id.as_ref(),
+            Self::PickFriends(id) | Self::Sounds(id) => id.as_ref(),
             Self::Room(id) | Self::Details(id) | Self::Invite(id) | Self::Readers(id, _) | Self::Search(id) | Self::NewPoll(id) | Self::Look(id) | Self::Wallpaper(id) => Some(id),
             Self::Files(id, _) | Self::Forward(id, _) | Self::Schedule(id, _) => Some(id),
         }

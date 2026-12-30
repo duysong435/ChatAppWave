@@ -178,7 +178,8 @@ pub(super) fn ring(which: impl Fn() -> Option<Sound> + 'static) {
     effect(move || {
         if let Some(sound) = which.get() {
             spawn(async move {
-                let _ring = Ring::start(sound);
+                let conversation = untracked(super::current).map(|call| call.conversation);
+                let _ring = Ring::start(sound, conversation.as_deref());
                 std::future::pending::<()>().await;
             });
         }

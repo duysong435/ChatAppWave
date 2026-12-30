@@ -11,7 +11,7 @@ use crate::{
     look::Look,
     nav::{self, Route},
     people::{self, Change},
-    quiet, report, session,
+    quiet, report, session, sounds,
     supabase::db::{self, Conversation, FilesOfKind, Kind, Relation},
     ui, wallpaper,
 };
@@ -50,6 +50,7 @@ fn settings(id: String, Status { busy, error }: Status) -> View {
     let timer = timer_row(id.clone(), Status { busy, error });
     let look = look_row(id.clone());
     let paper = wallpaper_row(id.clone());
+    let sounds = sounds_row(id.clone());
     let is_saved = untracked(|| chat::conversation(&id)).is_some_and(|c| c.is_saved);
     // Nobody else writes in the user's own.
     let notifies = (!is_saved).then(|| ui::switch_row(
@@ -80,6 +81,7 @@ fn settings(id: String, Status { busy, error }: Status) -> View {
                         ui::hint(move || muted.get().map(|until| quiet::label(until.as_deref())).unwrap_or_default())
                     },
                 ))
+                .child((sounds::AVAILABLE && !is_saved).then_some(sounds))
                 .child(look)
                 .child(paper)
                 .child(timer)
@@ -148,6 +150,28 @@ fn wallpaper_row(id: String) -> impl IntoElement {
         .child(ui::icon(icons::IMAGE_SQUARE, 22.0).text_color(move || theme().muted_foreground))
         .child(text("Hình nền").flex_1().text_size(px(16.0)).text_color(move || theme().foreground))
         .child(ui::hint(move || now.get()))
+        .child(ui::icon(icons::CARET_RIGHT, 16.0).text_color(move || theme().muted_foreground))
+}
+
+/// What the conversation sounds like on this device; pressing it lets the user
+/// change it.
+fn sounds_row(id: String) -> impl IntoElement {
+    let asked = id.clone();
+    let apart = computed(move || {
+        [sounds::Kind::Messages, sounds::Kind::Calls].iter().any(|kind| sounds::chosen(*kind, Some(&asked)).is_some())
+    });
+    let now = move || if apart.get() { "Riêng" } else { "Theo cài đặt chung" };
+    button()
+        .accessibility_label(move || Some(SharedString::from(format!("Âm thanh: {}", now()))))
+        .on_press(move || nav::push(Route::Sounds(Some(id.clone()))))
+        .flex_row()
+        .items_center()
+        .gap_3()
+        .py_3()
+        .active(|s| s.opacity(0.6))
+        .child(ui::icon(icons::SPEAKER_HIGH_FILL, 22.0).text_color(move || theme().muted_foreground))
+        .child(text("Âm thanh").flex_1().text_size(px(16.0)).text_color(move || theme().foreground))
+        .child(ui::hint(now))
         .child(ui::icon(icons::CARET_RIGHT, 16.0).text_color(move || theme().muted_foreground))
 }
 

@@ -101,7 +101,7 @@ fn pages_stack() -> impl IntoElement {
                 Route::Contacts => pages::from_contacts(),
                 Route::Nearby => pages::nearby(),
                 Route::Theme => pages::theme_choice(),
-                Route::Sounds => pages::sound_choice(),
+                Route::Sounds(conversation) => pages::sound_choice(conversation),
                 Route::Devices => pages::devices(),
                 Route::Lock => pages::lock_settings(),
                 Route::Search(conversation) => pages::search(conversation),

@@ -42,5 +42,6 @@ final class Requests {
                 .build();
         // The tag and number that Firebase gives those it shows.
         manager.notify(asker, 0, shown);
+        Sounds.heard();
     }
 }

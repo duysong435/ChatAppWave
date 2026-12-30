@@ -25,11 +25,16 @@ Tin mới → trigger trong database → Edge Function `push` → Firebase Cloud
 
 Lời mời kết bạn cũng có thông báo, kể cả khi app đang mở; bấm vào thì mở tab Bạn bè. Gửi, hủy rồi gửi lại nhiều lần thì người nhận chỉ được báo một lần trong 24 giờ. Tắt mọi thông báo thì lời mời cũng không báo; "Ẩn nội dung thông báo" giấu tên người mời. Trong cài đặt của Android, nó là một kênh riêng ("Lời mời kết bạn").
 
-**Âm thanh**: tab Tài khoản → Âm thanh. Tin nhắn và cuộc gọi đến chọn riêng: 4 âm của Wave cho mỗi loại, âm của máy, hoặc im lặng (cuộc gọi vẫn rung). Chọn riêng từng máy, đăng xuất vẫn giữ.
+**Âm thanh**: tab Tài khoản → Âm thanh. Tin nhắn và cuộc gọi đến chọn riêng: 4 âm của Wave cho mỗi loại, âm của máy, im lặng (cuộc gọi vẫn rung), một nhạc chuông khác của máy, hoặc một file nhạc. Chọn riêng từng máy, đăng xuất vẫn giữ.
 
-- Android không cho đổi âm của một kênh thông báo đã tạo. Mỗi âm là một kênh (`messages_drop`, `ringing_dawn`…), và chỉ kênh đang chọn tồn tại; đổi âm thì kênh mới giữ mức ưu tiên của kênh cũ (`Sounds.java`).
+- **Riêng từng cuộc trò chuyện**: Chi tiết → Âm thanh, cũng chọn riêng tin nhắn và cuộc gọi; chỗ nào không chọn thì theo cài đặt chung. Chỉ có trên máy này, và mất khi đăng xuất hoặc rời cuộc trò chuyện.
+- **File nhạc**: tối đa 20 MB (mp3, m4a, aac, ogg, opus, wav, flac). Cho tin nhắn thì dài tối đa 30 giây, vì mỗi tin phát hết cả file. App giữ một bản chép ở `sounds/` trong thư mục dữ liệu, nên xóa file gốc vẫn kêu; bản chép bị xóa khi không còn chỗ nào dùng.
+
+- Android không cho đổi âm của một kênh thông báo đã tạo. Mỗi âm là một kênh (`messages_drop`, `ringing_dawn`…), dùng chung cho mọi cuộc trò chuyện có âm đó, và chỉ những kênh đang dùng tồn tại; kênh mới giữ mức ưu tiên của kênh chung (`Sounds.java`).
+- Âm của thông báo do hệ thống phát (`com.android.systemui`), không phải app: file nhạc của người dùng phải được cấp quyền đọc cho hệ thống, và cấp lại mỗi lần báo vì quyền mất khi máy khởi động lại.
 - Lời mời kết bạn luôn dùng âm "Sóng" của tin nhắn, vì tên kênh do máy chủ gửi. Máy đã có kênh này từ bản cũ thì giữ âm của máy.
 - Âm của Wave do `node android/make-sounds.mjs` tạo vào `android/res/raw/`, không lấy từ đâu khác nên không vướng bản quyền. Thêm âm: thêm vào script và vào `src/sounds.rs`.
+- Android 15 trở lên có thể tắt tiếng thông báo của một app trong 5 giây sau thông báo trước, kể cả cuộc gọi. Vì vậy cuộc gọi đến ngay sau một tin được báo lại một lần khi hết 5 giây (`Ringing.java`). Trong khoảng 1 phút sau tin nhắn, hệ thống có thể cho chuông kêu nhỏ hơn; người dùng tắt được ở Cài đặt → Thông báo của máy.
 - App đang mở thì tin mới không kêu; cuộc gọi đến kêu bằng chuông đã chọn, theo âm lượng chuông và chế độ im lặng của máy.
 
 Cài cho một project Supabase mới:
