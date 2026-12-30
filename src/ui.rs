@@ -831,10 +831,18 @@ pub(crate) fn pulled(page: Scroll, busy: Signal<bool>, load: impl Fn() + 'static
     })
 }
 
-/// Asks before something that others notice or that cannot be undone.
-pub(crate) async fn confirm(title: &str, action: &str) -> bool {
-    alert_dialog()
-        .title(title.to_owned())
+/// Asks before something that others notice or that cannot be undone. Android cuts
+/// a title after two lines, so what follows the question goes under it.
+pub(crate) async fn confirm(question: &str, action: &str) -> bool {
+    let (title, rest) = match question.split_once("? ") {
+        Some((title, rest)) => (format!("{title}?"), Some(rest.to_owned())),
+        None => (question.to_owned(), None),
+    };
+    let mut dialog = alert_dialog().title(title);
+    if let Some(rest) = rest {
+        dialog = dialog.description(rest);
+    }
+    dialog
         .cancel("cancel", "Hủy")
         .destructive("go", action.to_owned())
         .show()

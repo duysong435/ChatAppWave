@@ -38,7 +38,7 @@ pub(super) fn join_google(joining: Signal<Option<Session>>) -> impl IntoElement 
         };
         dismiss_keyboard();
         ui::attempt(busy, error, async move {
-            let question = "Xóa mật khẩu cũ, số điện thoại đăng nhập, và đăng xuất mọi thiết bị khác? Tin nhắn và bạn bè vẫn còn.";
+            let question = "Tiếp tục bằng Google? Mật khẩu cũ và số điện thoại đăng nhập bị xóa, mọi thiết bị khác bị đăng xuất. Tin nhắn và bạn bè vẫn còn.";
             if ui::confirm(question, "Tiếp tục").await {
                 api::settle_google(&session.access_token, None).await?;
                 session::begin(session);

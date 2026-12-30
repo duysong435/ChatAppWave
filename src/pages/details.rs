@@ -193,11 +193,11 @@ fn export_row(id: String, Status { busy, error }: Status) -> impl IntoElement {
             });
             let saved = export::save(&id, so_far).await;
             let _ = working.try_set(false);
-            let told = match saved? {
-                Some(name) => format!("Đã lưu vào Tải xuống: {name}"),
-                None => "Máy này không lưu được. Cần Android 10 trở lên và còn chỗ trống.".to_owned(),
+            let (title, told) = match saved? {
+                Some(name) => ("Đã lưu vào Tải xuống", name),
+                None => ("Máy này không lưu được", "Cần Android 10 trở lên và còn chỗ trống.".to_owned()),
             };
-            let _ = alert_dialog().title(told).action("ok", "Đóng").show().await;
+            let _ = alert_dialog().title(title).description(told).action("ok", "Đóng").show().await;
             Ok(())
         });
     };

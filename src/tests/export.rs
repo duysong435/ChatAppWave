@@ -16,7 +16,15 @@ fn a_conversation_is_saved_as_text() -> Result<(), String> {
     app.press("role:button[Chi tiết]")?;
     // It asks first, then says where the file is.
     let mut answers = ["Lưu", "Đóng"].into_iter();
-    app.on_dialog(move |_| DialogAnswer::Press(answers.next().unwrap().to_owned()));
+    app.on_dialog(move |dialog| {
+        let answer = answers.next().unwrap();
+        // Android cuts a title after two lines: the warning is under it.
+        if answer == "Lưu" {
+            assert!(dialog.title.as_deref().is_some_and(|title| title.ends_with("Tải xuống?")));
+            assert!(dialog.message.as_deref().is_some_and(|under| under.contains("không được mã hóa")));
+        }
+        DialogAnswer::Press(answer.to_owned())
+    });
     app.press("role:button[Xuất cuộc trò chuyện]")?;
     let saved = || std::fs::read_dir(&folder.0).unwrap().flatten().find(|file| file.path().extension().is_some_and(|of| of == "txt"));
     app.wait_until("the file is there", SOON, |_| saved().is_some())?;
