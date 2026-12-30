@@ -76,6 +76,7 @@ fn write_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
     let Composer { look, draft, reply, error, editing, is_group, .. } = state;
     let busy = signal(false);
     let emoji = signal(false);
+    let tab = signal(panel::Tab::Stickers);
     let (named_in, sent_to) = (conversation.clone(), conversation.clone());
     let written = computed(move || draft.with(|draft| !draft.trim().is_empty()));
     let submit = {
@@ -112,13 +113,18 @@ fn write_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
                     ui::bar_field("Nhắn tin", draft)
                         .max_length(MAX_LENGTH)
                         .max_h(px(132.0))
+                        // The keyboard takes the place of the panel.
+                        .on_focus(move || emoji.set(false))
                         .pr(px(48.0)),
                 )
                 .child(when(
                     move || editing.with(Option::is_none),
                     move || {
                         button()
-                            .on_press(move || emoji.update(|shown| *shown = !*shown))
+                            .on_press(move || {
+                                dismiss_keyboard();
+                                emoji.update(|shown| *shown = !*shown);
+                            })
                             .accessibility_label("Biểu cảm")
                             .absolute()
                             .right(px(2.0))
@@ -140,10 +146,13 @@ fn write_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
             )
             .otherwise(move || ui::send_button(look, move || written.get() && !busy.get(), submit.clone())),
         );
+    let panel = move || emoji.get() && editing.with(Option::is_none);
     view()
         .child(when(is_group, move || panel::people(named_in.clone(), draft)))
+        // The panel under it is what keeps off the edge of the screen then.
+        .child(ui::floating(line).style_when(panel, |s| s.pb(px(0.0))))
         .child(when(
-            move || emoji.get() && editing.with(Option::is_none),
+            panel,
             move || {
                 let conversation = sent_to.clone();
                 // Android's back button closes it first.
@@ -151,8 +160,10 @@ fn write_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
                     emoji.set(false);
                     true
                 });
-                let to = conversation.clone();
+                let (to, own_to) = (conversation.clone(), conversation.clone());
                 panel::emoji(
+                    tab,
+                    error,
                     move |emoji| {
                         chat::send(&conversation, emoji, reply.get_untracked());
                         reply.set(None);
@@ -161,10 +172,13 @@ fn write_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
                         chat::send_sticker(&to, sticker, reply.get_untracked());
                         reply.set(None);
                     },
+                    move |id| {
+                        chat::send_own_sticker(&own_to, id, reply.get_untracked());
+                        reply.set(None);
+                    },
                 )
             },
         ))
-        .child(ui::floating(line))
 }
 
 fn round_button(

@@ -9,19 +9,20 @@ use crate::{
         self, Message,
         words::{Piece, address, only_emoji, pieces},
     },
-    invite, preview, stickers, ui,
+    invite, preview, stickers,
+    supabase::db::Attachment,
+    ui,
 };
 
-const STICKER: f32 = 140.0;
+pub(super) const STICKER: f32 = 140.0;
 
 /// `alone`: nothing else is in the bubble.
 pub(super) fn is_large(message: &Message) -> bool {
     !message.recalled
         && !message.forwarded
         && message.reply_to.is_none()
-        && message.attachment.is_none()
         && message.poll.is_none()
-        && only_emoji(&message.body)
+        && message.attachment.as_ref().map_or_else(|| only_emoji(&message.body), Attachment::is_sticker)
 }
 
 /// `hold`: what a long press on the bubble does. A link takes the presses on it,

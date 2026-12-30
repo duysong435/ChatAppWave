@@ -9,7 +9,7 @@ mod group;
 mod ring;
 mod screen;
 
-use std::time::Duration;
+use std::{cell::Cell, time::Duration};
 
 use async_channel::Sender;
 use nsh_core::{platform::Lifecycle, prelude::*};
@@ -301,9 +301,13 @@ pub(crate) fn run() {
     });
     spawn(system::allow_media());
     let on = computed(|| current().is_some());
+    let was = Cell::new(false);
     effect(move || {
         let on = on.get();
         spawn(system::keep_awake(on));
+        if was.replace(on) && !on {
+            spawn(system::end_audio());
+        }
     });
     // Somebody may be calling while the app was not in front.
     effect(move || {

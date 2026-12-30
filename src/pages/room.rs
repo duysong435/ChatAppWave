@@ -759,11 +759,13 @@ fn bubble(
         };
         answered.map(|id| quoted(&quote_in, &id))
     });
+    let large = computed(move || message.with(|m| m.as_ref().is_some_and(words::is_large)));
     // A picture alone fills its bubble.
     let framed = move || {
         file.with(|f| f.as_ref().is_some_and(|f| f.kind == Kind::Image || f.is_video())) && !wordy()
             && !forwarded()
             && quote.with(Option::is_none)
+            && !large.get()
     };
     let reactions = computed(move || {
         // In an album they are on the pictures.
@@ -779,7 +781,6 @@ fn bubble(
                 || pictures.with(|pictures| pictures.contains(&found))
         })
     });
-    let large = computed(move || message.with(|m| m.as_ref().is_some_and(words::is_large)));
     let frame = element_ref();
     let failed = move || message.with(|m| m.as_ref().is_some_and(|m| m.delivery == Delivery::Failed));
     let too_large = move || {

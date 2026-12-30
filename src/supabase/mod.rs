@@ -9,6 +9,7 @@ pub(crate) mod phones;
 pub(crate) mod posts;
 pub(crate) mod realtime;
 pub(crate) mod sessions;
+pub(crate) mod stickers;
 pub(crate) mod storage;
 
 pub(crate) use http::ApiError;

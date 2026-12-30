@@ -9,6 +9,7 @@ use crate::{
     chat::{self, Delivery, Message},
     nav::{self, Route},
     report, session,
+    stickers::own,
     supabase::ApiError,
     ui,
 };
@@ -127,6 +128,17 @@ fn content(conversation: SharedString, Menu { message, bubble }: Menu, shared: S
         choices.push(action("Chuyển tiếp", false, move || {
             close();
             nav::push(Route::Forward(conversation.to_string(), id.to_string()));
+        }));
+    }
+    if let Some(sticker) = message.attachment.clone().filter(|file| stored && !mine && file.is_sticker()) {
+        choices.push(action("Thêm vào sticker của tôi", false, move || {
+            close();
+            let sticker = sticker.clone();
+            go(page, error, async move {
+                own::take(&sticker).await?;
+                let _ = notice.try_set(Some("Đã thêm vào sticker của bạn."));
+                Ok(())
+            });
         }));
     }
     if stored && of.as_ref().is_some_and(|c| !c.is_saved) {

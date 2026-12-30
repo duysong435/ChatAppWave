@@ -125,7 +125,7 @@ pub(super) fn calling(call: Call) -> impl IntoElement {
         ui::conversation_avatar(move || initial.clone(), of, || nsh_base::theme().background),
         name,
         status.text_size(px(16.0)).opacity(0.8),
-        Parts { page, says, open: open.into_reactive(), video },
+        Parts { page, says, open: open.into_reactive(), video, loud: true },
         move || phase.get() == Some(Phase::Incoming),
         answer,
         hang_up,

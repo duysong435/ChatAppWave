@@ -17,7 +17,7 @@
   .group #local { top: auto; bottom: 12px; width: 22%; max-width: 110px }
   #local.front { transform: scaleX(-1) }
   /* Hidden, not taken away: the other's video also carries their voice. */
-  .voice video, .off video, #local.off, .tile video:not(.plays) { visibility: hidden }
+  .voice video, .off video, #local.off, #local:not(.plays), .tile video:not(.plays) { visibility: hidden }
   body:not(.group) .off::after { content: "Camera đang tắt"; color: #fff; opacity: .7; font-size: 15px }
 </style>
 </head>
@@ -61,6 +61,8 @@ async function start(with_) {
     tell({ type: "error", name: error.name });
     return;
   }
+  // Until then the system shows a picture of its own.
+  local.onplaying = () => local.classList.add("plays");
   local.srcObject = stream;
   show();
 }

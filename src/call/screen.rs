@@ -9,7 +9,7 @@ use nsh_core::{element::ElementRef, platform::Lifecycle, prelude::*, time::unix_
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{Call, End, Phase, answered_outside, close, end, group, ring::{Ring, Sound}, set_phase, state};
+use super::{Call, End, Phase, answered_outside, close, end, group, ring::{Ring, Sound}, set_phase, state, system};
 use crate::{
     config, icons, session,
     supabase::{ApiError, db},
@@ -144,7 +144,7 @@ fn calling(call: Call) -> impl IntoElement {
         ui::avatar(move || initial.clone(), move || peer.clone()),
         name,
         status(phase, rings, video),
-        Parts { page, says: page_says, open: open.into_reactive(), video },
+        Parts { page, says: page_says, open: open.into_reactive(), video, loud: video },
         move || phase.get() == Some(Phase::Incoming),
         answer,
         hang_up,
@@ -192,6 +192,8 @@ pub(super) struct Parts {
     /// Whether the page is there, and with it the microphone and the camera.
     pub(super) open: Reactive<bool>,
     pub(super) video: bool,
+    /// Whether it begins on the loudspeaker, not at the ear.
+    pub(super) loud: bool,
 }
 
 /// Who it is with, the page, and the buttons.
@@ -199,12 +201,21 @@ pub(super) fn layout(
     avatar: impl IntoElement,
     name: String,
     status: impl IntoElement,
-    Parts { page, says, open, video }: Parts,
+    Parts { page, says, open, video, loud }: Parts,
     rings: impl Fn() -> bool + 'static,
     answer: impl Fn() + Clone + 'static,
     hang_up: impl Fn() + Clone + 'static,
 ) -> impl IntoElement {
     let (mic, camera) = (signal(true), signal(true));
+    let (speaker, chosen) = (signal(loud), signal(false));
+    let route = move || async move {
+        // Later than the end of the call, it would leave the phone as in a call.
+        if untracked(super::current).is_none() {
+            return;
+        }
+        let now = system::route(speaker.get_untracked(), !chosen.get_untracked()).await;
+        let _ = speaker.try_set(now);
+    };
     {
         // What answering starts is the screen's, not this effect's.
         let (owner, answer) = (Owner::current(), answer.clone());
@@ -241,6 +252,14 @@ pub(super) fn layout(
                             let on = json!({ "mic": mic.get_untracked(), "camera": camera.get_untracked() });
                             page.post_message(on.to_string());
                         }
+                        if matches!(&said, Said::State { value } if value == "connected") {
+                            spawn(async move {
+                                route().await;
+                                // The web view chooses for itself as its sound begins.
+                                timer(Duration::from_secs(1)).await;
+                                route().await;
+                            });
+                        }
                         drop(says.try_send(said));
                     }
                     Err(_) => log::warn!("call: the page said something odd"),
@@ -272,6 +291,14 @@ pub(super) fn layout(
                     .child(video.then(|| {
                         round(|| icons::CAMERA_ROTATE_FILL, "Đổi camera", || 0x0033_4f4c, move || {
                             page.post_message(json!({ "flip": true }).to_string());
+                        })
+                    }))
+                    .child(system::HAS_SPEAKER.then(|| {
+                        let lit = move || if speaker.get() { 0x009a_a5a4 } else { 0x0033_4f4c };
+                        round(|| icons::SPEAKER_HIGH_FILL, "Loa ngoài", lit, move || {
+                            chosen.set(true);
+                            speaker.update(|on| *on = !*on);
+                            spawn(route());
                         })
                     }))
                     .child(round(|| icons::PHONE_DISCONNECT_FILL, "Kết thúc", || RED, hang_up.clone()))
@@ -459,7 +486,7 @@ fn status(phase: Memo<Option<Phase>>, rings: Signal<bool>, video: bool) -> impl 
 }
 
 fn buttons() -> View {
-    view().flex_row().justify_center().gap_4().py_6()
+    view().flex_row().justify_center().gap_1().px_2().py_6()
 }
 
 fn on_off(on: Signal<bool>, yes: &'static str, no: &'static str) -> impl Fn() -> &'static str {
@@ -474,6 +501,9 @@ fn round(
 ) -> impl IntoElement {
     button()
         .on_press(on_press)
+        // Five of them fit on a narrow screen.
+        .flex_1()
+        .max_w(px(76.0))
         .items_center()
         .gap_1()
         .active(|s| s.opacity(0.6))

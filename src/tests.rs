@@ -73,7 +73,7 @@ struct Picks;
 
 impl PickerBackend for Picks {
     fn pick_images(&self, _: PickRequest) -> PickFuture {
-        let file = PickedFile::new("a.jpg", "image/jpeg", ImageData::new(b"picture".to_vec()));
+        let file = PickedFile::new("a.jpg", "image/jpeg", ImageData::new(nsh_core::image::rgba_png(4, 3, &[200; 48])));
         Box::pin(std::future::ready(vec![file]))
     }
 
@@ -862,7 +862,9 @@ fn an_answered_call_connects() -> Result<(), String> {
     app.wait_for("Gọi video cho bạn")?;
     app.press("text:Nghe")?;
     app.wait_for("Đang kết nối…")?;
-    app.wait_for("text:Đổi camera")
+    app.wait_for("text:Đổi camera")?;
+    app.press("text:Loa ngoài")?;
+    app.wait_for("Đang kết nối…")
 }
 
 #[test]

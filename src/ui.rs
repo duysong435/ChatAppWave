@@ -5,12 +5,13 @@ use nsh_base::{alert_dialog, button, input, nav_page, switch, theme};
 use std::{f64::consts::TAU, sync::LazyLock};
 
 use nsh_core::{
+    StatusBarSetting,
     element::{ImageSrc, NavPage, Spring},
     prelude::*,
 };
 
 use crate::{
-    icons,
+    call, icons,
     look::Look,
     nav, people,
     supabase::{
@@ -98,9 +99,15 @@ pub(crate) fn springy() -> Spring {
 
 /// A page whose system header has the app's colors.
 pub(crate) fn page() -> NavPage {
-    nav_page().header_style_with(|s| {
-        s.bg(theme().background).text_color(theme().foreground).tint_color(theme().primary)
-    })
+    // A call covers the pages with a dark screen, in the light theme too.
+    let calling = computed(|| call::current().is_some());
+    nav_page()
+        .status_bar(move || {
+            StatusBarSetting::from(if calling.get() { StatusBarStyle::Light } else { StatusBarStyle::Default })
+        })
+        .header_style_with(|s| {
+            s.bg(theme().background).text_color(theme().foreground).tint_color(theme().primary)
+        })
 }
 
 /// A page with a name, written in the app's font: Android's header has
@@ -151,7 +158,13 @@ pub(crate) fn bar() -> View {
 
 /// Keeps a [`bar`] off the edges, so that it floats over the page.
 pub(crate) fn floating(bar: View) -> View {
-    view().px_3().pt_2().pb_safe_area_plus(px(10.0)).child(bar)
+    view()
+        .px_3()
+        .pt_2()
+        .pb_safe_area_plus(px(10.0))
+        // The keyboard covers the edge that has to stay free.
+        .style_when(|| keyboard_height().0 > 0.0, |s| s.pb(px(10.0)))
+        .child(bar)
 }
 
 /// The field of a [`bar`], which has no look of its own.

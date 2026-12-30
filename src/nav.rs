@@ -29,6 +29,8 @@ pub(crate) enum Route {
     Share,
     /// A new poll in this group.
     NewPoll(String),
+    /// Making a sticker of a picture.
+    NewSticker,
     /// A message to this conversation for later, which begins with this text.
     Schedule(String, Option<String>),
     /// Messages of this conversation, or of all.
@@ -79,6 +81,7 @@ impl Route {
             | Self::Devices
             | Self::Lock
             | Self::Share
+            | Self::NewSticker
             | Self::Join(_)
             | Self::MyCode
             | Self::Person(_)

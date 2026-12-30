@@ -1,4 +1,5 @@
-//! Over the message field: people to name, and emoji to send large.
+//! Over the message field: people to name. Under it, in the place of the
+//! keyboard: stickers, and emoji to send large.
 
 use nsh_base::{button, theme};
 use nsh_core::prelude::*;
@@ -8,10 +9,24 @@ use crate::{
         self,
         words::{self, EVERYONE},
     },
+    icons, media,
+    nav::{self, Route},
     pages::chats::plain,
-    stickers::{STICKERS, Sticker},
+    stickers::{STICKERS, Sticker, own},
     ui,
 };
+
+/// About a keyboard's.
+const HEIGHT: f32 = 270.0;
+const TILE: f32 = 68.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Tab {
+    /// The stickers the user made.
+    Own,
+    Stickers,
+    Emoji,
+}
 
 const EMOJI: [&str; 48] = [
     "😀", "😂", "🤣", "😊", "😍", "🥰", "😘", "😎", "🤩", "🥳", "😇", "🤔", "🙄", "😴", "😋", "😜", "😢", "😭", "😤",
@@ -71,21 +86,124 @@ pub(super) fn people(conversation: SharedString, draft: Signal<String>) -> impl 
 
 /// Stickers and emoji, each of which is a message.
 pub(super) fn emoji(
+    tab: Signal<Tab>,
+    error: Signal<Option<&'static str>>,
     send: impl Fn(&'static str) + Clone + 'static,
     send_sticker: impl Fn(&'static Sticker) + Clone + 'static,
+    send_own: impl Fn(&str) + Clone + 'static,
 ) -> impl IntoElement {
-    let plain = signal(false);
-    super::strip(view())
+    let choice = move |label: &'static str, of: Tab| ui::chip(label, move || tab.get() == of, move || tab.set(of));
+    let card = super::strip(view())
         .child(
             view()
                 .flex_row()
                 .gap_2()
                 .px_3()
                 .pt_3()
-                .child(ui::chip("Sticker", move || !plain.get(), move || plain.set(false)))
-                .child(ui::chip("Emoji", move || plain.get(), move || plain.set(true))),
+                .child(choice("Của tôi", Tab::Own))
+                .child(choice("Sticker", Tab::Stickers))
+                .child(choice("Emoji", Tab::Emoji)),
         )
-        .child(when(move || plain.get(), move || faces(send.clone())).otherwise(move || pictures(send_sticker.clone())))
+        .child(dynamic(move || match tab.get() {
+            Tab::Own => own_pictures(error, send_own.clone()).into_element(),
+            Tab::Stickers => pictures(send_sticker.clone()).into_element(),
+            Tab::Emoji => faces(send.clone()).into_element(),
+        }));
+    view().pb_safe_area_plus(px(10.0)).child(card)
+}
+
+/// What the user made, after the way to make another.
+fn own_pictures(error: Signal<Option<&'static str>>, send: impl Fn(&str) + Clone + 'static) -> impl IntoElement {
+    let failed = signal(false);
+    let load = move || {
+        failed.set(false);
+        spawn(async move {
+            if let Err(problem) = own::refresh().await {
+                log::warn!("the user's stickers are not known: {problem:?}");
+                let _ = failed.try_set(true);
+            }
+        });
+    };
+    load();
+    let add = button()
+        .accessibility_label("Tạo sticker")
+        .on_press(|| nav::push(Route::NewSticker))
+        .p(px(6.0))
+        .active(|s| s.opacity(0.5))
+        .child(
+            view()
+                .size(px(TILE))
+                .rounded(px(20.0))
+                .items_center()
+                .justify_center()
+                .bg(move || theme().accent)
+                .child(ui::icon(icons::PLUS, 28.0).text_color(move || theme().primary)),
+        );
+    let none = move || own::all().is_none_or(|own| own.is_empty());
+    let state = move || match own::all() {
+        None if failed.get() => "Không tải được sticker của bạn.",
+        None => "Đang tải…",
+        Some(own) if own.is_empty() => "Chạm dấu cộng để tạo sticker từ ảnh của bạn.",
+        Some(_) => "Nhấn giữ sticker để xóa.",
+    };
+    scroll().h(px(HEIGHT)).keyboard_taps(KeyboardTaps::Handled).child(
+        view()
+            .py_2()
+            .child(
+                view().flex_row().flex_wrap().px_2().child(add).child(each(
+                    move || own::all().unwrap_or_default(),
+                    |id: &String| id.clone(),
+                    move |id, _| own_picture(id.get_untracked(), error, send.clone()),
+                )),
+            )
+            .child(view().px_4().pt_1().child(ui::hint(state)))
+            .child(when(
+                move || none() && failed.get(),
+                move || view().items_start().px_2().child(ui::text_button("Thử lại", load)),
+            )),
+    )
+}
+
+fn own_picture(id: String, error: Signal<Option<&'static str>>, send: impl Fn(&str) + 'static) -> impl IntoElement {
+    let picture = own::picture(&id);
+    media::want(&picture);
+    let of = picture.clone();
+    let path = computed(move || if let media::File::Here(path) = media::file(&of) { Some(path) } else { None });
+    let removed = id.clone();
+    // A button knows no long press.
+    view()
+        .role(AccessibilityRole::Button)
+        .label("Sticker của tôi")
+        .p(px(6.0))
+        .active(|s| s.opacity(0.5))
+        .on_press(move || {
+            // One that is not here yet would be sent unseen.
+            if path.with_untracked(Option::is_some) {
+                send(&id);
+            } else {
+                media::want_again(&picture);
+            }
+        })
+        .on_long_press(move || {
+            haptic(Haptic::Impact(HapticImpact::Medium));
+            let id = removed.clone();
+            spawn(async move {
+                if ui::confirm("Xóa sticker này? Tin nhắn đã gửi vẫn giữ sticker.", "Xóa").await
+                    && let Err(problem) = own::remove(&id).await
+                {
+                    let _ = error.try_set(Some(problem.message()));
+                }
+            });
+        })
+        .child(
+            view().size(px(TILE)).rounded(px(20.0)).bg(move || {
+                if path.with(Option::is_some) { AdaptiveColor::TRANSPARENT } else { theme().accent }
+            })
+            .child(when(
+                move || path.with(Option::is_some),
+                move || image(move || path.get().unwrap_or_default()).size(px(TILE)),
+            )),
+        )
 }
 
 fn pictures(send: impl Fn(&'static Sticker) + Clone + 'static) -> impl IntoElement {
@@ -96,11 +214,11 @@ fn pictures(send: impl Fn(&'static Sticker) + Clone + 'static) -> impl IntoEleme
             .on_press(move || send(sticker))
             .p(px(6.0))
             .active(|s| s.opacity(0.5))
-            .child(image(sticker.picture).size(px(68.0)))
+            .child(image(sticker.picture).size(px(TILE)))
             .into_element()
     });
     scroll()
-        .h(px(230.0))
+        .h(px(HEIGHT))
         .keyboard_taps(KeyboardTaps::Handled)
         .child(view().flex_row().flex_wrap().justify_center().py_2().children(pictures.collect::<Vec<_>>()))
 }
@@ -117,7 +235,7 @@ fn faces(send: impl Fn(&'static str) + Clone + 'static) -> impl IntoElement {
             .child(text(emoji).text_size(px(36.0)))
     });
     scroll()
-        .h(px(230.0))
+        .h(px(HEIGHT))
         .keyboard_taps(KeyboardTaps::Handled)
         .child(view().flex_row().flex_wrap().justify_center().py_2().children(faces))
 }

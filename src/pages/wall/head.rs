@@ -151,7 +151,7 @@ fn buttons(user: String, name: Memo<String>, error: Problem) -> impl IntoElement
     };
     dynamic(move || {
         let change = |icon: &'static str, label: &'static str, change: Change| {
-            let (page, user) = (page.clone(), user.clone());
+            let (page, user) = (page, user.clone());
             tile(icon, label, move || {
                 let user = user.clone();
                 page.run(|| ui::attempt(busy, error, async move { people::change(&user, change).await }));
@@ -190,7 +190,7 @@ fn buttons(user: String, name: Memo<String>, error: Problem) -> impl IntoElement
             Some(Relation::Blocked) => row().child(change(icons::CHECK, "Bỏ chặn", Change::Unblock)),
             None => row().child(change(icons::USER_PLUS_FILL, "Kết bạn", Change::Add)),
         };
-        let (page, user) = (page.clone(), user.clone());
+        let (page, user) = (page, user.clone());
         row.child(tile(icons::DOTS_THREE, "Thêm", move || {
             let user = user.clone();
             page.run(|| ui::attempt(busy, error, async move { more(&user, known).await }));
@@ -292,7 +292,7 @@ pub(super) fn facts(user: String) -> impl IntoElement {
                             .on_press(|| nav::push(Route::Profile))
                     },
                 ))
-                .child(when(renamed.clone(), move || {
+                .child(when(renamed, move || {
                     fact(icons::USER_CIRCLE, move || theirs.get(), || "Tên trên Wave")
                 }))
                 .child(

@@ -207,6 +207,11 @@ pub(crate) fn place(id: &str) -> Option<PathBuf> {
     Some(path)
 }
 
+/// The bytes of a file that is here; 0 for one that is not.
+pub(crate) fn size(id: &str) -> u64 {
+    path(id).and_then(|path| fs::metadata(path).ok()).map_or(0, |about| about.len())
+}
+
 /// Keeps a file; whole or not at all.
 pub(crate) fn keep(id: &str, bytes: &[u8]) -> bool {
     let Some(path) = place(id) else {

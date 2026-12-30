@@ -38,7 +38,7 @@ use crate::{
         realtime::{self, Event},
         storage::{self, Bucket},
     },
-    stickers::Sticker,
+    stickers::{Sticker, own},
     ui, wallpaper,
 };
 
@@ -105,6 +105,7 @@ pub(crate) fn reset() {
     wallpaper::reset();
     cache::clear();
     media::clear();
+    own::reset();
 }
 
 // --- Reading ----------------------------------------------------------------
@@ -667,6 +668,17 @@ pub(crate) fn send_sticker(conversation: &str, sticker: &Sticker, reply_to: Opti
     post(conversation, Message { sticker: Some(sticker.name.to_owned()), ..draft });
 }
 
+/// Sends one of the user's own stickers: a copy, which stays when they remove it.
+pub(crate) fn send_own_sticker(conversation: &str, id: &str, reply_to: Option<String>) {
+    let draft = Message::draft(session::user_id(), "", reply_to);
+    let kept = own::picture(id);
+    media::duplicate(id, &draft.id);
+    let size = media::size(&draft.id);
+    #[allow(clippy::cast_precision_loss)]
+    let attachment = Attachment { path: format!("{conversation}/{}", draft.id), size: size as f64, ..kept.clone() };
+    post(conversation, Message { attachment: Some(attachment), copy_of: Some(kept.path), ..draft });
+}
+
 /// Asks the people of a conversation: a question, and two options at least.
 pub(crate) fn send_poll(conversation: &str, question: &str, options: &[String], multiple: bool) {
     let line = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -748,7 +760,7 @@ pub(crate) fn send_files(
 
 /// Sends the recording kept under `id`. Whether there was one.
 pub(crate) fn send_voice(conversation: &str, id: &str, seconds: f64, reply_to: Option<String>) -> bool {
-    let size = media::place(id).and_then(|path| std::fs::metadata(path).ok()).map_or(0, |about| about.len());
+    let size = media::size(id);
     if size == 0 {
         return false;
     }

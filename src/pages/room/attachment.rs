@@ -3,7 +3,7 @@
 use nsh_base::{button, theme};
 use nsh_core::{color::rgba, prelude::*};
 
-use super::{actions, counted, open_menu};
+use super::{actions, counted, open_menu, words::STICKER};
 use crate::{
     chat::{self, Delivery},
     icons,
@@ -26,6 +26,7 @@ pub(super) fn content(
     dynamic(move || match attachment.get() {
         None => view().into_element(),
         Some(attachment) => match attachment.kind {
+            Kind::Image if attachment.is_sticker() => sticker(attachment).into_element(),
             Kind::Image => picture(attachment).into_element(),
             Kind::File if attachment.is_video() => video(attachment).into_element(),
             Kind::Voice => voice(&attachment, mine, look).into_element(),
@@ -38,6 +39,11 @@ pub(super) fn content(
 pub(in crate::pages) fn press(attachment: &Attachment, error: Signal<Option<&'static str>>) {
     if attachment.is_video() {
         nav::push(Route::Video(attachment.clone()));
+        return;
+    }
+    if attachment.is_sticker() {
+        // All of it shows already.
+        media::want_again(attachment);
         return;
     }
     match (attachment.kind, untracked(|| media::file(attachment))) {
@@ -98,6 +104,35 @@ fn picture(attachment: Attachment) -> impl IntoElement {
                 ui::hint(move || match file.get() {
                     File::Failed => "Không tải được. Chạm để thử lại.",
                     _ => "Đang tải ảnh…",
+                })
+            }),
+        )
+}
+
+/// One that somebody made: nothing around it, as with the app's own.
+fn sticker(attachment: Attachment) -> impl IntoElement {
+    media::want(&attachment);
+    let file = computed(move || media::file(&attachment));
+    view()
+        .size(px(STICKER))
+        .items_center()
+        .justify_center()
+        .label("Sticker")
+        .child(
+            when(
+                move || file.with(|file| matches!(file, File::Here(_))),
+                move || {
+                    image(move || match file.get() {
+                        File::Here(path) => path,
+                        _ => String::new(),
+                    })
+                    .size(px(STICKER))
+                },
+            )
+            .otherwise(move || {
+                ui::hint(move || match file.get() {
+                    File::Failed => "Không tải được. Chạm để thử lại.",
+                    _ => "Đang tải…",
                 })
             }),
         )

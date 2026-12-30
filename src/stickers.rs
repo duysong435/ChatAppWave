@@ -1,6 +1,9 @@
-//! The app's stickers: Fluent Emoji by Microsoft, under the MIT license in
+//! Stickers: those users make are in `own`. The app's here: Fluent Emoji by Microsoft, under the MIT license in
 //! `assets/stickers/LICENSE`. A message with one carries its name; its words are
 //! the emoji it is like, for lists, notifications and apps without it.
+
+pub(crate) mod make;
+pub(crate) mod own;
 
 use nsh_core::{element::ImageAsset, prelude::*};
 

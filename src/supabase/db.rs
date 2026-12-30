@@ -55,9 +55,16 @@ pub(crate) struct Attachment {
     pub(crate) duration: Option<f64>,
 }
 
+/// The name of a picture that is a sticker, by which the server knows it too.
+pub(crate) const STICKER: &str = "wave-sticker.png";
+
 impl Attachment {
     pub(crate) fn message_id(&self) -> &str {
         self.path.rsplit('/').next().unwrap_or_default()
+    }
+
+    pub(crate) fn is_sticker(&self) -> bool {
+        self.kind == Kind::Image && self.name == STICKER
     }
 
     /// Whether it is a file the app plays: a video some app looked into.
@@ -83,6 +90,7 @@ pub(crate) fn summary(body: &str, attachment: Option<&Attachment>, poll: Option<
     }
     match attachment {
         None => body.to_owned(),
+        Some(sticker) if sticker.is_sticker() => "Sticker".to_owned(),
         Some(Attachment { kind: Kind::Image, .. }) if body.is_empty() => "📷 Ảnh".to_owned(),
         Some(Attachment { kind: Kind::Image, .. }) => format!("📷 {body}"),
         Some(Attachment { kind: Kind::Voice, .. }) => "🎤 Tin thoại".to_owned(),
@@ -793,7 +801,7 @@ pub(crate) async fn messages_with_files(
     };
     let before = before.map(|seq| format!("&seq=lt.{seq}")).unwrap_or_default();
     let path = format!(
-        "/rest/v1/messages?conversation_id=eq.{conversation}&attachment=not.is.null&attachment-%3E%3Ekind=eq.{kind}{before}&order=seq.desc&limit={PAGE}&{MESSAGE}"
+        "/rest/v1/messages?conversation_id=eq.{conversation}&attachment=not.is.null&attachment-%3E%3Ekind=eq.{kind}&attachment-%3E%3Ename=neq.{STICKER}{before}&order=seq.desc&limit={PAGE}&{MESSAGE}"
     );
     http::get(&path, token).await
 }

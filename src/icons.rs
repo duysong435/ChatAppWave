@@ -54,6 +54,7 @@ pub(crate) const SHIELD_CHECK_FILL: &str = include_str!("icons/shield-check-fill
 pub(crate) const SIGN_OUT_FILL: &str = include_str!("icons/sign-out-fill.svg");
 pub(crate) const QR_CODE_FILL: &str = include_str!("icons/qr-code-fill.svg");
 pub(crate) const SMILEY: &str = include_str!("icons/smiley.svg");
+pub(crate) const SPEAKER_HIGH_FILL: &str = include_str!("icons/speaker-high-fill.svg");
 pub(crate) const STOP_FILL: &str = include_str!("icons/stop-fill.svg");
 pub(crate) const TIMER: &str = include_str!("icons/timer.svg");
 pub(crate) const USER_CIRCLE: &str = include_str!("icons/user-circle.svg");
