@@ -67,6 +67,8 @@ Các máy nối thẳng với nhau bằng WebRTC, chạy trong web view (`src/ca
 - Ai được nhắn tin trong nhóm thì được bắt đầu cuộc gọi; mọi thành viên đều vào được. Nhóm đã tắt thông báo thì không đổ chuông.
 - Loa ngoài: gọi thoại bắt đầu ở loa trong, gọi video và gọi nhóm bắt đầu ở loa ngoài; đang cắm hay nối tai nghe thì nghe ở tai nghe trước. Nút "Loa ngoài" đổi qua lại. Nghe ở loa trong thì màn hình tắt khi áp máy vào tai. Phần này ở `CallAudio.java`, chỉ có trên Android.
 - Người gọi nghe một trong hai tiếng: chuông hai nốt khi máy bên kia đã nhận được cuộc gọi (màn hình ghi "Đang đổ chuông…"), hoặc một tiếng "tút" trầm mỗi 3 giây khi chưa máy nào nhận được (ghi "Đang gọi…"). Máy bên kia nhận được nghĩa là máy đó đang đổ chuông, kể cả khi app đóng. Trong nhóm, chỉ cần một người nhận được. Tiếng do `src/call/ring.rs` tạo.
+- Hình không chờ tiếng: WebRTC mặc định giữ hình lại để khớp với tiếng, nên máy nào gửi tiếng muộn thì hình cũng muộn theo. App tách hai thứ ra (`apart` trong `page.html`). Tiếng đến muộn thì miệng và tiếng lệch nhau, nhưng hình vẫn đúng lúc.
+- Ô hình của mình kéo đi được; thả tay thì nó vào góc gần nhất.
 - Tắt camera thì ô hình của mình biến mất trên cả hai máy; máy kia hiện "Camera đang tắt" (trong nhóm: chữ cái đầu của tên).
 - App đóng, ở nền hoặc máy đang khóa: máy đổ chuông và hiện màn hình cuộc gọi đến (`android/java/`). "Nghe" mở app rồi vào cuộc gọi, máy đang khóa thì phải mở khóa trước; "Từ chối" không cần mở app. Phòng đã tắt thông báo thì không đổ chuông.
 - Android 14 trở lên có thể chưa cho app hiện toàn màn hình; khi đó cuộc gọi hiện ở dạng thông báo có chuông. Bật trong Cài đặt → Ứng dụng → Wave → Thông báo toàn màn hình. Máy Xiaomi, Oppo, Vivo có thể chặn app chạy nền; cần cho phép tự khởi chạy.

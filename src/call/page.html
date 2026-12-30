@@ -13,8 +13,11 @@
   .group .tile video { object-fit: cover }
   .face { width: 72px; height: 72px; border-radius: 50%; background: #0f766e; color: #fff; font-size: 30px; line-height: 72px; text-align: center }
   .name { position: absolute; left: 8px; right: 8px; bottom: 8px; color: #fff; font-size: 14px; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 1px 3px #000 }
-  #local { position: fixed; right: 12px; top: 12px; width: 28%; max-width: 160px; border-radius: 12px; background: #000 }
-  .group #local { top: auto; bottom: 12px; width: 22%; max-width: 110px }
+  #local { position: fixed; right: 12px; top: 12px; width: 28%; max-width: 160px; border-radius: 12px; background: #000; touch-action: none; transition: translate .2s ease-out }
+  .group #local { width: 22%; max-width: 110px }
+  #local.left { right: auto; left: 12px }
+  #local.low { top: auto; bottom: 12px }
+  #local.held { transition: none }
   #local.front { transform: scaleX(-1) }
   /* Hidden, not taken away: the other's video also carries their voice. */
   .voice video, .off video, #local.off, #local:not(.plays), .tile video:not(.plays) { visibility: hidden }
@@ -52,6 +55,7 @@ const camera = () => ({ facingMode: front ? "user" : "environment", ...size() })
 async function start(with_) {
   options = with_;
   document.body.className = (options.video ? "" : "voice") + (options.group ? " group" : "");
+  local.classList.toggle("low", options.group);
   try {
     stream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
@@ -65,6 +69,45 @@ async function start(with_) {
   local.onplaying = () => local.classList.add("plays");
   local.srcObject = stream;
   show();
+}
+
+// The own picture follows the finger, then rests in the nearest corner.
+let grip;
+local.onpointerdown = (event) => {
+  if (grip) return;
+  // Where it is now: it may still be on its way to a corner.
+  const box = local.getBoundingClientRect();
+  local.classList.add("held");
+  local.style.translate = "none";
+  const home = local.getBoundingClientRect();
+  grip = { id: event.pointerId, x: event.clientX - box.left, y: event.clientY - box.top, home };
+  local.setPointerCapture(event.pointerId);
+  place(box.left, box.top);
+};
+local.onpointermove = (event) => {
+  if (event.pointerId !== grip?.id) return;
+  const { width, height } = grip.home;
+  place(
+    Math.max(0, Math.min(event.clientX - grip.x, innerWidth - width)),
+    Math.max(0, Math.min(event.clientY - grip.y, innerHeight - height)),
+  );
+};
+local.onlostpointercapture = (event) => {
+  if (event.pointerId !== grip?.id) return;
+  const box = local.getBoundingClientRect();
+  local.classList.toggle("left", box.left + box.width / 2 < innerWidth / 2);
+  local.classList.toggle("low", box.top + box.height / 2 > innerHeight / 2);
+  local.style.translate = "none";
+  grip.home = local.getBoundingClientRect();
+  place(box.left, box.top);
+  // The move to the corner starts from where the finger left it.
+  local.getBoundingClientRect();
+  grip = null;
+  local.classList.remove("held");
+  local.style.translate = "none";
+};
+function place(left, top) {
+  local.style.translate = `${left - grip.home.left}px ${top - grip.home.top}px`;
 }
 
 // The microphone and the camera as the user wants them. A camera that is off
@@ -104,6 +147,7 @@ function meet({ seat, name }) {
   const tile = element("div", "tile");
   const video = element("video", "");
   video.autoplay = video.playsInline = true;
+  video.srcObject = new MediaStream();
   // Until it has a picture, a web view shows a big play sign in its place.
   video.onplaying = () => video.classList.add("plays");
   if (name) tile.append(element("div", "face", [...name][0].toUpperCase()));
@@ -124,7 +168,7 @@ function meet({ seat, name }) {
   peers.set(seat, peer);
   for (const track of stream.getTracks()) link.addTrack(track, stream);
   link.ontrack = (event) => {
-    video.srcObject = event.streams[0];
+    video.srcObject.addTrack(event.track);
     video.play().catch(() => {});
   };
   link.onicecandidate = (event) => {
@@ -158,6 +202,16 @@ async function thrift(link) {
   }
 }
 
+// A picture that belongs to a sound waits for it: with a sound that is a
+// second late, so is the picture. Under another name it is shown as it comes.
+// Done to what the other says, so it also helps in a call with an older app.
+const apart = ({ type, sdp }) => ({
+  type,
+  sdp: sdp.split(/^(?=m=)/m)
+    .map((part) => part.startsWith("m=video") ? part.replace(/^(a=(?:ssrc:\d+ )?msid:)\S+/gm, "$1picture") : part)
+    .join(""),
+});
+
 async function signal({ seat, kind, data }) {
   const peer = peers.get(seat);
   if (!peer) return;
@@ -168,7 +222,7 @@ async function signal({ seat, kind, data }) {
     else early.push(value);
     return;
   }
-  await link.setRemoteDescription(value);
+  await link.setRemoteDescription(apart(value));
   for (const candidate of early.splice(0)) await link.addIceCandidate(candidate);
   if (kind === "offer") {
     await link.setLocalDescription(await link.createAnswer());
