@@ -30,7 +30,7 @@ pub(crate) fn limit() -> u64 {
 }
 
 pub(crate) fn set_limit(megabytes: u64) {
-    if Storage::set_item(KEY, &megabytes.to_string()).is_err() {
+    if Storage::set_item(KEY, megabytes.to_string()).is_err() {
         log::error!("the limit could not be saved");
     }
 }

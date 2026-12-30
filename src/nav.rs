@@ -94,6 +94,11 @@ pub(crate) enum Route {
     SendPerson(String),
     /// The messages with a star.
     Starred,
+    /// The moments of a person, by id.
+    Moments(String),
+    /// Who saw a moment of the user's, by its id.
+    MomentViewers(String),
+    WriteMoment,
     /// What files take on the device.
     Kept,
     /// Choosing the user's birthday.
@@ -133,6 +138,9 @@ impl Route {
             | Self::NewPack
             | Self::Hidden(_)
             | Self::Starred
+            | Self::Moments(_)
+            | Self::MomentViewers(_)
+            | Self::WriteMoment
             | Self::Kept
             | Self::Birthday
             | Self::QuickMessages

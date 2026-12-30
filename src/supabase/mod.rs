@@ -7,6 +7,7 @@ mod http;
 pub(crate) mod invites;
 pub(crate) mod labels;
 pub(crate) mod marks;
+pub(crate) mod moments;
 pub(crate) mod nearby;
 pub(crate) mod phones;
 pub(crate) mod posts;

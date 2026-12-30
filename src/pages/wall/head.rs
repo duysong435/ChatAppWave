@@ -203,7 +203,7 @@ fn buttons(user: String, name: Memo<String>, error: Problem) -> impl IntoElement
 }
 
 /// The conversation with somebody, made the first time.
-async fn chat_with(user: &str) -> Result<String, ApiError> {
+pub(in crate::pages) async fn chat_with(user: &str) -> Result<String, ApiError> {
     if let Some(chat) = untracked(|| chat::with_person(user)) {
         return Ok(chat);
     }

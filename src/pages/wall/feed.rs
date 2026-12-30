@@ -4,7 +4,8 @@ use nsh_core::prelude::*;
 
 use super::{Place, list, prompt};
 use crate::{
-    pages::account::me,
+    moments,
+    pages::{account::me, moments::faces},
     people,
     posts::{self, Of},
     ui,
@@ -22,11 +23,15 @@ pub(crate) fn feed() -> impl IntoElement {
             if !untracked(people::loaded) {
                 people::refresh().await?;
             }
+            // The posts are worth showing without them.
+            if let Err(problem) = moments::refresh().await {
+                log::warn!("the moments are not known: {problem:?}");
+            }
             posts::refresh(&Of::Friends).await
         });
     };
     load();
     let empty = || "Chưa có bài đăng nào. Đăng bài đầu tiên, hoặc kết bạn để thấy bài của họ.";
-    let page = ui::grouped_tab(view().child(prompt()).child(list(Of::Friends, Place::Feed, loading, error, empty)));
+    let page = ui::grouped_tab(view().child(faces()).child(prompt()).child(list(Of::Friends, Place::Feed, loading, error, empty)));
     ui::pulled(page, loading, load)
 }

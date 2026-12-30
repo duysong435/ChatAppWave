@@ -20,6 +20,7 @@ mod invites;
 mod kept;
 mod labels;
 mod lock;
+mod moments;
 mod nearby;
 mod phone;
 mod picking;

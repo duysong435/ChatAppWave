@@ -6,6 +6,7 @@ mod post;
 mod write;
 
 pub(crate) use feed::feed;
+pub(super) use head::chat_with;
 pub(crate) use post::post;
 pub(crate) use write::write_post;
 
@@ -333,7 +334,7 @@ fn who(name: impl Fn() -> String + Clone + 'static, author: String, place: Place
 }
 
 /// What the user calls the author of a post here: themselves or a friend.
-fn name_of(user: &str) -> String {
+pub(super) fn name_of(user: &str) -> String {
     if user == session::user_id() {
         return me::name();
     }

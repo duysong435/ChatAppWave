@@ -119,11 +119,12 @@ pub(crate) fn page() -> NavPage {
 
 /// A page with a name, written in the app's font: Android's header has
 /// its own.
-pub(crate) fn titled_page(title: &'static str) -> NavPage {
+pub(crate) fn titled_page(title: impl Into<SharedString>) -> NavPage {
+    let title = title.into();
     page()
-        .title(title)
+        .title(title.clone())
         .header_title(
-            text(title)
+            text(title.clone())
                 .number_of_lines(1)
                 .text_size(px(20.0))
                 .font_weight(FontWeight::SEMIBOLD)

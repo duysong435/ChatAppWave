@@ -16,6 +16,7 @@ mod labels;
 mod lock;
 mod look;
 mod media;
+mod moments;
 mod nav;
 mod nearby;
 mod pages;
@@ -114,6 +115,9 @@ fn pages_stack() -> impl IntoElement {
                 Route::SendPlace(conversation) => pages::send_place(conversation),
                 Route::SendPerson(conversation) => pages::send_person(conversation),
                 Route::Starred => pages::starred(),
+                Route::Moments(user) => pages::moments(user),
+                Route::MomentViewers(id) => pages::viewers(id),
+                Route::WriteMoment => pages::write_moment(),
                 Route::Kept => pages::kept(),
                 Route::Birthday => pages::birthday(),
                 Route::QuickMessages => pages::quick_messages(),
