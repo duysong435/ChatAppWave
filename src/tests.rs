@@ -27,6 +27,7 @@ mod polls;
 mod posts;
 mod quick;
 mod requests;
+mod days;
 mod safety;
 mod sounds;
 mod sending;

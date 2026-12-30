@@ -11,6 +11,7 @@ pub(crate) const BELL_SLASH: &str = include_str!("icons/bell-slash.svg");
 pub(crate) const BOOKMARK_SIMPLE_FILL: &str = include_str!("icons/bookmark-simple-fill.svg");
 pub(crate) const CAMERA_FILL: &str = include_str!("icons/camera-fill.svg");
 pub(crate) const CAMERA_ROTATE_FILL: &str = include_str!("icons/camera-rotate-fill.svg");
+pub(crate) const CARET_LEFT: &str = include_str!("icons/caret-left.svg");
 pub(crate) const CARET_RIGHT: &str = include_str!("icons/caret-right.svg");
 pub(crate) const CHAT_CIRCLE: &str = include_str!("icons/chat-circle.svg");
 pub(crate) const CHAT_CIRCLE_DOTS: &str = include_str!("icons/chat-circle-dots.svg");

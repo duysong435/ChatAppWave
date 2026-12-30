@@ -877,6 +877,20 @@ pub(crate) async fn messages_between(
     http::get(&path, token).await
 }
 
+/// The first message sent at `from` or later, as its id and number.
+pub(crate) async fn first_since(token: &str, conversation: &str, from: &str) -> Result<Option<(String, i64)>, ApiError> {
+    #[derive(Deserialize)]
+    struct First {
+        id: String,
+        seq: i64,
+    }
+    let path = format!(
+        "/rest/v1/messages?conversation_id=eq.{conversation}&created_at=gte.{from}&order=created_at.asc,seq.asc&limit=1&select=id,seq"
+    );
+    let found: Vec<First> = http::get(&path, token).await?;
+    Ok(found.into_iter().next().map(|first| (first.id, first.seq)))
+}
+
 /// The messages that changed last: taken back, or reacted to.
 pub(crate) async fn changed(token: &str, conversation: &str) -> Result<Vec<Row>, ApiError> {
     let path = format!(
