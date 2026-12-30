@@ -38,7 +38,7 @@ use crate::{
         realtime::{self, Event},
         storage::{self, Bucket},
     },
-    stickers::{Sticker, own},
+    stickers::{Sticker, own, shelf},
     ui, wallpaper,
 };
 
@@ -106,6 +106,7 @@ pub(crate) fn reset() {
     cache::clear();
     media::clear();
     own::reset();
+    shelf::reset();
 }
 
 // --- Reading ----------------------------------------------------------------

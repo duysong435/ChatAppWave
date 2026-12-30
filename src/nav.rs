@@ -36,6 +36,10 @@ pub(crate) enum Route {
     NewPoll(String),
     /// Making a sticker of a picture.
     NewSticker,
+    /// Every pack of stickers.
+    StickerStore,
+    /// What is in this pack, by id.
+    StickerPack(&'static str),
     /// A message to this conversation for later, which begins with this text.
     Schedule(String, Option<String>),
     /// Messages of this conversation, or of all.
@@ -89,6 +93,8 @@ impl Route {
             | Self::Lock
             | Self::Share
             | Self::NewSticker
+            | Self::StickerStore
+            | Self::StickerPack(_)
             | Self::Join(_)
             | Self::MyCode
             | Self::Person(_)

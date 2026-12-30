@@ -109,6 +109,8 @@ fn pages_stack() -> impl IntoElement {
                 Route::Share => pages::shared(),
                 Route::NewPoll(conversation) => pages::new_poll(conversation),
                 Route::NewSticker => pages::new_sticker(),
+                Route::StickerStore => pages::sticker_store(),
+                Route::StickerPack(id) => pages::sticker_pack(id),
                 Route::Schedule(conversation, text) => pages::schedule(conversation, text),
                 Route::PickFriends(group) => pages::pick_friends(group),
                 Route::Room(conversation) => pages::room(conversation),

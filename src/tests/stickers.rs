@@ -18,7 +18,7 @@ fn a_sticker_is_sent_with_one_press() -> Result<(), String> {
 
 #[test]
 fn a_sticker_the_app_does_not_know_is_an_emoji() -> Result<(), String> {
-    let rows = history(&[message("m1", 1, "u2", "🦖", "2026-12-28T10:00:00+00:00", r#","sticker":"dinosaur""#)]);
+    let rows = history(&[message("m1", 1, "u2", "🦖", "2026-12-28T10:00:00+00:00", r#","sticker":"dinosaur-egg""#)]);
     let mut app = start(true, &[LIST, FRIENDS, READ, ("GET /rest/v1/messages*", 200, &rows)]);
     app.wait_for("Lan")?;
     app.press("Lan")?;
@@ -131,4 +131,92 @@ fn the_panel_gives_way_to_the_keyboard() -> Result<(), String> {
     app.back()?;
     app.wait_for_gone("role:button[Sticker 🚀]", SOON)?;
     app.wait_for("Khỏe không?")
+}
+
+#[test]
+fn a_pack_from_the_store_is_at_hand_and_its_sticker_is_sent() -> Result<(), String> {
+    let storage = signed_in();
+    let mut app = launch(storage.clone(), &[LIST, FRIENDS, READ, HISTORY, LATER]);
+    open_lan(&mut app)?;
+    app.press("role:button[Biểu cảm]")?;
+    app.wait_for("role:button[Cơ bản, đang chọn]")?;
+    app.press("role:button[Kho sticker]")?;
+    app.press("role:button[Thêm bộ Động vật]")?;
+    app.wait_for("role:button[Bỏ bộ Động vật]")?;
+    app.back()?;
+    app.press("role:button[Động vật]")?;
+    app.press("role:button[Sticker 🦊]")?;
+    app.wait_for("Chờ kết nối, sẽ tự gửi lại.")?;
+    let unsent: serde_json::Value = serde_json::from_str(&storage.entries()["chat:unsent"]).unwrap();
+    assert_eq!((&unsent[0]["sticker"], &unsent[0]["body"]), (&"fox".into(), &"🦊".into()));
+    app.wait_for("role:button[Gần đây]")?;
+    drop(app);
+
+    // Both are kept, and the one sent last comes first.
+    let mut app = launch(storage, &[LIST, FRIENDS, READ, HISTORY, LATER]);
+    open_lan(&mut app)?;
+    app.press("role:button[Biểu cảm]")?;
+    app.wait_for("role:button[Gần đây, đang chọn]")?;
+    app.wait_for("role:button[Sticker 🦊]")?;
+    app.wait_for("role:button[Động vật]")
+}
+
+#[test]
+fn a_pack_that_is_taken_away_leaves_the_panel() -> Result<(), String> {
+    let mut app = start(true, &[LIST, FRIENDS, READ, HISTORY]);
+    open_lan(&mut app)?;
+    app.press("role:button[Biểu cảm]")?;
+    app.press("role:button[Kho sticker]")?;
+    app.press("role:button[Bộ Ăn uống]")?;
+    app.wait_for("label:Sticker 🍕")?;
+    app.press("role:button[Thêm vào bảng sticker]")?;
+    app.wait_for("role:button[Bỏ khỏi bảng sticker]")?;
+    app.back()?;
+    app.wait_for("role:button[Bỏ bộ Ăn uống]")?;
+    app.back()?;
+    app.press("role:button[Ăn uống]")?;
+    app.wait_for("role:button[Sticker 🍕]")?;
+    app.press("role:button[Kho sticker]")?;
+    app.press("role:button[Bỏ bộ Ăn uống]")?;
+    app.wait_for("role:button[Thêm bộ Ăn uống]")?;
+    app.back()?;
+    app.wait_for("role:button[Sticker 🚀]")?;
+    app.wait_for_gone("role:button[Ăn uống]", SOON)
+}
+
+#[test]
+fn the_sticker_of_a_message_leads_to_its_pack() -> Result<(), String> {
+    let rows = history(&[
+        message("m1", 1, "u2", "Khỏe không?", &in_seconds(-90), ""),
+        message("m2", 2, "u2", "🦊", &in_seconds(-60), r#","sticker":"fox""#),
+    ]);
+    let mut app = start(true, &[LIST, FRIENDS, READ, ("GET /rest/v1/messages*", 200, &*rows)]);
+    open_lan(&mut app)?;
+    app.wait_for("label:Sticker")?;
+    app.long_press("label:Sticker")?;
+    app.press("role:button[Xem bộ sticker]")?;
+    app.wait_for("text:Động vật")?;
+    app.press("role:button[Thêm vào bảng sticker]")?;
+    app.wait_for("role:button[Bỏ khỏi bảng sticker]")
+}
+
+#[test]
+fn signing_out_forgets_the_packs() -> Result<(), String> {
+    let storage = signed_in();
+    let mut app = launch(storage.clone(), &[LIST, FRIENDS, ME, EMAIL, READ, HISTORY]);
+    open_lan(&mut app)?;
+    app.press("role:button[Biểu cảm]")?;
+    app.press("role:button[Kho sticker]")?;
+    app.press("role:button[Thêm bộ Động vật]")?;
+    app.wait_for("role:button[Bỏ bộ Động vật]")?;
+    assert!(storage.entries().contains_key("stickers"));
+    app.back()?;
+    app.back()?;
+    app.back()?;
+    open_tab(&mut app, ACCOUNT)?;
+    choose(&mut app, "Đăng xuất");
+    app.press("role:button[Đăng xuất]")?;
+    app.wait_for("role:button[Đăng nhập]")?;
+    assert!(!storage.entries().contains_key("stickers"));
+    Ok(())
 }

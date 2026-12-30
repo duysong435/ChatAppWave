@@ -12,7 +12,7 @@ use crate::{
     icons, media,
     nav::{self, Route},
     pages::chats::plain,
-    stickers::{STICKERS, Sticker, own},
+    stickers::{Sticker, own, pack, shelf},
     ui,
 };
 
@@ -206,21 +206,91 @@ fn own_picture(id: String, error: Signal<Option<&'static str>>, send: impl Fn(&s
         )
 }
 
+/// The stickers sent last or a pack, under the way to each of them.
 fn pictures(send: impl Fn(&'static Sticker) + Clone + 'static) -> impl IntoElement {
-    let pictures = STICKERS.iter().map(|sticker| {
-        let send = send.clone();
-        button()
-            .accessibility_label(format!("Sticker {}", sticker.emoji))
-            .on_press(move || send(sticker))
-            .p(px(6.0))
-            .active(|s| s.opacity(0.5))
-            .child(image(sticker.picture).size(px(TILE)))
-            .into_element()
-    });
-    scroll()
+    // The id of a pack; none: those sent last.
+    let shown = signal(untracked(shelf::recent).is_empty().then_some("basic"));
+    let packs = scroll().horizontal().flex_1().keyboard_taps(KeyboardTaps::Handled).child(
+        view()
+            .flex_row()
+            .gap_1()
+            .child(when(
+                || !shelf::recent().is_empty(),
+                move || {
+                    let clock = ui::icon(icons::CLOCK, 24.0).text_color(move || theme().muted_foreground);
+                    shelf_button("Gần đây", shown, None, clock)
+                },
+            ))
+            .child(each(
+                || shelf::packs().iter().map(|pack| pack.id).collect::<Vec<_>>(),
+                |id| *id,
+                move |id, _| {
+                    pack(id.get_untracked()).map(|pack| {
+                        let first = image(pack.stickers[0].picture).size(px(28.0));
+                        shelf_button(pack.title, shown, Some(pack.id), first)
+                    })
+                },
+            )),
+    );
+    let store = button()
+        .accessibility_label("Kho sticker")
+        .on_press(|| nav::push(Route::StickerStore))
+        .size(px(44.0))
+        .items_center()
+        .justify_center()
+        .active(|s| s.opacity(0.5))
+        .child(ui::icon(icons::STOREFRONT, 24.0).text_color(move || theme().primary));
+    view()
         .h(px(HEIGHT))
-        .keyboard_taps(KeyboardTaps::Handled)
-        .child(view().flex_row().flex_wrap().justify_center().py_2().children(pictures.collect::<Vec<_>>()))
+        .child(view().flex_row().items_center().gap_1().px_3().pt_2().child(packs).child(store))
+        .child(dynamic(move || {
+            // A pack that was taken away meanwhile leaves its place to the first.
+            let of = shown.get().map(|id| if shelf::has(id) { id } else { "basic" });
+            // Those sent last do not move under the finger that sends them.
+            let stickers = match of.and_then(pack) {
+                Some(pack) => pack.stickers.iter().collect(),
+                None => untracked(shelf::recent),
+            };
+            let pictures = stickers.into_iter().map(|sticker| {
+                let send = send.clone();
+                button()
+                    .accessibility_label(format!("Sticker {}", sticker.emoji))
+                    .on_press(move || {
+                        shelf::sent(sticker);
+                        send(sticker);
+                    })
+                    .p(px(6.0))
+                    .active(|s| s.opacity(0.5))
+                    .child(image(sticker.picture).size(px(TILE)))
+                    .into_element()
+            });
+            scroll()
+                .flex_1()
+                .keyboard_taps(KeyboardTaps::Handled)
+                .child(view().flex_row().flex_wrap().justify_center().py_2().children(pictures.collect::<Vec<_>>()))
+        }))
+}
+
+/// Shows a pack, or the stickers sent last, in the panel.
+fn shelf_button(
+    label: &'static str,
+    shown: Signal<Option<&'static str>>,
+    of: Option<&'static str>,
+    picture: impl IntoElement,
+) -> impl IntoElement {
+    let chosen = computed(move || shown.get() == of);
+    button()
+        .accessibility_label(move || {
+            Some(if chosen.get() { format!("{label}, đang chọn").into() } else { SharedString::from(label) })
+        })
+        .on_press(move || shown.set(of))
+        .size(px(44.0))
+        .rounded(px(14.0))
+        .items_center()
+        .justify_center()
+        .bg(move || if chosen.get() { theme().accent } else { AdaptiveColor::TRANSPARENT })
+        .active(|s| s.opacity(0.5))
+        .child(picture)
 }
 
 fn faces(send: impl Fn(&'static str) + Clone + 'static) -> impl IntoElement {

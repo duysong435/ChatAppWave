@@ -9,7 +9,7 @@ use crate::{
     chat::{self, Delivery, Message},
     nav::{self, Route},
     report, session,
-    stickers::own,
+    stickers::{self, own, shelf},
     supabase::ApiError,
     ui,
 };
@@ -139,6 +139,13 @@ fn content(conversation: SharedString, Menu { message, bubble }: Menu, shared: S
                 let _ = notice.try_set(Some("Đã thêm vào sticker của bạn."));
                 Ok(())
             });
+        }));
+    }
+    let pack = message.sticker.as_deref().and_then(stickers::pack_of);
+    if let Some(pack) = pack.filter(|pack| !untracked(|| shelf::has(pack.id))) {
+        choices.push(action("Xem bộ sticker", false, move || {
+            close();
+            nav::push(Route::StickerPack(pack.id));
         }));
     }
     if stored && of.as_ref().is_some_and(|c| !c.is_saved) {

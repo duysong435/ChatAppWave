@@ -155,10 +155,14 @@ fn write_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
             panel,
             move || {
                 let conversation = sent_to.clone();
-                // Android's back button closes it first.
+                // Android's back button closes it first, but not from under a page.
+                let room = Route::Room(conversation.to_string());
                 on_back_press(move || {
-                    emoji.set(false);
-                    true
+                    let here = untracked(nav::routes).last() == Some(&room);
+                    if here {
+                        emoji.set(false);
+                    }
+                    here
                 });
                 let (to, own_to) = (conversation.clone(), conversation.clone());
                 panel::emoji(
