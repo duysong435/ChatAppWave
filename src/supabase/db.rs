@@ -17,7 +17,7 @@ const CHANGES: usize = 200;
 
 /// A message with its sender's name, for people no longer in the group.
 /// The text is stored encrypted: `message_text` opens it for who may read it.
-const MESSAGE: &str = "select=id,seq,conversation_id,sender_id,body:message_text,created_at,deleted_at,reply_to,reactions,attachment,is_event,edited_at,forwarded,expires_at,poll,votes,mentions,reminder,album,sticker,sender:profiles!sender_id(display_name)";
+const MESSAGE: &str = "select=id,seq,conversation_id,sender_id,body:message_text,created_at,deleted_at,reply_to,reactions,attachment,is_event,edited_at,forwarded,expires_at,poll,votes,picked:my_choices,answer:quiz_answer,mentions,reminder,album,sticker,sender:profiles!sender_id(display_name)";
 
 const PROFILE: &str = "id,username,display_name,avatar_path";
 
@@ -78,12 +78,30 @@ impl Attachment {
 
 /// What a poll allows. Its words are the message's text: the question, then an
 /// option on each line.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Poll {
     /// Whether several options may be chosen.
     pub(crate) multiple: bool,
     #[serde(default)]
     pub(crate) closed: bool,
+    /// When it ends by itself, in seconds since 1970.
+    #[serde(default)]
+    pub(crate) until: Option<i64>,
+    /// Nobody learns who chose what.
+    #[serde(default)]
+    pub(crate) hidden: bool,
+    /// One option is right, and nobody answers twice.
+    #[serde(default)]
+    pub(crate) quiz: bool,
+    /// The right one of a quiz: the server tells it to who has answered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) answer: Option<usize>,
+}
+
+impl Poll {
+    pub(crate) fn is_over(self) -> bool {
+        self.closed || self.until.is_some_and(|until| until <= chrono::Utc::now().timestamp())
+    }
 }
 
 /// A message in one line, as the server's lists say it.
@@ -303,6 +321,12 @@ pub(crate) struct Row {
     /// The options each user chose, counted from 0.
     #[serde(default)]
     pub(crate) votes: BTreeMap<String, Vec<usize>>,
+    /// What the user chose where `votes` does not say who chose what.
+    #[serde(default)]
+    pub(crate) picked: Option<Vec<usize>>,
+    /// The right option of a quiz, once the user may know.
+    #[serde(default)]
+    pub(crate) answer: Option<usize>,
     /// The people it names, by id.
     #[serde(default)]
     pub(crate) mentions: Vec<String>,

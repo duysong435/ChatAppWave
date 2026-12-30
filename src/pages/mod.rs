@@ -33,6 +33,7 @@ mod security;
 mod starred;
 mod sticker_store;
 mod strangers;
+mod voters;
 mod wall;
 mod wallpaper;
 
@@ -68,5 +69,6 @@ pub(crate) use starred::starred;
 pub(crate) use sticker_store::{sticker_pack, sticker_store};
 pub(crate) use strangers::strangers;
 use wall::feed;
+pub(crate) use voters::voters;
 pub(crate) use wall::{post, wall, write_post};
 pub(crate) use wallpaper::wallpaper;

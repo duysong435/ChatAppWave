@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use nsh_core::prelude::SharedString;
 
 use crate::{
+    session,
     supabase::db::{Attachment, Kind, Poll, Row},
     ui,
 };
@@ -50,7 +51,10 @@ pub(crate) struct Message {
     pub(crate) expires_at: Option<String>,
     pub(crate) poll: Option<Poll>,
     /// The options each user chose, counted from 0.
+    /// By user id, or by a number where a poll hides who chose what.
     pub(crate) votes: BTreeMap<String, Vec<usize>>,
+    /// What the user chose in such a poll.
+    pub(crate) picked: Vec<usize>,
     /// The people it names, by id.
     pub(crate) mentions: Vec<String>,
     /// The user's own words, which it was time to be told of.
@@ -94,12 +98,21 @@ impl Message {
             expires_at: None,
             poll: None,
             votes: BTreeMap::new(),
+            picked: Vec::new(),
             mentions: Vec::new(),
             reminder: false,
             album: None,
             sticker: None,
             silent: false,
         }
+    }
+
+    /// The options the user chose in its poll.
+    pub(crate) fn chosen(&self) -> &[usize] {
+        if self.poll.is_some_and(|poll| poll.hidden) {
+            return &self.picked;
+        }
+        self.votes.get(&session::user_id()).map_or(&[], Vec::as_slice)
     }
 
     /// Whether `next` shows in one album with this one before it.
@@ -133,8 +146,9 @@ impl From<Row> for Message {
             forwarded: row.forwarded,
             copy_of: None,
             expires_at: row.expires_at,
-            poll: row.poll,
+            poll: row.poll.map(|poll| Poll { answer: poll.answer.or(row.answer), ..poll }),
             votes: row.votes,
+            picked: row.picked.unwrap_or_default(),
             mentions: row.mentions,
             reminder: row.reminder,
             album: row.album,
@@ -265,6 +279,8 @@ mod tests {
             expires_at: None,
             poll: None,
             votes: BTreeMap::new(),
+            picked: None,
+            answer: None,
             mentions: Vec::new(),
             reminder: false,
             album: None,

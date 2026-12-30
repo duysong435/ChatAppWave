@@ -136,6 +136,7 @@ fn pages_stack() -> impl IntoElement {
                 Route::Post(id) => pages::post(id),
                 Route::WritePost(editing) => pages::write_post(editing),
                 Route::Readers(conversation, message) => pages::readers(conversation, &message),
+                Route::Voters(conversation, message) => pages::voters(conversation, message),
                 Route::Details(conversation) => pages::details(conversation),
                 Route::Files(conversation, kind) => pages::files(conversation, kind),
                 Route::Look(conversation) => pages::look(conversation),

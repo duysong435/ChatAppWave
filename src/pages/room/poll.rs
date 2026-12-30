@@ -1,10 +1,13 @@
 //! A poll in its bubble: pressing an option chooses it, or takes it back.
 
+use std::time::Duration;
+
+use chrono::{DateTime, Local};
 use nsh_core::prelude::*;
 
 use crate::{
     chat::{self, Message},
-    icons, session,
+    icons,
     ui::{self, ink},
 };
 
@@ -17,19 +20,38 @@ struct Shown {
     options: Vec<(String, usize, bool)>,
     voters: usize,
     multiple: bool,
-    /// Whether votes are still taken; not before the server has it.
+    /// Whether the user may vote: not before the server has it, and once in a
+    /// quiz.
     open: bool,
     closed: bool,
+    hidden: bool,
+    until: Option<i64>,
+    quiz: bool,
+    /// The right option, once the user may know.
+    answer: Option<usize>,
 }
 
-fn shown(message: &Message) -> Option<Shown> {
+/// An option as it shows.
+struct Line {
+    label: String,
+    count: usize,
+    chosen: bool,
+    /// Whether the option is right; `None` while that is not told.
+    right: Option<bool>,
+    /// Not in a quiz before it is answered: it would help.
+    counted: bool,
+}
+
+/// `over`: its time ran out while it was looked at.
+fn shown(message: &Message, over: bool) -> Option<Shown> {
     let poll = message.poll.filter(|_| !message.recalled)?;
-    let me = session::user_id();
+    let mine = message.chosen();
+    let closed = over || poll.is_over();
     let mut lines = message.body.lines();
     let question = lines.next().unwrap_or_default().to_owned();
     let options = lines.enumerate().map(|(at, text)| {
         let count = message.votes.values().filter(|chosen| chosen.contains(&at)).count();
-        (text.to_owned(), count, message.votes.get(&me).is_some_and(|chosen| chosen.contains(&at)))
+        (text.to_owned(), count, mine.contains(&at))
     });
     Some(Shown {
         id: message.id.clone(),
@@ -37,8 +59,12 @@ fn shown(message: &Message) -> Option<Shown> {
         options: options.collect(),
         voters: message.votes.len(),
         multiple: poll.multiple,
-        open: message.seq.is_some() && !poll.closed,
-        closed: poll.closed,
+        open: message.seq.is_some() && !closed && !(poll.quiz && !mine.is_empty()),
+        closed,
+        hidden: poll.hidden,
+        until: poll.until,
+        quiz: poll.quiz,
+        answer: poll.answer.filter(|_| poll.quiz),
     })
 }
 
@@ -52,7 +78,17 @@ pub(super) fn content(
 ) -> impl IntoElement {
     // The cell's: a vote goes on when the bubble is made again.
     let cell = Owner::current();
-    let poll = computed(move || message.with(|m| m.as_ref().and_then(shown)));
+    let over = signal(false);
+    let until = message.with_untracked(|m| m.as_ref().and_then(|m| m.poll).and_then(|poll| poll.until));
+    if let Some(left) = until.and_then(|until| u64::try_from(until - chrono::Utc::now().timestamp()).ok())
+        && left < 86_400
+    {
+        spawn(async move {
+            tokio::time::sleep(Duration::from_secs(left)).await;
+            let _ = over.try_set(true);
+        });
+    }
+    let poll = computed(move || message.with(|m| m.as_ref().and_then(|m| shown(m, over.get()))));
     dynamic(move || match poll.get() {
         None => view().into_element(),
         Some(poll) => {
@@ -69,15 +105,15 @@ pub(super) fn content(
                     });
                 }
             };
-            let state = match (poll.closed, poll.voters) {
-                (true, voters) => format!("Đã kết thúc · {voters} người đã chọn"),
-                (false, 0) => "Chưa ai chọn".to_owned(),
-                (false, voters) => format!("{voters} người đã chọn"),
-            };
+            let state = state(&poll);
+            let counted = !poll.quiz || poll.closed || poll.answer.is_some();
+            let answer = poll.answer;
             let (open, voters) = (poll.open, poll.voters);
             let options = poll.options.into_iter().enumerate().map(|(at, option)| {
                 let vote = vote.clone();
-                let row = line(option, voters, mine);
+                let (label, count, chosen) = option;
+                let right = answer.map(|answer| answer == at);
+                let row = line(Line { label, count, chosen, right, counted }, voters, mine);
                 if open {
                     row.role(AccessibilityRole::Button)
                         .on_press(move || vote(at))
@@ -99,20 +135,61 @@ pub(super) fn content(
                         .text_color(ink(mine)),
                 )
                 .children(options.collect::<Vec<_>>())
-                .child(small(if poll.multiple { format!("{state} · Chọn nhiều đáp án") } else { state }, mine))
+                .child(small(state, mine))
                 .into_element()
         }
     })
 }
 
+/// How it stands, and what kind it is.
+fn state(poll: &Shown) -> String {
+    let mut notes = Vec::new();
+    if poll.closed {
+        notes.push("Đã kết thúc".to_owned());
+    }
+    if let Some(answer) = poll.answer
+        && let Some((_, _, right)) = poll.options.get(answer)
+        && poll.options.iter().any(|(_, _, chosen)| *chosen)
+    {
+        notes.push(if *right { "Bạn trả lời đúng" } else { "Bạn trả lời sai" }.to_owned());
+    }
+    notes.push(match poll.voters {
+        0 if !poll.closed => "Chưa ai chọn".to_owned(),
+        voters => format!("{voters} người đã chọn"),
+    });
+    if poll.quiz {
+        notes.push("Đố vui".to_owned());
+    }
+    if poll.multiple {
+        notes.push("Chọn nhiều đáp án".to_owned());
+    }
+    if poll.hidden {
+        notes.push("Ẩn người chọn".to_owned());
+    }
+    if let Some(until) = poll.until.filter(|_| !poll.closed).and_then(|until| DateTime::from_timestamp(until, 0)) {
+        notes.push(format!("Đến {}", until.with_timezone(&Local).format("%H:%M %d/%m")));
+    }
+    notes.join(" · ")
+}
+
 #[allow(clippy::cast_precision_loss)]
-fn line(
-    (label, count, chosen): (String, usize, bool),
-    voters: usize,
-    mine: Memo<bool>,
-) -> View {
-    let share = if voters == 0 { 0.0 } else { count as f32 / voters as f32 };
-    let says = format!("{label}, {count} người chọn{}", if chosen { ", bạn đã chọn" } else { "" });
+fn line(Line { label, count, chosen, right, counted }: Line, voters: usize, mine: Memo<bool>) -> View {
+    let share = if voters == 0 || !counted { 0.0 } else { count as f32 / voters as f32 };
+    let mut says = label.clone();
+    if counted {
+        says += &format!(", {count} người chọn");
+    }
+    if right == Some(true) {
+        says += ", đáp án đúng";
+    }
+    if chosen {
+        says += ", bạn đã chọn";
+    }
+    let mark = match (right, chosen) {
+        (Some(true), _) | (None, true) => icons::CHECK_CIRCLE_FILL,
+        (Some(false), true) => icons::X,
+        _ => icons::CIRCLE,
+    };
     view()
         .label(SharedString::from(says))
         .py_1()
@@ -123,11 +200,10 @@ fn line(
                 .items_center()
                 .gap_2()
                 .child(
-                    ui::icon(if chosen { icons::CHECK_CIRCLE_FILL } else { icons::CIRCLE }, 20.0)
-                        .text_color(ink(mine)),
+                    ui::icon(mark, 20.0).text_color(ink(mine)),
                 )
                 .child(text(label).flex_1().text_size(px(15.0)).text_color(ink(mine)))
-                .child(small(count.to_string(), mine)),
+                .child(counted.then(|| small(count.to_string(), mine))),
         )
         .child(
             view().h(px(4.0)).rounded(px(2.0)).overflow_hidden().child(

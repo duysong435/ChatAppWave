@@ -436,15 +436,24 @@ pub(crate) async fn edit(conversation: &str, id: &str, body: &str) -> Result<(),
 /// Chooses an option of a poll, or takes the choice back.
 pub(crate) async fn vote(conversation: &str, id: &str, option: usize) -> Result<(), ApiError> {
     let me = session::user_id();
-    let choices = with_thread(conversation, |thread| {
+    let voted = with_thread(conversation, |thread| {
         let message = thread.messages.iter().find(|m| m.id == id)?;
-        let before = message.votes.get(&me).map_or(&[][..], Vec::as_slice);
-        Some(chosen(before, option, message.poll?.multiple))
+        let poll = message.poll?;
+        Some((chosen(message.chosen(), option, poll.multiple), poll.hidden || poll.quiz))
     });
-    let Some(choices) = choices else {
+    let Some((choices, only_server_knows)) = voted else {
         return Ok(());
     };
     db::vote(&session::token().await?, id, &choices).await?;
+    if only_server_knows {
+        // The vote counts: what came of it can also come with the next sync.
+        let read = async { db::messages_by_id(&session::token().await?, &[id.to_owned()]).await };
+        if let Ok(rows) = read.await {
+            with_thread(conversation, |thread| thread.update(rows));
+            save_thread(conversation);
+        }
+        return Ok(());
+    }
     with_thread(conversation, |thread| {
         if let Some(message) = thread.messages.iter_mut().find(|m| m.id == id) {
             if choices.is_empty() {
@@ -707,12 +716,12 @@ pub(crate) fn send_own_sticker(conversation: &str, id: &str, reply_to: Option<St
 }
 
 /// Asks the people of a conversation: a question, and two options at least.
-pub(crate) fn send_poll(conversation: &str, question: &str, options: &[String], multiple: bool) {
+pub(crate) fn send_poll(conversation: &str, question: &str, options: &[String], poll: Poll) {
     let line = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
     let lines: Vec<String> =
         std::iter::once(question).chain(options.iter().map(String::as_str)).map(line).collect();
     let draft = Message::draft(session::user_id(), &lines.join("\n"), None);
-    post(conversation, Message { poll: Some(Poll { multiple, closed: false }), ..draft });
+    post(conversation, Message { poll: Some(poll), ..draft });
 }
 
 /// Sends a stored message on to other conversations.
@@ -722,7 +731,13 @@ pub(crate) fn forward(message: &Message, conversations: &[String]) {
         let mut copy = Message::draft(session::user_id(), &message.body, None);
         copy.forwarded = true;
         copy.sticker.clone_from(&message.sticker);
-        copy.poll = message.poll.map(|poll| Poll { closed: false, ..poll });
+        // Asked anew: with no end, and a quiz only by who knows its answer.
+        copy.poll = message.poll.map(|poll| Poll {
+            closed: false,
+            until: None,
+            quiz: poll.quiz && poll.answer.is_some(),
+            ..poll
+        });
         if let Some(file) = &message.attachment {
             media::duplicate(&message.id, &copy.id);
             copy.copy_of = Some(file.path.clone());
@@ -874,6 +889,8 @@ fn save_thread(conversation: &str) {
                 expires_at: m.expires_at.clone(),
                 poll: m.poll,
                 votes: m.votes.clone(),
+                picked: Some(m.picked.clone()),
+                answer: None,
                 mentions: m.mentions.clone(),
                 reminder: m.reminder,
                 album: m.album.clone(),

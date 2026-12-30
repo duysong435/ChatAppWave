@@ -20,6 +20,7 @@ mod labels;
 mod lock;
 mod nearby;
 mod phone;
+mod polls;
 mod posts;
 mod requests;
 mod safety;

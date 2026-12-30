@@ -196,7 +196,15 @@ fn content(conversation: SharedString, Menu { message, bubble }: Menu, shared: S
             nav::push(Route::Readers(conversation.to_string(), id.to_string()));
         }));
     }
-    if mine && stored && message.poll.is_some_and(|poll| !poll.closed) {
+    // Who answers a quiz must not read the answers first.
+    if stored && message.poll.is_some_and(|poll| !poll.hidden && (!poll.quiz || poll.answer.is_some())) {
+        let (conversation, id) = (conversation.clone(), id.clone());
+        choices.push(action("Ai đã chọn", false, move || {
+            close();
+            nav::push(Route::Voters(conversation.to_string(), id.to_string()));
+        }));
+    }
+    if mine && stored && message.poll.is_some_and(|poll| !poll.is_over()) {
         let (conversation, id) = (conversation.clone(), id.clone());
         choices.push(action("Kết thúc bình chọn", false, move || {
             close();
