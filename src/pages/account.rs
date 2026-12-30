@@ -81,6 +81,13 @@ pub(super) fn account() -> impl IntoElement {
                         || nav::push(Route::Starred),
                     ))
                     .child(ui::setting(
+                        icons::CHAT_CIRCLE_DOTS_FILL,
+                        ui::tile::GREEN,
+                        "Tin nhắn nhanh",
+                        || "Gõ / trong ô nhập để điền sẵn".to_owned(),
+                        || nav::push(Route::QuickMessages),
+                    ))
+                    .child(ui::setting(
                         icons::KEY_FILL,
                         ui::tile::ORANGE,
                         "Tài khoản",

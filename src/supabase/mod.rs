@@ -10,6 +10,7 @@ pub(crate) mod marks;
 pub(crate) mod nearby;
 pub(crate) mod phones;
 pub(crate) mod posts;
+pub(crate) mod quick;
 pub(crate) mod realtime;
 pub(crate) mod sessions;
 pub(crate) mod stickers;

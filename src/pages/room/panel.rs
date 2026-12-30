@@ -1,4 +1,4 @@
-//! Over the message field: people to name. Under it, in the place of the
+//! Over the message field: people to name, and quick messages. Under it, in the place of the
 //! keyboard: stickers, and emoji to send large.
 
 use nsh_base::{button, theme};
@@ -12,8 +12,10 @@ use crate::{
     },
     icons, media,
     nav::{self, Route},
-    pages::chats::plain,
+    pages::{chats::plain, quick::row},
+    quick,
     stickers::{Sticker, own},
+    supabase::quick::Quick,
     ui,
 };
 
@@ -84,6 +86,53 @@ pub(super) fn people(conversation: SharedString, draft: Signal<String>) -> impl 
                 ))
         },
     )
+}
+
+/// The quick messages whose name begins as the user writes after a "/".
+pub(super) fn quick(draft: Signal<String>) -> impl IntoElement {
+    let begun = computed(move || draft.with(|draft| quick::begun(draft)));
+    effect(move || {
+        // Fetched when they are first asked for.
+        if begun.with(Option::is_some) && untracked(quick::all).is_none() {
+            spawn(async {
+                if let Err(error) = quick::refresh().await {
+                    log::warn!("the quick messages are not known: {error:?}");
+                }
+            });
+        }
+    });
+    let fitting = computed(move || {
+        let Some(begun) = begun.get() else {
+            return Vec::new();
+        };
+        let mut all = quick::all().unwrap_or_default();
+        all.retain(|quick| plain(&quick.name).starts_with(&plain(&begun)));
+        all
+    });
+    let none = computed(move || {
+        begun.with(|begun| begun.as_deref() == Some("")) && quick::all().is_some_and(|all| all.is_empty())
+    });
+    view()
+        .child(when(none, || {
+            super::strip(view()).px_2().child(ui::text_button("Tạo tin nhắn nhanh", || nav::push(Route::QuickMessage(None))))
+        }))
+        .child(when(
+            move || fitting.with(|fitting| !fitting.is_empty()),
+            move || {
+                super::strip(scroll())
+                    .max_h(px(220.0))
+                    .keyboard_taps(KeyboardTaps::Handled)
+                    .child(each(
+                        move || fitting.get(),
+                        |quick: &Quick| quick.name.clone(),
+                        move |quick, _| {
+                            let quick = quick.get_untracked();
+                            let body = quick.body.clone();
+                            row(&quick, move || draft.set(body.clone()))
+                        },
+                    ))
+            },
+        ))
 }
 
 /// Stickers and emoji, each of which is a message.

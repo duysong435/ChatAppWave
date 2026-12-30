@@ -24,6 +24,7 @@ mod once;
 mod pins;
 mod polls;
 mod posts;
+mod quick;
 mod requests;
 mod safety;
 mod sounds;

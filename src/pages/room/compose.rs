@@ -174,6 +174,7 @@ fn write_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
     let panel = move || emoji.get() && editing.with(Option::is_none);
     view()
         .child(when(is_group, move || panel::people(named_in.clone(), draft)))
+        .child(when(move || editing.with(Option::is_none), move || panel::quick(draft)))
         .child(when(
             move || editing.with(Option::is_none),
             move || packs::suggested(draft, preview, suggested.clone()),

@@ -23,6 +23,7 @@ mod phone;
 mod posts;
 mod preview;
 mod push;
+mod quick;
 mod quiet;
 mod report;
 mod session;
@@ -112,6 +113,8 @@ fn pages_stack() -> impl IntoElement {
                 Route::SendPlace(conversation) => pages::send_place(conversation),
                 Route::SendPerson(conversation) => pages::send_person(conversation),
                 Route::Starred => pages::starred(),
+                Route::QuickMessages => pages::quick_messages(),
+                Route::QuickMessage(name) => pages::quick_message(name),
                 Route::Labels(conversation) => pages::labels(conversation),
                 Route::Label(id, first) => pages::label(id, first),
                 Route::Lock => pages::lock_settings(),

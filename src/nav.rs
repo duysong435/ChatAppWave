@@ -94,6 +94,10 @@ pub(crate) enum Route {
     SendPerson(String),
     /// The messages with a star.
     Starred,
+    /// The messages the user keeps ready.
+    QuickMessages,
+    /// The one with this name, or a new one.
+    QuickMessage(Option<String>),
     /// The labels: of this conversation, or all of them.
     Labels(Option<String>),
     /// This label, or a new one, which this conversation gets.
@@ -125,6 +129,8 @@ impl Route {
             | Self::NewPack
             | Self::Hidden(_)
             | Self::Starred
+            | Self::QuickMessages
+            | Self::QuickMessage(_)
             | Self::Join(_)
             | Self::MyCode
             | Self::Person(_)
