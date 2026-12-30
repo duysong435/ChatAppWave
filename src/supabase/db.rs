@@ -741,6 +741,11 @@ pub(crate) async fn dissolve_group(token: &str, conversation: &str) -> Result<()
 }
 
 /// Keeps a message on top of its conversation, or no longer.
+/// The pinned messages, the last one pinned first.
+pub(crate) async fn pinned(token: &str, conversation: &str) -> Result<Vec<Hit>, ApiError> {
+    http::post("/rest/v1/rpc/pinned", Some(token), &json!({ "p_conversation_id": conversation })).await
+}
+
 pub(crate) async fn pin_message(token: &str, id: &str, pinned: bool) -> Result<(), ApiError> {
     call(token, "pin_message", json!({ "p_id": id, "p_pinned": pinned })).await
 }

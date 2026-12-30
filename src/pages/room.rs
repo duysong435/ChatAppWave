@@ -215,6 +215,7 @@ pub(crate) fn room(conversation: String) -> NavPage {
                 let id = id.clone();
                 spawn(async move {
                     let _ = chat::load_quotes(&id).await;
+                    let _ = chat::load_pins(&id).await;
                 });
             }
         });
@@ -349,7 +350,7 @@ pub(crate) fn room(conversation: String) -> NavPage {
                 .pb_keyboard()
                 .child(wallpaper::backdrop(paper, look, 1.0))
                 .child(call_bar(id.clone()))
-                .child(pinned_bar(id.clone(), pinned))
+                .child(pinned_bar(id.clone()))
                 .child(requests_bar(id.clone()))
                 .child(when(move || request.get() == Some(Request::Sent), || {
                     strip(view()).px_4().py(px(12.0)).child(ui::hint(
@@ -528,15 +529,24 @@ fn call_bar(conversation: SharedString) -> impl IntoElement {
     )
 }
 
-/// On top: the pinned message, which a press leads to.
-fn pinned_bar(conversation: SharedString, pinned: Memo<Option<String>>) -> impl IntoElement {
+/// On top: a pinned message, which a press leads to; the next press leads to
+/// the one pinned before it.
+fn pinned_bar(conversation: SharedString) -> impl IntoElement {
     let asked = conversation.clone();
-    let shown = computed(move || pinned.get().filter(|id| chat::quote(&asked, id).is_some()));
+    let pins = computed(move || {
+        let mut pins = chat::pins(&asked);
+        pins.retain(|id| chat::quote(&asked, id).is_some());
+        pins
+    });
+    let turn = signal(0_usize);
+    let shown = computed(move || pins.with(|pins| pins.get(turn.get() % pins.len().max(1)).cloned()));
+    let several = computed(move || pins.with(|pins| pins.len() > 1));
     when(
         move || shown.with(Option::is_some),
         move || {
-            let (line, target) = (conversation.clone(), conversation.clone());
-            strip(button())
+            let (line, target, all) = (conversation.clone(), conversation.clone(), conversation.clone());
+            let bar = button()
+                .flex_1()
                 .px_4()
                 .py(px(12.0))
                 .active(|s| s.opacity(0.6))
@@ -546,12 +556,20 @@ fn pinned_bar(conversation: SharedString, pinned: Memo<Option<String>>) -> impl 
                     };
                     if let Some(seq) = untracked(|| chat::quote(&target, &id)).and_then(|quote| quote.seq) {
                         chat::show(Some(chat::Jump { conversation: target.to_string(), id, seq }));
+                        turn.update(|turn| *turn += 1);
                     }
                 })
                 .child(ui::icon_hint(
                     || icons::PUSH_PIN_FILL,
                     move || quoted(&line, &shown.get().unwrap_or_default()),
-                ))
+                ));
+            strip(view()).flex_row().items_center().child(bar).child(when(several, move || {
+                let all = all.clone();
+                ui::text_button(
+                    move || SharedString::from(format!("Xem {} tin", pins.with(Vec::len))),
+                    move || nav::push(Route::Pins(all.to_string())),
+                )
+            }))
         },
     )
 }

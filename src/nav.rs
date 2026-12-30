@@ -72,6 +72,8 @@ pub(crate) enum Route {
     WritePost(Option<String>),
     /// Who has read this message of a group: its conversation and id.
     Readers(String, String),
+    /// The pinned messages of a conversation.
+    Pins(String),
     /// Who chose what in the poll of a message.
     Voters(String, String),
     /// The colors of this conversation.
@@ -128,7 +130,7 @@ impl Route {
             | Self::Picture(_)
             | Self::Video(_) => None,
             Self::PickFriends(id) | Self::Sounds(id) | Self::Labels(id) | Self::Label(_, id) => id.as_ref(),
-            Self::Room(id) | Self::SendPlace(id) | Self::SendPerson(id) | Self::HideFirst(id) | Self::Details(id) | Self::Invite(id) | Self::Readers(id, _) | Self::Voters(id, _) | Self::Search(id) | Self::NewPoll(id) | Self::Look(id) | Self::Wallpaper(id) => Some(id),
+            Self::Room(id) | Self::Pins(id) | Self::SendPlace(id) | Self::SendPerson(id) | Self::HideFirst(id) | Self::Details(id) | Self::Invite(id) | Self::Readers(id, _) | Self::Voters(id, _) | Self::Search(id) | Self::NewPoll(id) | Self::Look(id) | Self::Wallpaper(id) => Some(id),
             Self::Files(id, _) | Self::Forward(id, _) | Self::Schedule(id, _) => Some(id),
         }
     }

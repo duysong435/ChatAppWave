@@ -92,7 +92,7 @@ fn content(conversation: SharedString, Menu { message, bubble }: Menu, shared: S
     let stored = message.seq.is_some();
     let mine = message.sender_id == session::user_id();
     let of = untracked(|| chat::conversation(&conversation));
-    let is_pinned = of.as_ref().is_some_and(|c| c.pinned_id.as_ref() == Some(&message.id));
+    let is_pinned = untracked(|| chat::pins(&conversation)).contains(&message.id);
 
     let bar = stored.then(|| reactions(conversation.clone(), id.clone(), shared, page));
     let mut choices = Vec::new();

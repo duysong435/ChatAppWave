@@ -84,6 +84,9 @@ struct Chats {
     names: HashMap<String, String>,
     /// Answered messages that are not loaded in their thread; `None`: gone.
     quotes: HashMap<String, Option<Quote>>,
+    /// The pinned messages by conversation, the last one pinned first, and
+    /// which one was on top when they were fetched.
+    pins: HashMap<String, (String, Vec<String>)>,
     online: bool,
     /// Who is writing: conversation, user, and the last time it was told.
     typing: Vec<(String, String, u64)>,
@@ -556,6 +559,28 @@ pub(crate) fn mutes_end() -> Vec<String> {
 pub(crate) async fn pin(conversation: &str, id: &str, pinned: bool) -> Result<(), ApiError> {
     db::pin_message(&session::token().await?, id, pinned).await?;
     refresh_conversations().await?;
+    load_pins(conversation).await
+}
+
+/// The messages pinned in a conversation; the one on top alone until all are
+/// fetched.
+pub(crate) fn pins(conversation: &str) -> Vec<String> {
+    let Some(top) = self::conversation(conversation).and_then(|c| c.pinned_id) else {
+        return Vec::new();
+    };
+    chats().with(|chats| match chats.pins.get(conversation) {
+        Some((of, ids)) if *of == top => ids.clone(),
+        _ => vec![top],
+    })
+}
+
+pub(crate) async fn load_pins(conversation: &str) -> Result<(), ApiError> {
+    let Some(top) = untracked(|| self::conversation(conversation)).and_then(|c| c.pinned_id) else {
+        return Ok(());
+    };
+    let found = db::pinned(&session::token().await?, conversation).await?;
+    let ids = found.into_iter().map(|hit| hit.id).collect();
+    chats().update(|chats| drop(chats.pins.insert(conversation.to_owned(), (top, ids))));
     load_quotes(conversation).await
 }
 
@@ -628,7 +653,7 @@ pub(crate) async fn load_older(conversation: &str) -> Result<(), ApiError> {
     load_quotes(conversation).await
 }
 
-/// Fetches the answered messages, and the pinned one, that are not in the
+/// Fetches the answered messages, and the pinned ones, that are not in the
 /// thread.
 pub(crate) async fn load_quotes(conversation: &str) -> Result<(), ApiError> {
     let missing: Vec<String> = chats().with_untracked(|chats| {
@@ -638,6 +663,7 @@ pub(crate) async fn load_quotes(conversation: &str) -> Result<(), ApiError> {
         let pinned = chats.conversations.iter().flatten()
             .find(|c| c.id == conversation)
             .and_then(|c| c.pinned_id.clone());
+        let pinned = pinned.into_iter().chain(chats.pins.get(conversation).map(|(_, ids)| ids.clone()).unwrap_or_default());
         let mut ids: Vec<String> = thread.messages.iter().filter_map(|m| m.reply_to.clone()).chain(pinned)
             .filter(|id| !chats.quotes.contains_key(id) && !thread.messages.iter().any(|m| m.id == *id))
             .collect();
