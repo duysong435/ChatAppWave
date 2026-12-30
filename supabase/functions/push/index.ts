@@ -1,5 +1,5 @@
-// Notifies the devices of a new message's readers, or of somebody who is
-// called, through Firebase Cloud Messaging. The database calls it (see the migration `push_notifications`),
+// Notifies the devices of a new message's readers, of somebody who is called,
+// or of who gets a friend request, through Firebase Cloud Messaging. The database calls it (see the migration `push_notifications`),
 // so it checks a secret of theirs, not a user's token. A device that shows
 // calls or messages by itself gets them as data, with a key to say here that a
 // call rings or was declined, or to answer the message: the app, and with it
@@ -27,6 +27,8 @@ interface CallTarget extends Target {
   /** Whether the device's app shows a call by itself. */
   rings: boolean;
 }
+
+type RequestTarget = Pick<Target, "token" | "title" | "body">;
 
 /** How long a call rings, in seconds, less what the push may take. */
 const RINGS = 45;
@@ -113,6 +115,16 @@ function notify(target: Target, token: string, call: boolean): Promise<Sent> {
       // One notification per conversation: a newer message replaces it.
       notification: { channel_id: call ? "calls" : "messages", tag: target.conversation_id },
     },
+  });
+}
+
+/** Tells one device of a friend request. The app shows it too, while it is in front. */
+function introduce(target: RequestTarget, token: string, asker: string): Promise<Sent> {
+  return send(token, {
+    token: target.token,
+    notification: { title: target.title, body: target.body },
+    data: { type: "friend_request", asker_id: asker },
+    android: { priority: "HIGH", notification: { channel_id: "friends", tag: asker } },
   });
 }
 
@@ -229,13 +241,19 @@ Deno.serve(async (request) => {
     return new Response("forbidden", { status: 403 });
   }
   try {
-    const { message_id, call_id, over, tokens } = await request.json();
+    const { message_id, call_id, over, tokens, asker_id, user_id } = await request.json();
     let devices: string[];
     let results: Sent[];
     if (over !== undefined) {
       devices = tokens;
       const token = await accessToken();
       results = await toAll(devices, (device) => hush(device, token, over));
+    } else if (asker_id !== undefined) {
+      const targets = await rpc<RequestTarget[]>("request_push_targets", { p_asker_id: asker_id, p_user_id: user_id }) ?? [];
+      if (targets.length === 0) return Response.json({ sent: 0 });
+      devices = targets.map((t) => t.token);
+      const token = await accessToken();
+      results = await toAll(targets, (t) => introduce(t, token, asker_id));
     } else if (call_id !== undefined) {
       const targets = await rpc<CallTarget[]>("call_push_targets", { p_call_id: call_id }) ?? [];
       if (targets.length === 0) return Response.json({ sent: 0 });

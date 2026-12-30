@@ -92,6 +92,11 @@ fn unread() -> i64 {
 
 pub(crate) fn home() -> NavPage {
     let current = signal(Tab::Chats);
+    effect(move || {
+        if nav::take_friends_asked() {
+            select(current, Tab::Friends);
+        }
+    });
     let is = move |tab: Tab| move || current.get() == tab;
     let actions = move || view()
             .child(when(is(Tab::Chats), chat_actions))

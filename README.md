@@ -23,6 +23,8 @@ Nội dung tin được mã hóa AES-256 khi lưu (cột `messages.sealed`); `me
 
 Tin mới → trigger trong database → Edge Function `push` → Firebase Cloud Messaging → điện thoại. Khi app đang mở thì Realtime lo, không hiện thông báo.
 
+Lời mời kết bạn cũng có thông báo, kể cả khi app đang mở; bấm vào thì mở tab Bạn bè. Gửi, hủy rồi gửi lại nhiều lần thì người nhận chỉ được báo một lần trong 24 giờ. Tắt mọi thông báo thì lời mời cũng không báo; "Ẩn nội dung thông báo" giấu tên người mời. Trong cài đặt của Android, nó là một kênh riêng ("Lời mời kết bạn").
+
 Cài cho một project Supabase mới:
 
 1. Edge Function secrets: `FIREBASE_SERVICE_ACCOUNT` (nội dung file khóa service account) và `PUSH_HOOK_SECRET` (chuỗi ngẫu nhiên dài).

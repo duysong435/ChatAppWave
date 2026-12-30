@@ -20,7 +20,7 @@ pub(super) const AVAILABLE: bool = true;
 
 /// The channels the server names in its notifications, and what the system's
 /// settings call them. That of calls is made by `Ringing.java`.
-const CHANNELS: [(&str, &str); 1] = [("messages", "Tin nhắn")];
+const CHANNELS: [(&str, &str); 2] = [("messages", "Tin nhắn"), ("friends", "Lời mời kết bạn")];
 /// `NotificationManager.IMPORTANCE_HIGH`: they show over other apps.
 const IMPORTANCE_HIGH: i32 = 4;
 const TIMEOUT_SECONDS: i64 = 30;
@@ -47,7 +47,8 @@ pub(super) async fn drop_token() -> bool {
     .is_some()
 }
 
-/// Takes away the notification of a conversation or of a call: its id is the
+/// Takes away the notification of a conversation, a call or a friend request
+/// (the id of who asks): its id is the
 /// tag, which the server gives the SDK, or `Ringing.java`; the number is 0.
 pub(super) fn dismiss(id: &str) {
     let done = nsh::with_env(|env| {
@@ -74,7 +75,9 @@ impl ForeignNotificationHandler for Handler {
     fn pressed(&self, notification: &ForeignNotification) {
         if let Some(id) = notification.extras["conversation_id"].as_str() {
             let answers = notification.extras["answer"].as_str().map(str::to_owned);
-            let _ = presses().0.try_send(Pressed { conversation: id.to_owned(), answers });
+            let _ = presses().0.try_send(Pressed::Conversation { id: id.to_owned(), answers });
+        } else if notification.extras["asker_id"].is_string() {
+            let _ = presses().0.try_send(Pressed::FriendRequest);
         }
     }
 }

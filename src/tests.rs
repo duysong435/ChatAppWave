@@ -17,6 +17,7 @@ mod lock;
 mod nearby;
 mod phone;
 mod posts;
+mod requests;
 mod safety;
 mod stickers;
 mod strangers;

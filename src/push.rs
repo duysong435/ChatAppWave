@@ -1,6 +1,7 @@
-//! Push notifications: this device's registration, and the conversation a
-//! pressed notification opens. The server sends them (the Edge Function
-//! `push`); the system shows them while the app is not in front.
+//! Push notifications: this device's registration, and what a pressed
+//! notification opens: a conversation, or the friend requests. The server sends
+//! them (the Edge Function `push`); the system shows them while the app is not in
+//! front.
 
 #[cfg(target_os = "android")]
 #[path = "push/android.rs"]
@@ -34,10 +35,15 @@ use crate::{
 };
 
 /// A notification the user pressed.
-pub(crate) struct Pressed {
-    conversation: String,
-    /// The call they answered with it.
-    answers: Option<String>,
+// Elsewhere nothing is pressed.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub(crate) enum Pressed {
+    Conversation {
+        id: String,
+        /// The call they answered with it.
+        answers: Option<String>,
+    },
+    FriendRequest,
 }
 
 /// The token this device is registered with.
@@ -130,8 +136,13 @@ async fn register(hides: bool) -> Result<(), ApiError> {
     db::register_device(&token, &device, hides).await
 }
 
-/// Opens a conversation, unless the user is no longer in it.
-async fn open(Pressed { conversation, answers }: Pressed) {
+/// Opens what a notification is about; not a conversation the user is no
+/// longer in.
+pub(crate) async fn open(pressed: Pressed) {
+    let (conversation, answers) = match pressed {
+        Pressed::Conversation { id, answers } => (id, answers),
+        Pressed::FriendRequest => return nav::show_friends(),
+    };
     // It may have been about a call.
     match answers {
         Some(id) => call::answer_soon(id),
@@ -145,7 +156,8 @@ async fn open(Pressed { conversation, answers }: Pressed) {
     }
 }
 
-/// The user sees a conversation, or a call that rings: its notification goes.
+/// The user sees a conversation, a call that rings or the request of this
+/// person: its notification goes.
 pub(crate) fn dismiss(id: &str) {
     platform::dismiss(id);
 }

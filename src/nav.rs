@@ -136,6 +136,25 @@ pub(crate) fn replace_all(route: Route) {
     state().update(|routes| routes.0 = vec![route]);
 }
 
+/// Set until the tabs have shown the friends.
+#[derive(Clone, Copy, Default)]
+struct FriendsAsked(bool);
+
+/// Goes to the tab of friends, which has the requests.
+pub(crate) fn show_friends() {
+    global::<FriendsAsked>().set(FriendsAsked(true));
+    truncate(0);
+}
+
+/// Whether the tabs are to show the friends (tracked); once for each time.
+pub(crate) fn take_friends_asked() -> bool {
+    let asked = global::<FriendsAsked>().get().0;
+    if asked {
+        global::<FriendsAsked>().set(FriendsAsked(false));
+    }
+    asked
+}
+
 pub(crate) fn pop() {
     state().update(|routes| {
         routes.0.pop();

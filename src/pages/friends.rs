@@ -18,7 +18,7 @@ use crate::{
     nav::{self, Route},
     nearby as location,
     people::{self, Change},
-    phone, session,
+    phone, push, session,
     supabase::{
         ApiError,
         db::{self, Person, Profile, Relation},
@@ -86,6 +86,13 @@ pub(crate) fn friends() -> impl IntoElement {
     spawn(async move {
         if let Err(problem) = people::refresh().await {
             error.set(Some(problem.message()));
+        }
+    });
+
+    // The user sees the requests here.
+    effect(|| {
+        for person in people::all(Relation::Incoming) {
+            push::dismiss(&person.profile.id);
         }
     });
 
