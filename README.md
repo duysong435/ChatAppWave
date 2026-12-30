@@ -119,6 +119,7 @@ Các máy nối thẳng với nhau bằng WebRTC, chạy trong web view (`src/ca
 ## Nhắn tin
 
 - **Sửa tin**: tin chữ của mình, trong 48 giờ sau khi gửi; hiện "Đã sửa". Tin chuyển tiếp, file và bình chọn không sửa được.
+- **Kiểu chữ**: chọn chữ trong ô nhập, thanh nút hiện ra: đậm, nghiêng, gạch ngang, chữ đều, che. App ghi dấu quanh chữ (`*đậm*`, `_nghiêng_`, `~gạch~`, `` `đều` ``, `||che||`), nên gõ tay cũng được và app bản cũ thấy các dấu đó. Chữ bị che hiện ra khi chạm; danh sách, trích dẫn và thông báo vẫn che (`private.line` ở máy chủ, `words::unmarked` ở app).
 - **Ảnh gửi cùng lúc** thành một album: mỗi ảnh vẫn là một tin riêng (thả cảm xúc, trả lời, thu hồi từng ảnh), các tin mang cùng `messages.album`. App bản cũ hiện từng ảnh một.
 - **Video**: chọn được đến 100 MB. Trước khi gửi, điện thoại nén về H.264 tối đa 720p, 30 hình/giây (`android/java/com/chatwave/app/Shrink.java`, chỉ dùng codec của máy); tiếng giữ nguyên. Nén xong phải dưới 25 MB, khoảng 5 phút trở lại; dài hơn thì báo không gửi được. Video từ 2 MB và trên 3,5 Mbit/giây mới nén. Nén không được (tiếng không phải AAC, HDR trên Android 11 trở xuống…) thì gửi file gốc nếu dưới 25 MB. Trên Windows không nén. Máy chủ lưu như file, thêm kích thước và thời lượng do điện thoại người gửi đọc (`src/media/video_android.rs`); video không đọc được thì gửi như file thường. Video đến 5 MB tự tải khi hiện ra, lớn hơn thì bấm mới tải; phải tải xong mới xem được.
 - **Nhận chia sẻ**: chữ, liên kết và file từ nút Chia sẻ của app khác (Android). Khai báo ở `fileTypes` trong `nsh.json`, code ở `src/share.rs`.

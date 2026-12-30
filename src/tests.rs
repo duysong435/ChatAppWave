@@ -25,6 +25,7 @@ mod safety;
 mod sounds;
 mod stickers;
 mod store;
+mod styles;
 mod strangers;
 mod usernames;
 mod videos;

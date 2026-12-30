@@ -228,7 +228,7 @@ pub(crate) fn message(conversation: &str, id: &str) -> Option<Message> {
 
 /// A message in one line.
 pub(crate) fn summary(message: &Message) -> String {
-    db::summary(&message.body, message.attachment.as_ref(), message.poll)
+    words::unmarked(&db::summary(&message.body, message.attachment.as_ref(), message.poll))
 }
 
 pub(crate) fn reaction_of(conversation: &str, id: &str, user_id: &str) -> Option<String> {
@@ -256,7 +256,7 @@ pub(crate) fn quote(conversation: &str, id: &str) -> Option<Quote> {
             Some(m) => Some(Quote {
                 seq: m.seq,
                 sender_id: m.sender_id.clone(),
-                body: db::summary(&m.body, m.attachment.as_ref(), m.poll),
+                body: summary(m),
                 recalled: m.recalled,
                 expires_at: m.expires_at.clone(),
             }),
@@ -652,7 +652,7 @@ pub(crate) async fn load_quotes(conversation: &str) -> Result<(), ApiError> {
 fn quote_of(row: Row) -> Quote {
     Quote {
         seq: Some(row.seq),
-        body: db::summary(&row.body, row.attachment.as_ref(), row.poll),
+        body: words::unmarked(&db::summary(&row.body, row.attachment.as_ref(), row.poll)),
         sender_id: row.sender_id,
         recalled: row.deleted_at.is_some(),
         expires_at: row.expires_at,

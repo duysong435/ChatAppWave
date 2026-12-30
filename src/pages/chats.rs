@@ -5,7 +5,8 @@ use nsh_core::prelude::*;
 
 use super::{search, strangers};
 use crate::{
-    chat, hidden, icons, labels,
+    chat::{self, words::unmarked},
+    hidden, icons, labels,
     nav::{self, Route},
     quiet, session,
     supabase::{ApiError, db::Conversation, strangers::Request},
@@ -463,7 +464,7 @@ fn preview(conversation: &Conversation) -> String {
     let Some(body) = &conversation.last_body else {
         return "Chưa có tin nhắn".to_owned();
     };
-    let body = if conversation.last_deleted { "Tin nhắn đã thu hồi" } else { body };
+    let body = if conversation.last_deleted { "Tin nhắn đã thu hồi" } else { &unmarked(body) };
     let mine = conversation.last_sender_id == Some(session::user_id());
     match &conversation.last_sender_name {
         _ if conversation.last_event && mine => format!("Bạn {body}"),

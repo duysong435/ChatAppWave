@@ -6,7 +6,7 @@ use nsh_base::{button, theme};
 use nsh_core::{element::NavPage, prelude::*};
 
 use crate::{
-    chat::{self, Jump},
+    chat::{self, Jump, words::unmarked},
     hidden, nav, people, session,
     supabase::db::{self, Hit},
     ui,
@@ -80,7 +80,7 @@ fn result(hit: Hit, everywhere: bool) -> impl IntoElement {
         .map(|c| format!("{sender} · {}", c.title));
     let title = place.unwrap_or_else(|| sender.to_owned());
     let when = ui::short_time(&hit.created_at);
-    let body = hit.body.replace('\n', " ");
+    let body = unmarked(&hit.body).replace('\n', " ");
     let (name, id) = (nickname.clone().unwrap_or_else(|| hit.sender_name.clone()), hit.sender_id.clone());
     let jump = Jump { conversation: hit.conversation_id, id: hit.id, seq: hit.seq };
     button()

@@ -4,6 +4,7 @@ use std::{cell::Cell, rc::Rc, time::Duration};
 
 use nsh_base::{alert_dialog, button, theme};
 use nsh_core::{
+    element::Selection,
     file_dialog::FileFilter,
     geometry::DevicePixels,
     picker::{FilePickRequest, PickRequest},
@@ -14,7 +15,8 @@ use nsh_core::{
 
 use super::{packs, panel};
 use crate::{
-    chat, icons,
+    chat::{self, words},
+    icons,
     look::Look,
     media::{self, recorder},
     nav::{self, Route},
@@ -76,6 +78,7 @@ pub(super) fn composer(conversation: SharedString, state: Composer) -> impl Into
 fn write_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
     let Composer { look, draft, reply, error, editing, is_group, .. } = state;
     let busy = signal(false);
+    let selected = signal(None::<Selection>);
     let emoji = signal(false);
     let tab = signal(panel::Tab::Stickers);
     let preview = signal(None);
@@ -126,6 +129,7 @@ fn write_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
                         .max_h(px(132.0))
                         // The keyboard takes the place of the panel.
                         .on_focus(move || emoji.set(false))
+                        .on_selection_change(move |&at: &Selection| selected.set((at.start < at.end).then_some(at)))
                         .pr(px(48.0)),
                 )
                 .child(when(
@@ -165,6 +169,7 @@ fn write_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
             move || packs::suggested(draft, preview, suggested.clone()),
         ))
         .child(packs::large(preview, large))
+        .child(when(move || selected.with(Option::is_some) && written.get(), move || styles(draft, selected)))
         // The panel under it is what keeps off the edge of the screen then.
         .child(ui::floating(line).style_when(panel, |s| s.pb(px(0.0))))
         .child(when(
@@ -197,6 +202,32 @@ fn write_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
                 )
             },
         ))
+}
+
+/// How the selected words are to look.
+fn styles(draft: Signal<String>, selected: Signal<Option<Selection>>) -> impl IntoElement {
+    let choice = move |icon: &'static str, label: &'static str, mark: &'static str| {
+        ui::icon_button(icon, label, move || {
+            let Some(at) = selected.get_untracked() else {
+                return;
+            };
+            if let Some(marked) = words::mark(&draft.get_untracked(), at.start, at.end, mark) {
+                batch(|| {
+                    draft.set(marked);
+                    selected.set(None);
+                });
+            }
+        })
+    };
+    super::strip(view())
+        .flex_row()
+        .justify_around()
+        .px_2()
+        .child(choice(icons::TEXT_B, "Đậm", words::BOLD))
+        .child(choice(icons::TEXT_ITALIC, "Nghiêng", words::ITALIC))
+        .child(choice(icons::TEXT_STRIKETHROUGH, "Gạch ngang", words::STRIKE))
+        .child(choice(icons::CODE, "Chữ đều", words::MONO))
+        .child(choice(icons::EYE_SLASH, "Che", words::SECRET))
 }
 
 fn round_button(

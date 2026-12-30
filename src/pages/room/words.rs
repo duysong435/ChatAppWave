@@ -7,7 +7,7 @@ use nsh_core::prelude::*;
 use crate::{
     chat::{
         self, Message,
-        words::{Piece, address, only_emoji, pieces},
+        words::{Piece, Style, address, cover, only_emoji, styled},
     },
     invite, preview,
     stickers::pictures,
@@ -50,17 +50,20 @@ pub(super) fn content(
         (_, true) => ui::on_wave(),
         _ => theme().card_foreground,
     };
+    // What is covered shows after a tap, until the message is out of sight.
+    let uncovered = signal(false);
     // Empty while it is all plain.
     let parts = computed(move || {
         let parts = message.with(|m| {
-            m.as_ref().filter(|m| !m.recalled).map(|m| pieces(&m.body, &chat::names_in(m))).unwrap_or_default()
+            m.as_ref().filter(|m| !m.recalled).map(|m| styled(&m.body, &chat::names_in(m))).unwrap_or_default()
         });
-        if parts.iter().all(|part| matches!(part, Piece::Plain(_))) { Vec::new() } else { parts }
+        if parts.iter().all(|part| matches!(part, (Style { bold: false, italic: false, strike: false, mono: false, secret: false }, Piece::Plain(_)))) { Vec::new() } else { parts }
     });
     let link = computed(move || {
         parts.with(|parts| {
-            parts.iter().find_map(|part| match part {
-                Piece::Link(link) => Some(address(link)),
+            parts.iter().find_map(|(style, part)| match part {
+                // Its card would tell what is covered.
+                Piece::Link(link) if !style.secret || uncovered.get() => Some(address(link)),
                 _ => None,
             })
         })
@@ -73,15 +76,23 @@ pub(super) fn content(
     let rich = move || {
         dynamic(move || {
             let mut line = text("").text_size(px(16.0)).text_color(color);
-            for part in parts.get() {
-                line = line.child(match part {
+            for (style, part) in parts.get() {
+                if style.secret && !uncovered.get() {
+                    let (Piece::Plain(words) | Piece::Name(words) | Piece::Link(words)) = part;
+                    line = line.child(
+                        text(cover(&words)).on_press(move || uncovered.set(true)).on_long_press(hold),
+                    );
+                    continue;
+                }
+                let part = match part {
                     Piece::Plain(words) => text(words),
                     Piece::Name(name) => text(name).font_weight(FontWeight::BOLD),
                     Piece::Link(link) => {
                         let leads_to = address(&link);
                         text(link).underline().on_press(move || open(leads_to.clone(), error)).on_long_press(hold)
                     }
-                });
+                };
+                line = line.child(in_style(part, style));
             }
             line.into_element()
         })
@@ -112,6 +123,22 @@ pub(super) fn content(
             }),
         )
         .child(card(link, color, hold, error))
+}
+
+fn in_style(mut words: Text, style: Style) -> Text {
+    if style.bold {
+        words = words.font_weight(FontWeight::BOLD);
+    }
+    if style.italic {
+        words = words.italic();
+    }
+    if style.strike {
+        words = words.line_through();
+    }
+    if style.mono {
+        words = words.font_family("monospace");
+    }
+    words
 }
 
 /// What the first link leads to, once that is known.
