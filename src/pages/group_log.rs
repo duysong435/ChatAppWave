@@ -54,12 +54,14 @@ pub(crate) fn group_log(conversation: String) -> NavPage {
 }
 
 fn line(conversation: &str, row: &Row) -> impl IntoElement + use<> {
+    let named = row.sender.as_ref().map(|sender| sender.display_name.clone());
     let who = match untracked(|| chat::who(conversation, &row.sender_id)) {
-        // They left the group, and it is not known here who they are.
-        name if name.is_empty() => "Người dùng Wave".to_owned(),
+        // They left the group; the server may still say who they are.
+        name if name.is_empty() => named.clone().unwrap_or_else(|| "Người dùng Wave".to_owned()),
         name => name,
     };
-    let (face, user) = (who.clone(), row.sender_id.clone());
+    // Not of "Bạn", which is what the user is called here.
+    let (face, user) = (named.unwrap_or_else(|| who.clone()), row.sender_id.clone());
     view()
         .flex_row()
         .gap_3()
