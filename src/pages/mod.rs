@@ -29,7 +29,7 @@ mod wall;
 mod wallpaper;
 
 use account::{account, edit_button};
-pub(crate) use account::{profile, theme_choice};
+pub(crate) use account::{profile, sound_choice, theme_choice};
 pub(crate) use auth::auth;
 use chats::chats;
 pub(crate) use details::details;

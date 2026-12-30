@@ -25,6 +25,13 @@ Tin mới → trigger trong database → Edge Function `push` → Firebase Cloud
 
 Lời mời kết bạn cũng có thông báo, kể cả khi app đang mở; bấm vào thì mở tab Bạn bè. Gửi, hủy rồi gửi lại nhiều lần thì người nhận chỉ được báo một lần trong 24 giờ. Tắt mọi thông báo thì lời mời cũng không báo; "Ẩn nội dung thông báo" giấu tên người mời. Trong cài đặt của Android, nó là một kênh riêng ("Lời mời kết bạn").
 
+**Âm thanh**: tab Tài khoản → Âm thanh. Tin nhắn và cuộc gọi đến chọn riêng: 4 âm của Wave cho mỗi loại, âm của máy, hoặc im lặng (cuộc gọi vẫn rung). Chọn riêng từng máy, đăng xuất vẫn giữ.
+
+- Android không cho đổi âm của một kênh thông báo đã tạo. Mỗi âm là một kênh (`messages_drop`, `ringing_dawn`…), và chỉ kênh đang chọn tồn tại; đổi âm thì kênh mới giữ mức ưu tiên của kênh cũ (`Sounds.java`).
+- Lời mời kết bạn luôn dùng âm "Sóng" của tin nhắn, vì tên kênh do máy chủ gửi. Máy đã có kênh này từ bản cũ thì giữ âm của máy.
+- Âm của Wave do `node android/make-sounds.mjs` tạo vào `android/res/raw/`, không lấy từ đâu khác nên không vướng bản quyền. Thêm âm: thêm vào script và vào `src/sounds.rs`.
+- App đang mở thì tin mới không kêu; cuộc gọi đến kêu bằng chuông đã chọn, theo âm lượng chuông và chế độ im lặng của máy.
+
 Cài cho một project Supabase mới:
 
 1. Edge Function secrets: `FIREBASE_SERVICE_ACCOUNT` (nội dung file khóa service account) và `PUSH_HOOK_SECRET` (chuỗi ngẫu nhiên dài).
@@ -163,6 +170,7 @@ Khóa một tài khoản: dashboard → Authentication → Users → Ban user. G
 | `src/chat/words.rs`, `src/chat/later.rs` | Nhắc tên và liên kết trong tin; tin hẹn giờ |
 | `src/preview.rs`, `supabase/functions/link-preview/` | Xem trước liên kết |
 | `src/push.rs`, `src/push/android.rs` | Đăng ký thiết bị, mở phòng từ thông báo |
+| `src/sounds.rs`, `src/sounds/`, `android/make-sounds.mjs` | Âm thanh tin nhắn và cuộc gọi: lựa chọn, tạo file âm |
 | `supabase/functions/push/` | Gửi thông báo qua Firebase |
 | `android/java/` | Khi app đóng: nhận tin đẩy, đổ chuông, thông báo trả lời được |
 | `src/report.rs` | Báo cáo người, tin nhắn, bài đăng |

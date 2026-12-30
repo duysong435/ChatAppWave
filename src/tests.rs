@@ -19,6 +19,7 @@ mod phone;
 mod posts;
 mod requests;
 mod safety;
+mod sounds;
 mod stickers;
 mod strangers;
 mod videos;

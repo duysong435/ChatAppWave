@@ -1,7 +1,6 @@
 package com.chatwave.app;
 
 import android.app.Notification;
-import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.RemoteInput;
@@ -28,8 +27,6 @@ final class Messages {
     /** The text typed on the notification. */
     static final String TEXT = "text";
 
-    /** As {@code push/android.rs} has it. */
-    private static final String CHANNEL = "messages";
     /** `Notification.FLAG_LIFETIME_EXTENDED_BY_DIRECT_REPLY`, which older SDKs lack. */
     private static final int KEPT_BY_REPLY = 0x00010000;
 
@@ -40,8 +37,6 @@ final class Messages {
         String id = message.getString(MESSAGE);
         String conversation = message.getString(CONVERSATION);
         if (id == null || conversation == null) return;
-        manager(context).createNotificationChannel(
-                new NotificationChannel(CHANNEL, "Tin nhắn", NotificationManager.IMPORTANCE_HIGH));
 
         int number = conversation.hashCode();
         Intent app = context.getPackageManager().getLaunchIntentForPackage(context.getPackageName())
@@ -51,7 +46,7 @@ final class Messages {
         String body = unsent == null ? message.getString(BODY) : "Chưa gửi được: " + unsent;
         Bundle extras = new Bundle();
         extras.putString(MESSAGE, id);
-        Notification.Builder builder = new Notification.Builder(context, CHANNEL)
+        Notification.Builder builder = new Notification.Builder(context, Sounds.channel(context, Sounds.MESSAGES))
                 .setSmallIcon(context.getResources().getIdentifier("ic_notification", "drawable", context.getPackageName()))
                 .setContentTitle(message.getString(TITLE))
                 .setContentText(body)

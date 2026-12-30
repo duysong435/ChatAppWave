@@ -2,9 +2,11 @@
 
 pub(super) mod me;
 mod profile;
+mod sounds;
 mod theme;
 
 pub(crate) use profile::profile;
+pub(crate) use sounds::sound_choice;
 pub(crate) use theme::theme_choice;
 
 use nsh_base::{button, theme};
@@ -16,7 +18,9 @@ use nsh_core::{
 use crate::{
     appearance, chat, icons, lock,
     nav::{self, Route},
-    people, quiet, session, ui,
+    people, quiet, session,
+    sounds::{self as chosen_sounds, Kind},
+    ui,
 };
 
 pub(super) fn account() -> impl IntoElement {
@@ -98,7 +102,15 @@ pub(super) fn account() -> impl IntoElement {
                         || nav::push(Route::Devices),
                     )),
             )
-            .child(ui::card().child(notifications(error)).child(ui::setting(
+            .child(ui::card().child(notifications(error)).child(chosen_sounds::AVAILABLE.then(|| {
+                ui::setting(
+                    icons::SPEAKER_HIGH_FILL,
+                    ui::tile::ORANGE,
+                    "Âm thanh",
+                    || format!("Tin nhắn: {} · Cuộc gọi: {}", chosen_sounds::label(Kind::Messages), chosen_sounds::label(Kind::Calls)),
+                    || nav::push(Route::Sounds),
+                )
+            })).child(ui::setting(
                 icons::CIRCLE_HALF_FILL,
                 ui::tile::VIOLET,
                 "Giao diện",

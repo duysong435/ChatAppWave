@@ -18,11 +18,6 @@ use super::Pressed;
 
 pub(super) const AVAILABLE: bool = true;
 
-/// The channels the server names in its notifications, and what the system's
-/// settings call them. That of calls is made by `Ringing.java`.
-const CHANNELS: [(&str, &str); 2] = [("messages", "Tin nhắn"), ("friends", "Lời mời kết bạn")];
-/// `NotificationManager.IMPORTANCE_HIGH`: they show over other apps.
-const IMPORTANCE_HIGH: i32 = 4;
 const TIMEOUT_SECONDS: i64 = 30;
 
 /// This device's token; `None` when Firebase cannot be reached.
@@ -173,22 +168,10 @@ fn manager<'a>(env: &mut JNIEnv<'a>) -> JniResult<JObject<'a>> {
     .l()
 }
 
-/// Making a channel that exists changes nothing the user set.
+/// Those of messages, calls and friend requests, before the first one comes.
 fn create_channels(env: &mut JNIEnv<'_>) -> JniResult<()> {
-    let manager = manager(env)?;
-    for (id, name) in CHANNELS {
-        let (id, name) = (env.new_string(id)?, env.new_string(name)?);
-        let channel = env.new_object(
-            "android/app/NotificationChannel",
-            "(Ljava/lang/String;Ljava/lang/CharSequence;I)V",
-            &[JValue::Object(&id), JValue::Object(&name), JValue::Int(IMPORTANCE_HIGH)],
-        )?;
-        env.call_method(
-            &manager,
-            "createNotificationChannel",
-            "(Landroid/app/NotificationChannel;)V",
-            &[JValue::Object(&channel)],
-        )?;
-    }
-    Ok(())
+    let sounds = class(env, "com.chatwave.app.Sounds")?;
+    let context = context();
+    let arguments = [JValue::Object(&context)];
+    env.call_static_method(sounds, "channels", "(Landroid/content/Context;)V", &arguments).map(drop)
 }

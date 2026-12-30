@@ -1,9 +1,12 @@
 //! The sounds of a call that nobody answered yet. They are made here: files
-//! of a few notes and a pause.
+//! of a few notes and a pause. On Android a call that comes has the sound the
+//! user chose.
 
 use std::{f32::consts::TAU, fs, path::PathBuf};
 
 use nsh_core::{audio::PlayerSettings, prelude::*};
+
+use crate::sounds::Playing;
 
 const RATE: u32 = 16_000;
 
@@ -35,23 +38,32 @@ impl Sound {
 }
 
 /// Rings until dropped.
-pub(super) struct Ring(AudioPlayer);
+pub(super) enum Ring {
+    Made(AudioPlayer),
+    /// Held for its end.
+    Chosen { _sound: Playing },
+}
 
 impl Ring {
     pub(super) fn start(sound: Sound) -> Option<Self> {
+        if sound == Sound::Here && cfg!(target_os = "android") {
+            return Some(Self::Chosen { _sound: Playing::ring() });
+        }
         let path = file(sound)?;
         let mut settings = PlayerSettings::default();
         settings.looped = true;
         settings.volume = if sound == Sound::Here { 1.0 } else { 0.25 };
         let player = audio_player(&path.to_string_lossy(), settings);
         player.play();
-        Some(Self(player))
+        Some(Self::Made(player))
     }
 }
 
 impl Drop for Ring {
     fn drop(&mut self) {
-        self.0.close();
+        if let Self::Made(player) = self {
+            player.close();
+        }
     }
 }
 

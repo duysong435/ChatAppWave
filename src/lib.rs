@@ -25,6 +25,7 @@ mod report;
 mod session;
 mod stickers;
 mod share;
+mod sounds;
 mod supabase;
 #[cfg(test)]
 mod tests;
@@ -98,6 +99,7 @@ fn pages_stack() -> impl IntoElement {
                 Route::Contacts => pages::from_contacts(),
                 Route::Nearby => pages::nearby(),
                 Route::Theme => pages::theme_choice(),
+                Route::Sounds => pages::sound_choice(),
                 Route::Devices => pages::devices(),
                 Route::Lock => pages::lock_settings(),
                 Route::Search(conversation) => pages::search(conversation),

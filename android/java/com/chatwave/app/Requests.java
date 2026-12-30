@@ -12,16 +12,22 @@ import com.google.firebase.messaging.RemoteMessage;
 final class Requests {
     static final String ASKER = "asker_id";
 
-    /** As {@code push/android.rs} has it. */
+    /** As the server names it to Firebase, so it cannot change with the user's choice of sounds. */
     private static final String CHANNEL = "friends";
 
     private Requests() {}
 
+    /** Making a channel that exists changes nothing the user set. */
+    static void channel(Context context) {
+        NotificationChannel channel = new NotificationChannel(CHANNEL, "Lời mời kết bạn", NotificationManager.IMPORTANCE_HIGH);
+        Sounds.own(channel, context);
+        context.getSystemService(NotificationManager.class).createNotificationChannel(channel);
+    }
+
     static void show(Context context, String asker, RemoteMessage.Notification request) {
         if (asker == null) return;
         NotificationManager manager = context.getSystemService(NotificationManager.class);
-        manager.createNotificationChannel(
-                new NotificationChannel(CHANNEL, "Lời mời kết bạn", NotificationManager.IMPORTANCE_HIGH));
+        channel(context);
         Intent app = context.getPackageManager().getLaunchIntentForPackage(context.getPackageName())
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 .putExtra(ASKER, asker);

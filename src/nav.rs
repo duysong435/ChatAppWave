@@ -20,6 +20,8 @@ pub(crate) enum Route {
     Nearby,
     /// Light or dark.
     Theme,
+    /// What messages and calls sound like.
+    Sounds,
     /// The app's lock on this device.
     Lock,
     /// Where the account is signed in.
@@ -82,6 +84,7 @@ impl Route {
             | Self::Contacts
             | Self::Nearby
             | Self::Theme
+            | Self::Sounds
             | Self::Devices
             | Self::Lock
             | Self::Share

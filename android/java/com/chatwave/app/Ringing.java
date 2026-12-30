@@ -1,14 +1,11 @@
 package com.chatwave.app;
 
 import android.app.Notification;
-import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Person;
 import android.content.Context;
 import android.content.Intent;
-import android.media.AudioAttributes;
-import android.media.RingtoneManager;
 import android.os.Build;
 import java.util.ArrayDeque;
 import java.util.Map;
@@ -25,7 +22,6 @@ final class Ringing {
     static final String URL = "url";
     private static final String[] EXTRAS = {CALL, CONVERSATION, TITLE, BODY, USER, KEY, URL};
 
-    private static final String CHANNEL = "ringing";
     private static final long LONGEST_MS = 60_000;
 
     /** Calls that were over, perhaps before word of them came. */
@@ -39,7 +35,6 @@ final class Ringing {
         String of = data.get(CONVERSATION);
         long left = left(data.get(UNTIL));
         if (of == null || left <= 0 || past.contains(id)) return false;
-        channel(context);
 
         Intent page = new Intent(context, RingActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         Intent decline = new Intent(context, DeclineReceiver.class);
@@ -55,7 +50,7 @@ final class Ringing {
 
         int icon = context.getResources().getIdentifier("ic_notification", "drawable", context.getPackageName());
         String title = data.get(TITLE) == null ? "Wave" : data.get(TITLE);
-        Notification.Builder builder = new Notification.Builder(context, CHANNEL)
+        Notification.Builder builder = new Notification.Builder(context, Sounds.channel(context, Sounds.CALLS))
                 .setSmallIcon(icon)
                 .setContentTitle(title)
                 .setContentText(data.get(BODY))
@@ -102,19 +97,6 @@ final class Ringing {
         } catch (NumberFormatException e) {
             return LONGEST_MS;
         }
-    }
-
-    private static void channel(Context context) {
-        NotificationChannel channel =
-                new NotificationChannel(CHANNEL, "Cuộc gọi đến", NotificationManager.IMPORTANCE_HIGH);
-        channel.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE), new AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                .build());
-        channel.enableVibration(true);
-        channel.setVibrationPattern(new long[] {0, 800, 600, 800, 1800});
-        channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
-        manager(context).createNotificationChannel(channel);
     }
 
     private static NotificationManager manager(Context context) {
