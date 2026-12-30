@@ -7,12 +7,12 @@ fn a_sticker_is_sent_with_one_press() -> Result<(), String> {
         launch(storage.clone(), &[LIST, FRIENDS, READ, HISTORY, ("POST /rest/v1/rpc/send_message", 503, "{}")]);
     open_lan(&mut app)?;
     app.press("role:button[Biểu cảm]")?;
-    app.press("role:button[Sticker 🚀]")?;
+    app.press("role:button[Sticker 🥰]")?;
     app.wait_for("Chờ kết nối, sẽ tự gửi lại.")?;
     let unsent: serde_json::Value = serde_json::from_str(&storage.entries()["chat:unsent"]).unwrap();
-    assert_eq!((&unsent[0]["sticker"], &unsent[0]["body"]), (&"rocket".into(), &"🚀".into()));
+    assert_eq!((&unsent[0]["sticker"], &unsent[0]["body"]), (&"love".into(), &"🥰".into()));
     // It shows as its picture, not as the emoji.
-    assert_eq!(app.screen().count("text:🚀")?, 0);
+    assert_eq!(app.screen().count("text:🥰")?, 0);
     Ok(())
 }
 
@@ -123,12 +123,60 @@ fn the_panel_gives_way_to_the_keyboard() -> Result<(), String> {
     let mut app = start(true, &[LIST, FRIENDS, READ, HISTORY]);
     open_lan(&mut app)?;
     app.press("role:button[Biểu cảm]")?;
-    app.wait_for("role:button[Sticker 🚀]")?;
+    app.wait_for("role:button[Sticker 🥰]")?;
     app.type_text("text:Nhắn tin", "Alo")?;
-    app.wait_for_gone("role:button[Sticker 🚀]", SOON)?;
+    app.wait_for_gone("role:button[Sticker 🥰]", SOON)?;
     app.press("role:button[Biểu cảm]")?;
-    app.wait_for("role:button[Sticker 🚀]")?;
+    app.wait_for("role:button[Sticker 🥰]")?;
     app.back()?;
-    app.wait_for_gone("role:button[Sticker 🚀]", SOON)?;
+    app.wait_for_gone("role:button[Sticker 🥰]", SOON)?;
     app.wait_for("Khỏe không?")
+}
+
+#[test]
+fn a_sticker_held_shows_large_and_is_sent_from_there() -> Result<(), String> {
+    let storage = signed_in();
+    let mut app = launch(storage.clone(), &[LIST, FRIENDS, READ, HISTORY, LATER]);
+    open_lan(&mut app)?;
+    app.press("role:button[Biểu cảm]")?;
+    app.long_press("role:button[Sticker 🥰]")?;
+    app.wait_for("label:Sticker phóng to")?;
+    // It came with the app: there is no page of its pack.
+    assert_eq!(app.screen().count("role:button[Xem bộ sticker]")?, 0);
+    // Back closes it, not the panel.
+    app.back()?;
+    app.wait_for_gone("label:Sticker phóng to", SOON)?;
+    app.long_press("role:button[Sticker 🥰]")?;
+    assert!(!storage.entries().contains_key("chat:unsent"));
+    app.press("role:button[Gửi sticker]")?;
+    app.wait_for("Chờ kết nối, sẽ tự gửi lại.")?;
+    app.wait_for_gone("label:Sticker phóng to", SOON)?;
+    let unsent: serde_json::Value = serde_json::from_str(&storage.entries()["chat:unsent"]).unwrap();
+    assert_eq!((unsent.as_array().unwrap().len(), &unsent[0]["sticker"]), (1, &"love".into()));
+    Ok(())
+}
+
+#[test]
+fn an_emoji_that_is_written_brings_its_stickers() -> Result<(), String> {
+    let storage = signed_in();
+    let mut app = launch(storage.clone(), &[LIST, FRIENDS, READ, HISTORY, LATER]);
+    open_lan(&mut app)?;
+    app.type_text("text:Nhắn tin", "❤")?;
+    app.press("role:button[Sticker ❤️]")?;
+    app.wait_for("Chờ kết nối, sẽ tự gửi lại.")?;
+    let unsent: serde_json::Value = serde_json::from_str(&storage.entries()["chat:unsent"]).unwrap();
+    assert_eq!((unsent.as_array().unwrap().len(), &unsent[0]["sticker"]), (1, &"heart".into()));
+    // It went in the place of what was written.
+    app.wait_for_gone("role:button[Sticker ❤️]", SOON)?;
+    app.wait_for("text:Nhắn tin")
+}
+
+#[test]
+fn words_bring_no_stickers() -> Result<(), String> {
+    let mut app = start(true, &[LIST, FRIENDS, READ, HISTORY]);
+    open_lan(&mut app)?;
+    app.type_text("text:Nhắn tin", "❤")?;
+    app.wait_for("role:button[Sticker ❤️]")?;
+    app.type_text("text:❤", " em")?;
+    app.wait_for_gone("role:button[Sticker ❤️]", SOON)
 }

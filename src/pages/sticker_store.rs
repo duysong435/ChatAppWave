@@ -6,11 +6,16 @@ use std::time::Duration;
 use nsh_base::{button, theme};
 use nsh_core::{element::NavPage, prelude::*};
 
+use super::room::words;
 use crate::{
     icons,
     nav::{self, Route},
     report, session,
-    stickers::{Pack, pictures, shelf},
+    stickers::{
+        Pack,
+        credits::{self, Credit, License},
+        pictures, shelf,
+    },
     supabase::{
         ApiError,
         stickers::{self, PAGE, Which},
@@ -289,7 +294,8 @@ pub(crate) fn sticker_pack(pack: Pack) -> NavPage {
             .child(
                 (!mine && pack.author_id.is_some())
                     .then(|| view().items_center().child(ui::text_button("Báo cáo bộ này", report))),
-            ),
+            )
+            .child(credits::of(&pack).map(|credit| credit_card(credit, error))),
     ))
 }
 
@@ -313,4 +319,43 @@ fn progress(pack: Pack, has: Memo<bool>) -> impl IntoElement {
         )
         .otherwise(move || ui::hint(move || format!("Đang tải {}/{all}…", here.get().0)))
     })
+}
+
+/// Who made the pictures, and what they let others do with them.
+fn credit_card(credit: &'static Credit, error: Signal<Option<&'static str>>) -> impl IntoElement {
+    let whole = signal(false);
+    let (name, words) = match credit.license {
+        License::At(name, _) => (name, ""),
+        License::Whole(name, words) => (name, words),
+    };
+    let license = move || match credit.license {
+        License::At(_, address) => words::open(address.to_owned(), error),
+        License::Whole(..) => whole.update(|whole| *whole = !*whole),
+    };
+    view()
+        .gap_1()
+        .child(ui::hint(format!("{}. Giấy phép {name}. Wave đã cắt, đổi cỡ và nén lại hình.", credit.by)))
+        .child(
+            view()
+                .flex_row()
+                .gap_2()
+                .child(ui::text_button("Nguồn hình", move || words::open(credit.source.to_owned(), error)))
+                .child(ui::text_button("Giấy phép", license)),
+        )
+        .child(when(whole, move || ui::hint(flowing(words))))
+}
+
+/// A text whose lines were broken for a wider page, by paragraphs.
+fn flowing(words: &str) -> String {
+    let lines = words.lines().map(str::trim).collect::<Vec<_>>();
+    let paragraphs = lines.split(|line| line.is_empty()).filter(|lines| !lines.is_empty());
+    paragraphs.map(|lines| lines.join(" ")).collect::<Vec<_>>().join("\n\n")
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_license_flows_by_paragraphs() {
+        assert_eq!(super::flowing("\n  MIT\r\n\r\n\n  To use,\n  copy\n"), "MIT\n\nTo use, copy");
+    }
 }

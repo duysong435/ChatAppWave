@@ -29,6 +29,18 @@ const names = readdirSync(folder)
   .filter((file) => file.endsWith(".webp"))
   .map((file) => file.slice(0, -".webp".length));
 
+/** As `fetch`, and again when the connection fails: there are hundreds. */
+async function request(url, options) {
+  for (let tries = 1; ; tries++) {
+    try {
+      return await fetch(url, options);
+    } catch (error) {
+      if (tries === 6) throw error;
+      await new Promise((done) => setTimeout(done, tries * 1000));
+    }
+  }
+}
+
 /** Does `work` for each of `items`, 8 at a time. */
 async function each(items, work) {
   const left = [...items];
@@ -44,7 +56,7 @@ async function missing() {
   await each(names, async (name) => {
     // Not what a cache on the way remembers.
     const url = `${server}/storage/v1/object/public/stickers/${name}?check=${Date.now()}`;
-    const response = await fetch(url, { method: "HEAD" });
+    const response = await request(url, { method: "HEAD" });
     if (!response.ok) absent.push(name);
   });
   return absent.sort();
@@ -57,7 +69,7 @@ if (process.argv.includes("--check")) {
 }
 
 const project = new URL(server).hostname.split(".")[0];
-const answer = await fetch(`https://api.supabase.com/v1/projects/${project}/api-keys?reveal=true`, {
+const answer = await request(`https://api.supabase.com/v1/projects/${project}/api-keys?reveal=true`, {
   headers: { Authorization: `Bearer ${env.SUPABASE_ACCESS_TOKEN}` },
 });
 if (!answer.ok) {
@@ -75,7 +87,7 @@ const headers = key.startsWith("sb_") ? { apikey: key } : { apikey: key, Authori
 
 const failed = [];
 await each(names, async (name) => {
-  const response = await fetch(`${server}/storage/v1/object/stickers/${name}`, {
+  const response = await request(`${server}/storage/v1/object/stickers/${name}`, {
     method: "POST",
     // They never change under their name.
     headers: { ...headers, "Content-Type": "image/webp", "Cache-Control": "max-age=31536000", "x-upsert": "true" },

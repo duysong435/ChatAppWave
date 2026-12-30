@@ -4,6 +4,7 @@
 use nsh_base::{button, theme};
 use nsh_core::prelude::*;
 
+use super::packs::{self, Preview};
 use crate::{
     chat::{
         self,
@@ -12,12 +13,12 @@ use crate::{
     icons, media,
     nav::{self, Route},
     pages::chats::plain,
-    stickers::{Pack, Sticker, basic, own, pictures, shelf},
+    stickers::{Sticker, own},
     ui,
 };
 
 /// About a keyboard's.
-const HEIGHT: f32 = 270.0;
+pub(super) const HEIGHT: f32 = 270.0;
 const TILE: f32 = 68.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -88,6 +89,7 @@ pub(super) fn people(conversation: SharedString, draft: Signal<String>) -> impl 
 pub(super) fn emoji(
     tab: Signal<Tab>,
     error: Signal<Option<&'static str>>,
+    preview: Signal<Option<Preview>>,
     send: impl Fn(&'static str) + Clone + 'static,
     send_sticker: impl Fn(&Sticker) + Clone + 'static,
     send_own: impl Fn(&str) + Clone + 'static,
@@ -106,7 +108,7 @@ pub(super) fn emoji(
         )
         .child(dynamic(move || match tab.get() {
             Tab::Own => own_pictures(error, send_own.clone()).into_element(),
-            Tab::Stickers => packs(send_sticker.clone()).into_element(),
+            Tab::Stickers => packs::packs(preview, send_sticker.clone()).into_element(),
             Tab::Emoji => faces(send.clone()).into_element(),
         }));
     view().pb_safe_area_plus(px(10.0)).child(card)
@@ -204,104 +206,6 @@ fn own_picture(id: String, error: Signal<Option<&'static str>>, send: impl Fn(&s
                 move || image(move || path.get().unwrap_or_default()).size(px(TILE)),
             )),
         )
-}
-
-/// The stickers sent last or a pack, under the way to each of them.
-fn packs(send: impl Fn(&Sticker) + Clone + 'static) -> impl IntoElement {
-    // Another device may have added some.
-    spawn(async {
-        if let Err(problem) = shelf::refresh().await {
-            log::warn!("the packs at hand may be old: {problem:?}");
-        }
-    });
-    // The id of a pack; none: those sent last.
-    let shown = signal(untracked(shelf::recent).is_empty().then(|| basic::ID.to_owned()));
-    let strip = scroll().horizontal().flex_1().keyboard_taps(KeyboardTaps::Handled).child(
-        view()
-            .flex_row()
-            .gap_1()
-            .child(when(
-                || !shelf::recent().is_empty(),
-                move || {
-                    let clock = ui::icon(icons::CLOCK, 24.0).text_color(move || theme().muted_foreground);
-                    shelf_button("Gần đây", shown, None, clock)
-                },
-            ))
-            .child(each(
-                || std::iter::once(basic::pack()).chain(shelf::packs()).collect::<Vec<_>>(),
-                |pack: &Pack| pack.id.clone(),
-                move |pack, _| {
-                    let pack = pack.get_untracked();
-                    let first = pack.stickers.first().map(|sticker| pictures::picture(&sticker.id, 28.0));
-                    shelf_button(pack.title, shown, Some(pack.id), view().child(first))
-                },
-            )),
-    );
-    // A pack that was taken away meanwhile leaves its place to the first.
-    let chosen = computed(move || {
-        let id = shown.get()?;
-        Some(shelf::packs().into_iter().find(|pack| pack.id == id).unwrap_or_else(basic::pack))
-    });
-    let store = button()
-        .accessibility_label("Kho sticker")
-        .on_press(|| nav::push(Route::StickerStore))
-        .size(px(44.0))
-        .items_center()
-        .justify_center()
-        .active(|s| s.opacity(0.5))
-        .child(ui::icon(icons::STOREFRONT, 24.0).text_color(move || theme().primary));
-    view()
-        .h(px(HEIGHT))
-        .child(view().flex_row().items_center().gap_1().px_3().pt_2().child(strip).child(store))
-        .child(dynamic(move || {
-            // Those sent last do not move under the finger that sends them.
-            let stickers = match chosen.get() {
-                Some(pack) => pack.stickers,
-                None => untracked(shelf::recent),
-            };
-            let pictures = stickers.into_iter().map(|sticker| {
-                let send = send.clone();
-                let picture = pictures::picture(&sticker.id, TILE);
-                button()
-                    .accessibility_label(sticker.label())
-                    .on_press(move || {
-                        shelf::sent(&sticker);
-                        send(&sticker);
-                    })
-                    .p(px(6.0))
-                    .active(|s| s.opacity(0.5))
-                    .child(picture)
-                    .into_element()
-            });
-            scroll()
-                .flex_1()
-                .keyboard_taps(KeyboardTaps::Handled)
-                .child(view().flex_row().flex_wrap().justify_center().py_2().children(pictures.collect::<Vec<_>>()))
-        }))
-}
-
-/// Shows a pack, or the stickers sent last, in the panel.
-fn shelf_button(
-    label: impl Into<SharedString>,
-    shown: Signal<Option<String>>,
-    of: Option<String>,
-    picture: impl IntoElement,
-) -> impl IntoElement {
-    let label = label.into();
-    let to = of.clone();
-    let chosen = computed(move || shown.with(|shown| *shown == of));
-    button()
-        .accessibility_label(move || {
-            Some(if chosen.get() { format!("{label}, đang chọn").into() } else { label.clone() })
-        })
-        .on_press(move || shown.set(to.clone()))
-        .size(px(44.0))
-        .rounded(px(14.0))
-        .items_center()
-        .justify_center()
-        .bg(move || if chosen.get() { theme().accent } else { AdaptiveColor::TRANSPARENT })
-        .active(|s| s.opacity(0.5))
-        .child(picture)
 }
 
 fn faces(send: impl Fn(&'static str) + Clone + 'static) -> impl IntoElement {

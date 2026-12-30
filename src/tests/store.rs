@@ -192,7 +192,7 @@ fn a_pack_that_is_taken_away_leaves_the_panel() -> Result<(), String> {
     app.press("role:button[Bỏ bộ Ăn uống]")?;
     app.wait_for("Bạn chưa tải bộ nào. Bộ đã tải hiện trong bảng sticker khi nhắn tin.")?;
     app.back()?;
-    app.wait_for("role:button[Sticker 🚀]")?;
+    app.wait_for("role:button[Sticker 🥰]")?;
     app.wait_for_gone("role:button[Ăn uống]", SOON)
 }
 
@@ -394,5 +394,54 @@ fn signing_out_forgets_the_packs() -> Result<(), String> {
     shop.app.wait_for("role:button[Đăng nhập]")?;
     assert!(!storage.entries().contains_key("stickers"));
     assert_eq!(shop.pictures(), 0);
+    Ok(())
+}
+
+#[test]
+fn all_packs_are_in_one_list_that_the_strip_follows() -> Result<(), String> {
+    let mut shop = shop(signed_in(), Store::new(), &[]);
+    shop.enter()?;
+    shop.app.press("role:button[Tải bộ Động vật]")?;
+    shop.app.wait_for("role:button[Bỏ bộ Động vật]")?;
+    shop.app.press("role:button[Tải bộ Ăn uống]")?;
+    shop.app.wait_for("role:button[Bỏ bộ Ăn uống]")?;
+    shop.app.back()?;
+    let app = &mut shop.app;
+    app.wait_for("role:button[Cơ bản, đang chọn]")?;
+    app.wait_for("text:Cơ bản")?;
+    app.press("role:button[Động vật]")?;
+    // It and the one after it, each under its name; the last ones cannot come to the top.
+    app.wait_for("role:button[Động vật, đang chọn]")?;
+    app.wait_for("text:Động vật")?;
+    app.wait_for("role:button[Sticker 🦊]")?;
+    app.wait_for("text:Ăn uống")?;
+    app.press("role:button[Cơ bản]")?;
+    app.wait_for("role:button[Cơ bản, đang chọn]")?;
+    app.wait_for("role:button[Sticker 🥰]")?;
+
+    app.press("role:button[Ăn uống]")?;
+    app.long_press("role:button[Sticker 🍕]")?;
+    app.press("role:button[Xem bộ sticker]")?;
+    app.wait_for("role:button[Bỏ khỏi bảng sticker]")?;
+    app.wait_for("text:Ăn uống")
+}
+
+#[test]
+fn a_pack_of_wave_says_who_made_its_pictures() -> Result<(), String> {
+    let mut store = Store::new();
+    store.packs.push(pack("00000000-0000-4000-8000-000000000017", "Hội tí hon má hồng", None, &[("fox", "🦊")]));
+    let mut shop = shop(signed_in(), store, &[]);
+    shop.enter()?;
+    let app = &mut shop.app;
+    app.press("role:button[Bộ Hội tí hon má hồng]")?;
+    app.wait_for("text:react-kawaii của Elizabet, tức Miuki Miu. Giấy phép MIT. Wave đã cắt, đổi cỡ và nén lại hình.")?;
+    app.wait_for("role:button[Nguồn hình]")?;
+    app.press("role:button[Giấy phép]")?;
+    app.wait_until("the license", SOON, |screen| screen.texts().iter().any(|text| text.contains("Permission is hereby granted")))?;
+    app.back()?;
+    // A user's says who shared it, and no more.
+    app.press("role:button[Bộ Mèo của Lan]")?;
+    app.wait_for("role:button[Báo cáo bộ này]")?;
+    assert_eq!(app.screen().count("role:button[Nguồn hình]")?, 0);
     Ok(())
 }

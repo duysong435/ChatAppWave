@@ -3,6 +3,7 @@
 mod actions;
 pub(super) mod attachment;
 mod compose;
+mod packs;
 mod panel;
 mod poll;
 pub(super) mod words;

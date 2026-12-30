@@ -4,6 +4,7 @@
 //! lists, notifications and apps that cannot show the picture (`pictures`).
 
 pub(crate) mod basic;
+pub(crate) mod credits;
 pub(crate) mod make;
 pub(crate) mod own;
 pub(crate) mod pictures;

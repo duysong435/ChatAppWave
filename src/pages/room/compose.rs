@@ -12,12 +12,13 @@ use nsh_core::{
     time::unix_ms,
 };
 
-use super::panel;
+use super::{packs, panel};
 use crate::{
     chat, icons,
     look::Look,
     media::{self, recorder},
     nav::{self, Route},
+    stickers::{Sticker, shelf},
     supabase::db::Kind,
     ui,
 };
@@ -77,7 +78,17 @@ fn write_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
     let busy = signal(false);
     let emoji = signal(false);
     let tab = signal(panel::Tab::Stickers);
+    let preview = signal(None);
     let (named_in, sent_to) = (conversation.clone(), conversation.clone());
+    let send_sticker = {
+        let conversation = conversation.clone();
+        move |sticker: &Sticker| {
+            shelf::sent(sticker);
+            chat::send_sticker(&conversation, sticker, reply.get_untracked());
+            reply.set(None);
+        }
+    };
+    let (suggested, large) = (send_sticker.clone(), send_sticker.clone());
     let written = computed(move || draft.with(|draft| !draft.trim().is_empty()));
     let submit = {
         let conversation = conversation.clone();
@@ -149,6 +160,11 @@ fn write_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
     let panel = move || emoji.get() && editing.with(Option::is_none);
     view()
         .child(when(is_group, move || panel::people(named_in.clone(), draft)))
+        .child(when(
+            move || editing.with(Option::is_none),
+            move || packs::suggested(draft, preview, suggested.clone()),
+        ))
+        .child(packs::large(preview, large))
         // The panel under it is what keeps off the edge of the screen then.
         .child(ui::floating(line).style_when(panel, |s| s.pb(px(0.0))))
         .child(when(
@@ -164,18 +180,16 @@ fn write_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
                     }
                     here
                 });
-                let (to, own_to) = (conversation.clone(), conversation.clone());
+                let own_to = conversation.clone();
                 panel::emoji(
                     tab,
                     error,
+                    preview,
                     move |emoji| {
                         chat::send(&conversation, emoji, reply.get_untracked());
                         reply.set(None);
                     },
-                    move |sticker| {
-                        chat::send_sticker(&to, sticker, reply.get_untracked());
-                        reply.set(None);
-                    },
+                    send_sticker.clone(),
                     move |id| {
                         chat::send_own_sticker(&own_to, id, reply.get_untracked());
                         reply.set(None);

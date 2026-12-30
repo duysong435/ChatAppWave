@@ -313,7 +313,7 @@ fn reactions(
     row
 }
 
-fn action(label: &'static str, destroys: bool, on_press: impl Fn() + 'static) -> AnyElement {
+pub(super) fn action(label: &'static str, destroys: bool, on_press: impl Fn() + 'static) -> AnyElement {
     button()
         .on_press(on_press)
         .h(px(ACTION))
