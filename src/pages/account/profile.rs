@@ -1,4 +1,4 @@
-//! Changing the user's own picture, name, words about them and phone number.
+//! Changing the user's own picture, names, words about them and phone number.
 
 use nsh_core::{
     element::NavPage,
@@ -9,7 +9,9 @@ use nsh_core::{
 
 use super::me;
 use crate::{
-    about, chat, people, phone, session,
+    about, chat,
+    pages::auth::{BAD_USERNAME, valid_username},
+    people, phone, session,
     supabase::{
         ApiError, db, phones,
         storage::{self, Bucket},
@@ -25,6 +27,8 @@ const BIO_LENGTH: u32 = 150;
 
 pub(crate) fn profile() -> NavPage {
     let name = signal(untracked(me::name));
+    // Not changed until known, as `bio`.
+    let username = signal(untracked(me::username));
     // As the server has it; `None` until known, and then it is not changed.
     let bio_saved = computed(|| about::of(&session::user_id()).map(|about| about.bio));
     let bio = signal(bio_saved.get_untracked().unwrap_or_default());
@@ -39,6 +43,7 @@ pub(crate) fn profile() -> NavPage {
         ui::attempt(busy, error, async move {
             me::refresh().await?;
             let _ = name.try_set(untracked(me::name));
+            let _ = username.try_set(untracked(me::username));
             Ok(())
         });
     }
@@ -69,11 +74,23 @@ pub(crate) fn profile() -> NavPage {
             error.set(Some("Số điện thoại không đúng. Ví dụ: 0912 345 678."));
             return;
         }
+        let known = untracked(me::username);
+        let found_by = username.with_untracked(|name| name.trim().to_lowercase());
+        let renamed = !known.is_empty() && found_by != known;
+        if renamed && !valid_username(&found_by) {
+            error.set(Some(BAD_USERNAME));
+            return;
+        }
         let before = phone_saved.get_untracked();
         let words = bio.with_untracked(|bio| bio.trim().to_owned());
         let new_words = bio_saved.with_untracked(|before| before.as_ref().is_some_and(|before| *before != words));
         ui::attempt(busy, error, async move {
             let token = session::token().await?;
+            // First: another may have it.
+            if renamed {
+                db::set_username(&token, &found_by).await?;
+                let _ = username.try_set(found_by);
+            }
             db::rename_self(&token, &session::user_id(), name.get_untracked().trim()).await?;
             if new_words {
                 about::set_bio(&words).await?;
@@ -108,6 +125,23 @@ pub(crate) fn profile() -> NavPage {
             )
             .child(ui::section("Tên hiển thị"))
             .child(ui::field("Tên hiển thị", name).max_length(50_u32))
+            .child(when(
+                || !me::username().is_empty(),
+                move || {
+                    view()
+                        .gap_3()
+                        .child(ui::section("Tên người dùng"))
+                        .child(
+                            ui::field("Tên người dùng", username)
+                                .auto_capitalize(AutoCapitalize::None)
+                                .auto_correct(false)
+                                .max_length(20_u32),
+                        )
+                        .child(ui::hint(
+                            "Người khác tìm bạn bằng tên này. Đổi tên thì mã QR và link cũ của bạn hết dùng được.",
+                        ))
+                },
+            ))
             .child(when(
                 move || bio_saved.with(Option::is_some),
                 move || {

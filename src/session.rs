@@ -6,7 +6,7 @@ use std::time::Duration;
 use nsh_core::{prelude::*, storage::Storage, time::unix_ms};
 
 use crate::{
-    about, call, chat, lock, nav, people, posts, push, quiet,
+    about, call, chat, google, lock, nav, people, posts, push, quiet,
     supabase::{
         ApiError,
         auth::{self, Session},
@@ -124,14 +124,35 @@ pub(crate) async fn confirm_password(password: &str) -> Result<String, ApiError>
         }
         other => other,
     })?;
-    if !signed_in() {
+    replace(session, &old).await
+}
+
+/// As [`confirm_password`], for an account without one: `session` is new, and
+/// from Google.
+pub(crate) async fn confirm_google(session: Session) -> Result<(), ApiError> {
+    if session.user_id != untracked(user_id) {
+        let _ = auth::sign_out(&session.access_token).await;
+        return Err(ApiError::Refused { status: 400, code: "other_google_account".to_owned() });
+    }
+    let old = token().await?;
+    replace(session, &old).await.map(drop)
+}
+
+/// `session` takes the place of the one `old` is of; its token.
+async fn replace(session: Session, old: &str) -> Result<String, ApiError> {
+    if !untracked(signed_in) {
         return Err(ApiError::Network);
     }
     let token = session.access_token.clone();
     begin(session);
     global::<Generation>().update(|generation| generation.0 += 1);
-    let _ = auth::sign_out(&old).await;
+    let _ = auth::sign_out(old).await;
     Ok(token)
+}
+
+/// Ends a session that nobody used.
+pub(crate) fn drop_on_server(session: Session) {
+    say_goodbye(Farewell { token: Some(session.access_token), device: None });
 }
 
 /// Drops the session of an account that is no more.
@@ -150,10 +171,7 @@ pub(crate) fn ended_elsewhere(token: &str) {
 /// `token` is of a session the server is still to end.
 fn clear(token: Option<String>) {
     Storage::remove_item(KEY);
-    let farewell = Farewell { token, device: push::leave() };
-    if let Some(farewells) = global::<Farewells>().with_untracked(|farewells| farewells.0.clone()) {
-        let _ = farewells.try_send(farewell);
-    }
+    say_goodbye(Farewell { token, device: push::leave() });
     batch(|| {
         state().set(State(None));
         nav::truncate(0);
@@ -164,7 +182,14 @@ fn clear(token: Option<String>) {
         quiet::reset();
         call::reset();
         lock::reset();
+        google::forget();
     });
+}
+
+fn say_goodbye(farewell: Farewell) {
+    if let Some(farewells) = global::<Farewells>().with_untracked(|farewells| farewells.0.clone()) {
+        let _ = farewells.try_send(farewell);
+    }
 }
 
 fn save(session: &Session) {

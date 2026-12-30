@@ -497,6 +497,11 @@ pub(crate) async fn rename_self(token: &str, user_id: &str, name: &str) -> Resul
     http::change("PATCH", &path, token, &json!({ "display_name": name })).await
 }
 
+/// Another username, by which others find the user.
+pub(crate) async fn set_username(token: &str, username: &str) -> Result<(), ApiError> {
+    call(token, "set_username", json!({ "p_username": username })).await
+}
+
 /// Shows the picture at `path` in `avatars`, or none.
 pub(crate) async fn set_picture(token: &str, user_id: &str, path: Option<&str>) -> Result<(), ApiError> {
     let address = format!("/rest/v1/profiles?id=eq.{user_id}");

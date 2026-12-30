@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::http::{self, ApiError};
-use crate::phone;
+use crate::{google, phone};
 
 /// What an account is known by to the server.
 #[derive(Clone, Debug, PartialEq)]
@@ -75,15 +75,14 @@ impl From<TokenResponse> for Session {
     }
 }
 
-/// Makes an account: `username` is unique, `display_name` any name. `None`: the
-/// user must confirm the address or the number first.
+/// Makes an account. The server makes its username of `display_name`. `None`:
+/// the user must confirm the address or the number first.
 pub(crate) async fn sign_up(
     login: &Login,
     password: &str,
-    username: &str,
     display_name: &str,
 ) -> Result<Option<Session>, ApiError> {
-    let data = json!({ "username": username, "display_name": display_name });
+    let data = json!({ "display_name": display_name });
     let body = login.with(json!({ "password": password, "data": data }));
     let response: Value = http::post("/auth/v1/signup", None, &body).await?;
     if response.get("access_token").is_none() {
@@ -106,6 +105,39 @@ pub(crate) async fn refresh(refresh_token: &str) -> Result<Session, ApiError> {
     let response: TokenResponse =
         http::post("/auth/v1/token?grant_type=refresh_token", None, &body).await?;
     Ok(response.into())
+}
+
+/// Whether the server lets people in with Google.
+pub(crate) async fn has_google() -> Result<bool, ApiError> {
+    let settings: Value = http::get_open("/auth/v1/settings").await?;
+    Ok(settings["external"]["google"].as_bool().unwrap_or(false))
+}
+
+/// The address of Google's page, which leads to `back` with a code. `challenge`:
+/// the hash of what [`exchange`] gives. `email`: the account expected, else the
+/// user chooses one.
+pub(crate) fn google_page(back: &str, challenge: &str, email: Option<&str>) -> String {
+    let who = email.map_or_else(
+        || "prompt=select_account".to_owned(),
+        |email| format!("login_hint={}", google::in_address(email)),
+    );
+    http::url(&format!(
+        "/auth/v1/authorize?provider=google&redirect_to={}&code_challenge={challenge}&code_challenge_method=s256&{who}",
+        google::in_address(back)
+    ))
+}
+
+/// The session for the code Google's page led back with, which works once.
+pub(crate) async fn exchange(code: &str, secret: &str) -> Result<Session, ApiError> {
+    let body = json!({ "auth_code": code, "code_verifier": secret });
+    let response: TokenResponse = http::post("/auth/v1/token?grant_type=pkce", None, &body).await?;
+    Ok(response.into())
+}
+
+/// Whether the account has a password: one made with Google has none until the
+/// user sets it.
+pub(crate) async fn has_password(token: &str) -> Result<bool, ApiError> {
+    http::post("/rest/v1/rpc/has_password", Some(token), &json!({})).await
 }
 
 /// What the user signs in with.
@@ -165,7 +197,14 @@ pub(crate) async fn resend_code(phone: &str) -> Result<(), ApiError> {
     http::post_text("/auth/v1/resend", None, &json!({ "type": "sms", "phone": phone })).await.map(drop)
 }
 
-/// The names of an account whose number was confirmed just now.
+/// The shown name of an account whose number was confirmed just now. The server
+/// makes a username of it.
+pub(crate) async fn name_sign_up(token: &str, display_name: &str) -> Result<(), ApiError> {
+    let body = json!({ "p_username": null, "p_display_name": display_name });
+    http::post_text("/rest/v1/rpc/finish_sign_up", Some(token), &body).await.map(drop)
+}
+
+/// The names of an account that came from Google.
 pub(crate) async fn finish_sign_up(token: &str, username: &str, display_name: &str) -> Result<(), ApiError> {
     let body = json!({ "p_username": username, "p_display_name": display_name });
     http::post_text("/rest/v1/rpc/finish_sign_up", Some(token), &body).await.map(drop)

@@ -51,6 +51,26 @@ Xem trước liên kết cần thêm: `supabase functions deploy link-preview --
 
 Cần SMTP riêng: Supabase chỉ gửi email mặc định cho thành viên của project. Điền `SMTP_*` và `SUPABASE_ACCESS_TOKEN` trong `.env` rồi chạy `node supabase/setup-email.mjs`. Script cài SMTP và mẫu email có mã.
 
+## Tên người dùng
+
+Người đăng ký bằng email hoặc số điện thoại chỉ nhập tên hiển thị. Server tạo tên người dùng từ đó (`private.username_for`): bỏ dấu và khoảng trắng, "Nguyễn Văn A" thành `nguyenvana`; trùng hoặc quá ngắn thì thêm số. Đổi sau ở tab Tài khoản → Sửa hồ sơ (RPC `set_username`): 3-20 ký tự gồm a-z, 0-9 và _, không trùng người khác. Đổi xong thì tên cũ trống, người khác lấy được, và mã QR, link cũ hết dùng được. App bản cũ gửi sẵn tên người dùng thì server vẫn nhận.
+
+App bản mới cần migration `20261230230000_usernames.sql`: chạy nó trước khi phát hành app, nếu không thì không đăng ký được.
+
+## Đăng ký bằng Google
+
+Nút "Tiếp tục với Google" ở trang đăng nhập mở trang của Google trong trình duyệt rồi quay về app bằng `chatwave://auth` (`src/google.rs`, OAuth với PKCE). Người mới chọn tên người dùng (có gợi ý từ tên Google) rồi vào app; người đã có tài khoản vào thẳng. Nút chỉ hiện khi server đã bật Google.
+
+Bật lần đầu:
+
+1. [Google Cloud Console](https://console.cloud.google.com/auth/clients): điền Branding và Audience (External; thêm `supabase.co` vào Authorized domains), rồi tạo OAuth client loại **Web application** với Authorized redirect URI là `https://<project ref>.supabase.co/auth/v1/callback`. Phạm vi mặc định (tên, email) là đủ. Client secret chỉ hiện một lần lúc tạo. App chỉ xin tên và email thì ai cũng đăng nhập được ngay cả khi còn ở chế độ Testing; phát hành thật thì bấm **Publish app**, cần link trang chủ và chính sách quyền riêng tư. Tải logo lên là Google bắt xác minh thương hiệu.
+2. Điền `GOOGLE_CLIENT_ID` và `GOOGLE_CLIENT_SECRET` trong `.env`. Hai giá trị này không được biên dịch vào app.
+3. Chạy migration `20261230190000_google.sql`, rồi `node supabase/setup-google.mjs --check` và `node supabase/setup-google.mjs`. Tắt: thêm `--off`.
+
+- Trang của Google ghi tên miền `….supabase.co`. Muốn hiện tên miền riêng thì cần Custom Domain của Supabase (trả phí).
+- Email Google trùng với một tài khoản có sẵn thì vào chính tài khoản đó. Server không bắt xác nhận email khi đăng ký bằng mật khẩu, nên người đăng ký trước có thể không phải chủ email: khi Google xác nhận chủ thật, mật khẩu, số điện thoại đăng nhập và mọi phiên cũ của tài khoản bị xóa.
+- Tài khoản tạo bằng Google chưa có mật khẩu. Trang Tài khoản cho xác nhận bằng Google để tạo mật khẩu hoặc xóa tài khoản; tạo mật khẩu rồi thì đăng nhập được bằng cả hai cách.
+
 ## Đăng ký bằng số điện thoại
 
 Ô đăng nhập nhận email hoặc số điện thoại; số viết không có mã nước là số Việt Nam (`src/phone.rs`). Đăng ký bằng số: nhập mã trong SMS rồi vào app, từ đó đăng nhập bằng số và mật khẩu, không tốn SMS nữa. Quên mật khẩu cũng dùng mã SMS.
@@ -170,6 +190,7 @@ Khóa một tài khoản: dashboard → Authentication → Users → Ban user. G
 | `src/chat/drafts.rs`, `src/chat/expiry.rs` | Bản nháp; bỏ tin đã tự xóa |
 | `src/chat/words.rs`, `src/chat/later.rs` | Nhắc tên và liên kết trong tin; tin hẹn giờ |
 | `src/preview.rs`, `supabase/functions/link-preview/` | Xem trước liên kết |
+| `src/google.rs`, `src/google/` | Đăng nhập bằng Google: mở trình duyệt, nhận link quay về |
 | `src/push.rs`, `src/push/android.rs` | Đăng ký thiết bị, mở phòng từ thông báo |
 | `src/sounds.rs`, `src/sounds/`, `android/make-sounds.mjs` | Âm thanh tin nhắn và cuộc gọi: lựa chọn, tạo file âm |
 | `supabase/functions/push/` | Gửi thông báo qua Firebase |
@@ -198,4 +219,4 @@ Khóa một tài khoản: dashboard → Authentication → Users → Ban user. G
 - Mọi quy tắc trên do database giữ (RLS và RPC), không phải do app.
 - File gửi tối đa 25 MB, chỉ người đọc được tin nhắn mới tải được. Ảnh đại diện tối đa 2 MB, công khai với ai có đường dẫn.
 - Tin chưa gửi được lưu trên máy và tự gửi lại đúng thứ tự khi có mạng. Đăng xuất xóa hết dữ liệu trên máy.
-- Xóa tài khoản cần vừa nhập mật khẩu (10 phút), và xóa luôn mọi tin nhắn người đó đã gửi.
+- Xóa tài khoản cần vừa nhập mật khẩu hoặc vừa xác nhận bằng Google (10 phút), và xóa luôn mọi tin nhắn người đó đã gửi.

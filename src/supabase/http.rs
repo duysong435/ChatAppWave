@@ -48,13 +48,22 @@ impl ApiError {
                 ("over_sms_send_rate_limit", _) => "Vừa gửi mã rồi. Đợi một phút rồi thử lại.",
                 ("wrong_password", _) => "Mật khẩu hiện tại không đúng.",
                 ("same_password", _) => "Mật khẩu mới phải khác mật khẩu cũ.",
-                ("CW007", _) => "Nhập lại mật khẩu rồi thử lại.",
+                ("CW007", _) => "Xác nhận lại đó là bạn rồi thử lại.",
                 ("otp_expired", _) => "Mã không đúng hoặc đã hết hạn.",
                 // Without an SMTP server of its own, Supabase sends e-mail
                 // only to the project's team.
                 ("email_address_not_authorized", _) => "Máy chủ chưa gửi được email cho địa chỉ này.",
                 ("weak_password", _) => "Mật khẩu quá yếu.",
                 ("email_address_invalid" | "validation_failed", _) => "Email hoặc số điện thoại không hợp lệ.",
+                ("google_denied", _) => "Bạn chưa cho phép đăng nhập bằng Google.",
+                ("other_google_account", _) => "Đó là tài khoản Google khác. Chọn đúng tài khoản bạn đang dùng.",
+                ("no_browser", _) => "Máy không có trình duyệt để mở trang của Google.",
+                ("user_banned", _) => "Tài khoản này đã bị khóa.",
+                (
+                    "google_failed" | "bad_code_verifier" | "flow_state_not_found" | "flow_state_expired"
+                    | "bad_oauth_state" | "bad_oauth_callback" | "provider_disabled" | "unexpected_failure",
+                    _,
+                ) => "Đăng nhập bằng Google không thành công. Thử lại.",
                 ("signup_disabled", _) => "Máy chủ đang tắt đăng ký.",
                 // The profile trigger refused it: the username is taken.
                 ("23505", 500) => "Tên người dùng đã có người dùng.",
@@ -95,6 +104,11 @@ impl ApiError {
 
 pub(super) async fn get<T: DeserializeOwned>(path: &str, token: &str) -> Result<T, ApiError> {
     decode(&send("GET", path, Some(token), None).await?)
+}
+
+/// A GET of what anybody may see.
+pub(super) async fn get_open<T: DeserializeOwned>(path: &str) -> Result<T, ApiError> {
+    decode(&send("GET", path, None, None).await?)
 }
 
 pub(super) async fn post<T: DeserializeOwned>(

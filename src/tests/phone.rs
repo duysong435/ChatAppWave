@@ -13,7 +13,6 @@ fn sign_up(app: &mut Headless) -> Result<(), String> {
     app.press("Chưa có tài khoản")?;
     app.type_text(LOGIN, "091 234 5678")?;
     app.type_text("text:Tên hiển thị (ví dụ: Nguyễn Văn A)", "Nguyễn Văn A")?;
-    app.type_text("text:Tên người dùng (để bạn bè tìm)", "nguyenvana")?;
     app.type_text("text:Mật khẩu", "matkhau123")?;
     app.press("role:button[Tạo tài khoản]")
 }
@@ -51,7 +50,8 @@ fn an_account_is_made_with_a_number_and_its_code() -> Result<(), String> {
     assert!(sent(&network, "/verify").contains(r#""type":"sms""#));
     // Not those of whoever tried the number before.
     assert!(sent(&network, "/auth/v1/user").contains("matkhau123"));
-    assert!(sent(&network, "/finish_sign_up").contains("nguyenvana"));
+    let named = sent(&network, "/finish_sign_up");
+    assert!(named.contains("Nguyễn Văn A") && named.contains(r#""p_username":null"#), "{named}");
     Ok(())
 }
 
@@ -69,17 +69,15 @@ fn a_wrong_code_can_be_sent_again() -> Result<(), String> {
 }
 
 #[test]
-fn a_username_taken_meanwhile_is_asked_for_again() -> Result<(), String> {
-    let taken = ("POST /rest/v1/rpc/finish_sign_up", 400, r#"{"code":"CW017"}"#);
-    let (mut app, network) = against(&[SENT, VERIFIED, PASSWORD, taken]);
+fn a_code_is_not_used_twice_when_the_rest_fails() -> Result<(), String> {
+    let fails = ("POST /rest/v1/rpc/finish_sign_up", 503, "{}");
+    let (mut app, network) = against(&[SENT, VERIFIED, PASSWORD, fails]);
     sign_up(&mut app)?;
     confirm(&mut app)?;
-    app.wait_for("Tên người dùng đã có người dùng. Chọn tên khác.")?;
-    app.type_text("text:Tên người dùng khác", "vana2")?;
+    let named = |network: &StubNetwork| network.requests().iter().filter(|r| r.url.ends_with("/finish_sign_up")).count();
+    app.wait_until("the name is sent", SOON, |_| named(&network) == 1)?;
     app.press("role:button[Xác nhận]")?;
-    app.wait_for("Tên người dùng đã có người dùng. Chọn tên khác.")?;
-    assert!(sent(&network, "/finish_sign_up").contains("vana2"));
-    // The code works once.
+    app.wait_until("it is sent again", SOON, |_| named(&network) == 2)?;
     assert_eq!(network.requests().iter().filter(|request| request.url.ends_with("/verify")).count(), 1);
     Ok(())
 }
@@ -100,14 +98,6 @@ fn a_server_without_sms_says_so() -> Result<(), String> {
     let mut app = start(false, &[("POST /auth/v1/signup", 400, r#"{"error_code":"phone_provider_disabled"}"#)]);
     sign_up(&mut app)?;
     app.wait_for("Máy chủ chưa bật đăng ký bằng số điện thoại.")
-}
-
-#[test]
-fn a_username_that_is_taken_is_said_before_the_code() -> Result<(), String> {
-    let taken = ("POST /auth/v1/signup", 500, r#"{"code":"23505","message":"the username is taken"}"#);
-    let mut app = start(false, &[taken]);
-    sign_up(&mut app)?;
-    app.wait_for("Tên người dùng đã có người dùng.")
 }
 
 #[test]
@@ -145,7 +135,7 @@ fn a_change_of_password_signs_in_with_the_number() -> Result<(), String> {
     app.wait_for("text:+84912345678")?;
     app.type_text("text:Mật khẩu mới", "matkhaumoi1")?;
     app.press("role:button[Đổi mật khẩu]")?;
-    app.wait_for("Đã đổi mật khẩu.")?;
+    app.wait_for("Đã lưu mật khẩu mới.")?;
     assert!(sent(&network, "/token?grant_type=password").contains(r#""phone":"+84912345678""#));
     Ok(())
 }

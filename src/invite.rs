@@ -6,7 +6,7 @@ use nsh_core::prelude::*;
 use qrcodegen::{QrCode, QrCodeEcc};
 
 use crate::{
-    config,
+    config, google,
     nav::{self, Route},
 };
 
@@ -63,13 +63,13 @@ pub(crate) fn open(link: &str) -> bool {
     leads
 }
 
-/// Opens what links from outside lead to, while its owner lives; one from
-/// before waits for it.
+/// Opens what links from outside lead to, as long as the app runs. The page of
+/// one that comes while nobody is signed in shows once somebody is.
 pub(crate) fn run() {
     spawn(async {
         loop {
             let link = next_url_scheme_open().await;
-            if !open(&link) {
+            if !google::came_back(&link) && !open(&link) {
                 log::warn!("a link leads nowhere");
             }
         }

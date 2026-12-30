@@ -7,6 +7,7 @@ mod chat;
 mod config;
 mod contacts;
 mod devices;
+mod google;
 mod icons;
 mod invite;
 mod lock;
@@ -50,6 +51,7 @@ pub fn App() -> impl IntoElement {
     session::restore();
     lock::restore();
     session::run_farewells();
+    invite::run();
     let content = || {
         let body = if config::configured() {
             when(session::signed_in, || signed_in().flex_1())
@@ -79,7 +81,6 @@ fn SignedIn() -> impl IntoElement {
     devices::run();
     call::run();
     share::run();
-    invite::run();
     lock::run();
     // Covered is not enough: a screen reader would still read the pages.
     let pages = view().flex_1().style_when(lock::locked, |s| s.invisible()).child(pages_stack());

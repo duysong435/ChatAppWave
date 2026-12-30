@@ -12,6 +12,7 @@ use nsh_core::{
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::{DialogAnswer, DragOptions, Headless, MemoryStorage, StubNetwork, StubResponse};
 
+mod google;
 mod invites;
 mod lock;
 mod nearby;
@@ -22,6 +23,7 @@ mod safety;
 mod sounds;
 mod stickers;
 mod strangers;
+mod usernames;
 mod videos;
 
 const SOON: Duration = Duration::from_secs(5);
@@ -168,24 +170,11 @@ fn a_wrong_password_is_explained() -> Result<(), String> {
 }
 
 #[test]
-fn a_bad_username_is_not_sent() -> Result<(), String> {
-    let mut app = start(false, &[]);
-    app.press("Chưa có tài khoản")?;
-    app.type_text("text:Email hoặc số điện thoại", "a@b.vn")?;
-    app.type_text("text:Tên hiển thị (ví dụ: Nguyễn Văn A)", "Nguyễn Văn A")?;
-    app.type_text("text:Tên người dùng (để bạn bè tìm)", "x y")?;
-    app.type_text("text:Mật khẩu", "matkhau123")?;
-    app.press("role:button[Tạo tài khoản]")?;
-    app.wait_for("text:Tên người dùng: 3-20 ký tự, chỉ gồm a-z, 0-9 và _.")
-}
-
-#[test]
 fn a_new_account_needs_a_name_to_show() -> Result<(), String> {
     let token = r#"{"access_token":"t","refresh_token":"r","expires_in":3600,"user":{"id":"me"}}"#;
     let mut app = start(false, &[("POST /auth/v1/signup", 200, token), LIST, FRIENDS]);
     app.press("Chưa có tài khoản")?;
     app.type_text("text:Email hoặc số điện thoại", "a@b.vn")?;
-    app.type_text("text:Tên người dùng (để bạn bè tìm)", "nguyenvana")?;
     app.type_text("text:Mật khẩu", "matkhau123")?;
     app.press("role:button[Tạo tài khoản]")?;
     app.wait_for("Nhập tên hiển thị, ví dụ Nguyễn Văn A.")?;
@@ -612,7 +601,7 @@ fn the_password_is_changed() -> Result<(), String> {
     open_security(&mut app)?;
     app.type_text("text:Mật khẩu mới", "matkhaumoi1")?;
     app.press("role:button[Đổi mật khẩu]")?;
-    app.wait_for("Đã đổi mật khẩu.")
+    app.wait_for("Đã lưu mật khẩu mới.")
 }
 
 #[test]

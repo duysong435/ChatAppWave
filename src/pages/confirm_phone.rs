@@ -3,7 +3,7 @@
 
 use nsh_core::{element::AutoFill, prelude::*};
 
-use super::auth::{frame, valid_username};
+use super::auth::frame;
 use crate::{
     session,
     supabase::auth::{self as api, Login, Session},
@@ -15,9 +15,9 @@ use crate::{
 pub(super) struct Pending {
     pub(super) phone: String,
     pub(super) password: String,
-    /// Username and shown name. `None`: signed up earlier, and only now back
-    /// with the code.
-    pub(super) names: Option<(String, String)>,
+    /// The shown name. `None`: signed up earlier, and only now back with the
+    /// code.
+    pub(super) shown: Option<String>,
 }
 
 /// `pending` is emptied to go back.
@@ -30,25 +30,14 @@ pub(super) fn confirm_phone(pending: Signal<Option<Pending>>) -> impl IntoElemen
     let again = signal(false);
     // A code works once: its session is kept for another try at what follows.
     let verified = signal(None::<Session>);
-    // Somebody took the username meanwhile.
-    let taken = signal(false);
-    let username = signal(String::new());
 
     let submit = move || {
-        let Some(Pending { phone, password, names }) = pending.get_untracked() else {
+        let Some(Pending { phone, password, shown }) = pending.get_untracked() else {
             return;
         };
         let digits = code.get_untracked().trim().to_owned();
-        let other = username.get_untracked().trim().to_lowercase();
-        let problem = if digits.is_empty() {
-            Some("Nhập mã trong tin nhắn SMS.")
-        } else if taken.get_untracked() && !valid_username(&other) {
-            Some("Tên người dùng: 3-20 ký tự, chỉ gồm a-z, 0-9 và _.")
-        } else {
-            None
-        };
-        if problem.is_some() {
-            error.set(problem);
+        if digits.is_empty() {
+            error.set(Some("Nhập mã trong tin nhắn SMS."));
             return;
         }
         dismiss_keyboard();
@@ -60,19 +49,13 @@ pub(super) fn confirm_phone(pending: Signal<Option<Pending>>) -> impl IntoElemen
             };
             verified.set(Some(session.clone()));
             // Whoever tried this number first chose the password of the
-            // account, and the names: only the one with the code may.
+            // account, and the name: only the one with the code may.
             match api::change_password(&session.access_token, &password).await {
                 Err(problem) if !problem.is("same_password") => return Err(problem),
                 _ => {}
             }
-            if let Some((name, shown)) = names {
-                let name = if taken.get_untracked() { other } else { name };
-                if let Err(problem) = api::finish_sign_up(&session.access_token, &name, &shown).await {
-                    if problem.is("CW017") {
-                        taken.set(true);
-                    }
-                    return Err(problem);
-                }
+            if let Some(shown) = shown {
+                api::name_sign_up(&session.access_token, &shown).await?;
             }
             // Last: it takes this page away, with its signals.
             session::begin(session);
@@ -105,11 +88,6 @@ pub(super) fn confirm_phone(pending: Signal<Option<Pending>>) -> impl IntoElemen
                     .auto_fill(AutoFill::OneTimeCode)
                     .max_length(10_u32),
             )
-            .child(when(taken, move || {
-                ui::field("Tên người dùng khác", username)
-                    .auto_capitalize(AutoCapitalize::None)
-                    .auto_correct(false)
-            }))
             .child(ui::error_line(error))
             .child(when(again, || ui::hint("Đã gửi lại mã.")))
             .child(ui::primary_button(

@@ -1,6 +1,7 @@
 //! The app's icons: Phosphor (phosphoricons.com) 2.1.1, under the MIT license in
 //! `icons/LICENSE`. Outlines, and filled ones for what is chosen or pressed in
-//! a call. `WAVE` is the app's own mark.
+//! a call. `WAVE` is the app's own mark, and `GOOGLE` Google's, in the colors it
+//! asks for.
 
 pub(crate) const ADDRESS_BOOK_FILL: &str = include_str!("icons/address-book-fill.svg");
 pub(crate) const ALARM: &str = include_str!("icons/alarm.svg");
@@ -25,6 +26,7 @@ pub(crate) const DEVICES_FILL: &str = include_str!("icons/devices-fill.svg");
 pub(crate) const DOODLES: &str = include_str!("icons/doodles.svg");
 pub(crate) const DOTS_THREE: &str = include_str!("icons/dots-three.svg");
 pub(crate) const FILE_TEXT: &str = include_str!("icons/file-text.svg");
+pub(crate) const GOOGLE: &str = include_str!("icons/google.svg");
 pub(crate) const HEART: &str = include_str!("icons/heart.svg");
 pub(crate) const HEART_FILL: &str = include_str!("icons/heart-fill.svg");
 pub(crate) const IMAGE: &str = include_str!("icons/image.svg");

@@ -1,20 +1,26 @@
-//! Sign in, or make an account.
+//! Sign in, or make an account: with a password, or with Google.
 
-use nsh_base::theme;
+use nsh_base::{button, theme};
 use nsh_core::{element::AutoFill, prelude::*};
 
 use super::{
+    choose_name::{Newcomer, choose_name},
     confirm_phone::{Pending, confirm_phone},
     recover::recover,
 };
 use crate::{
-    icons, session,
-    supabase::auth::{self as api, Login},
+    google, icons, session,
+    supabase::{
+        auth::{self as api, Login},
+        db,
+    },
     ui,
 };
 
 pub(crate) const MIN_PASSWORD: usize = 8;
 pub(super) const NO_LOGIN: &str = "Nhập email hoặc số điện thoại hợp lệ.";
+
+pub(super) const BAD_USERNAME: &str = "Tên người dùng: 3-20 ký tự, chỉ gồm a-z, 0-9 và _.";
 
 pub(super) fn valid_username(name: &str) -> bool {
     (3..=20).contains(&name.len())
@@ -25,10 +31,77 @@ pub(crate) fn auth() -> impl IntoElement {
     let login = signal(String::new());
     let recovering = signal(false);
     let pending = signal(None::<Pending>);
-    when(recovering, move || recover(login, recovering)).otherwise(move || {
-        when(move || pending.with(Option::is_some), move || confirm_phone(pending))
-            .otherwise(move || sign_in(login, recovering, pending))
+    let newcomer = signal(None::<Newcomer>);
+    let busy = signal(false);
+    let error = signal(None::<&'static str>);
+    // Here, not with the button: the system may have ended the app meanwhile.
+    google::when_back(busy, error, move |session| async move {
+        let me = db::profile(&session.access_token, &session.user_id).await?;
+        match me {
+            Some(me) if google::is_made_up(&me.username) => {
+                let _ = recovering.try_set(false);
+                let _ = pending.try_set(None);
+                let _ = newcomer.try_set(Some(Newcomer { session, shown: me.display_name }));
+            }
+            // Last: it takes this page away, with its signals.
+            _ => session::begin(session),
+        }
+        Ok(())
+    });
+    when(move || newcomer.with(Option::is_some), move || choose_name(newcomer)).otherwise(move || {
+        when(recovering, move || recover(login, recovering)).otherwise(move || {
+            when(move || pending.with(Option::is_some), move || confirm_phone(pending))
+                .otherwise(move || sign_in(login, recovering, pending, busy, error))
+        })
     })
+}
+
+/// The way in with Google, where the server has it.
+fn with_google(busy: Signal<bool>, error: Signal<Option<&'static str>>) -> impl IntoElement {
+    let offered = signal(false);
+    spawn(async move {
+        let _ = offered.try_set(api::has_google().await.unwrap_or(false));
+    });
+    when(offered, move || {
+        let line = || view().flex_1().h(px(1.0)).bg(move || theme().border);
+        view()
+            .gap_4()
+            .child(view().flex_row().items_center().gap_3().child(line()).child(ui::hint("hoặc")).child(line()))
+            .child(google_button("Tiếp tục với Google", move || !busy.get(), move || {
+                dismiss_keyboard();
+                ui::attempt(busy, error, google::ask(None));
+            }))
+    })
+}
+
+/// A button as Google asks for it: its mark in its own colors, on a plain ground.
+pub(super) fn google_button(
+    label: &'static str,
+    enabled: impl Fn() -> bool + 'static,
+    on_press: impl Fn() + 'static,
+) -> impl IntoElement {
+    button()
+        .disabled(move || !enabled())
+        .on_press(on_press)
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .gap_3()
+        .px_5()
+        .min_h(px(50.0))
+        .rounded(px(25.0))
+        .border_1()
+        .border_color(move || theme().border)
+        .bg(move || theme().card)
+        .active(|s| s.opacity(0.7))
+        .disabled_style(|s| s.opacity(0.4))
+        .child(ui::icon(icons::GOOGLE, 20.0))
+        .child(
+            text(label)
+                .text_size(px(16.0))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(move || theme().card_foreground),
+        )
 }
 
 /// An e-mail address or a phone number, as the user likes.
@@ -85,14 +158,13 @@ fn sign_in(
     login: Signal<String>,
     recovering: Signal<bool>,
     pending: Signal<Option<Pending>>,
+    busy: Signal<bool>,
+    error: Signal<Option<&'static str>>,
 ) -> impl IntoElement {
     let signing_up = signal(false);
-    // What others see, as the user likes; the username is how they find them.
+    // What others see, as the user likes; the server makes a username of it.
     let shown = signal(String::new());
-    let username = signal(String::new());
     let password = signal(String::new());
-    let busy = signal(false);
-    let error = signal(None::<&'static str>);
     let notice = signal(None::<&'static str>);
 
     let submit = move || {
@@ -100,7 +172,6 @@ fn sign_in(
             return;
         }
         let to = Login::parse(&login.get_untracked());
-        let name = username.get_untracked().trim().to_lowercase();
         let shown = shown.get_untracked().trim().to_owned();
         let secret = password.get_untracked();
         let new = signing_up.get_untracked();
@@ -108,8 +179,6 @@ fn sign_in(
             Some(NO_LOGIN)
         } else if new && shown.is_empty() {
             Some("Nhập tên hiển thị, ví dụ Nguyễn Văn A.")
-        } else if new && !valid_username(&name) {
-            Some("Tên người dùng: 3-20 ký tự, chỉ gồm a-z, 0-9 và _.")
         } else if new && secret.chars().count() < MIN_PASSWORD {
             Some("Mật khẩu cần ít nhất 8 ký tự.")
         } else if secret.is_empty() {
@@ -126,7 +195,7 @@ fn sign_in(
         busy.set(true);
         spawn(async move {
             let result = if new {
-                api::sign_up(&to, &secret, &name, &shown).await
+                api::sign_up(&to, &secret, &shown).await
             } else {
                 match (api::sign_in(&to, &secret).await, &to) {
                     // Left before the code came: here is another.
@@ -143,7 +212,7 @@ fn sign_in(
                 Ok(None) if let Login::Phone(phone) = &to => pending.set(Some(Pending {
                     phone: phone.clone(),
                     password: secret,
-                    names: new.then_some((name, shown)),
+                    shown: new.then_some(shown),
                 })),
                 Ok(None) => {
                     signing_up.set(false);
@@ -163,18 +232,14 @@ fn sign_in(
                         )
                         .child(when(signing_up, move || {
                             view()
-                                .gap_4()
+                                .gap_2()
                                 .child(
                                     ui::field("Tên hiển thị (ví dụ: Nguyễn Văn A)", shown)
                                         .auto_capitalize(AutoCapitalize::Words)
                                         .auto_correct(false)
                                         .max_length(50_u32),
                                 )
-                                .child(
-                                    ui::field("Tên người dùng (để bạn bè tìm)", username)
-                                        .auto_capitalize(AutoCapitalize::None)
-                                        .auto_correct(false),
-                                )
+                                .child(ui::hint("Tên người dùng được tạo tự động từ tên này. Bạn đổi được sau, trong Hồ sơ."))
                         }))
                         .child(
                             ui::field("Mật khẩu", password)
@@ -196,6 +261,7 @@ fn sign_in(
                             move || !busy.get(),
                             submit,
                         ))
+                        .child(with_google(busy, error))
                         .child(
                             view()
                                 .items_center()
