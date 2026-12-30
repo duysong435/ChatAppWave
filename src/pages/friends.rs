@@ -131,48 +131,50 @@ pub(crate) fn friends() -> impl IntoElement {
                             move || found.with(|f| f.as_ref().is_some_and(Vec::is_empty)),
                             || ui::hint("Không tìm thấy ai."),
                         ))
-                        .child(each(
-                            move || found.get().unwrap_or_default(),
-                            |(person, _): &Found| person.id.clone(),
-                            move |found, _| {
-                                let (person, note) = found.get_untracked();
-                                found_row(person, note, actions)
-                            },
+                        .child(when(
+                            move || found.with(|f| f.as_ref().is_some_and(|f| !f.is_empty())),
+                            move || people_card().child(each(
+                                move || found.get().unwrap_or_default(),
+                                |(person, _): &Found| person.id.clone(),
+                                move |found, _| {
+                                    let (person, note) = found.get_untracked();
+                                    found_row(person, note, actions)
+                                },
+                            )),
                         ))
                 })
                 .otherwise(move || {
                     view()
-                        .child(view().mx(px(-16.0)).child(ui::setting(
+                        .gap_3()
+                        .child(ui::card().child(ui::setting(
                             icons::QR_CODE_FILL,
                             ui::tile::BLUE,
                             "Mã QR của tôi",
                             || "Đưa người khác quét để kết bạn".to_owned(),
                             || nav::push(Route::MyCode),
-                        )))
-                        .child(when(
+                        )).child(when(
                             || address_book::AVAILABLE,
                             || {
-                                view().mx(px(-16.0)).child(ui::setting(
+                                ui::setting(
                                     icons::ADDRESS_BOOK_FILL,
                                     ui::tile::GREEN,
                                     "Tìm bạn từ danh bạ",
                                     || "Xem ai trong danh bạ đã dùng Wave".to_owned(),
                                     || nav::push(Route::Contacts),
-                                ))
+                                )
                             },
-                        ))
-                        .child(when(
+                        )).child(when(
                             || location::AVAILABLE,
                             || {
-                                view().mx(px(-16.0)).child(ui::setting(
+                                ui::setting(
                                     icons::MAP_PIN_FILL,
                                     ui::tile::ORANGE,
                                     "Tìm quanh đây",
                                     || "Kết bạn với người ở gần bạn".to_owned(),
                                     || nav::push(Route::Nearby),
-                                ))
+                                )
                             },
-                        ))
+                        )))
                         .child(group("Lời mời kết bạn", Relation::Incoming, actions))
                         .child(group("Bạn bè", Relation::Friend, actions))
                         .child(group("Đã gửi lời mời", Relation::Outgoing, actions))
@@ -220,7 +222,7 @@ pub(crate) fn blocked() -> NavPage {
                 }))
         },
     );
-    ui::page().title("Quyền riêng tư").header(ui::header("Quyền riêng tư", true)).child(ui::grouped_body(
+    ui::titled_page("Quyền riêng tư").child(ui::grouped_body(
         view()
             .child(ui::error_line(error))
             .child(activity)
@@ -229,13 +231,18 @@ pub(crate) fn blocked() -> NavPage {
                     .px_4()
                     .py_4()
                     .child(ui::hint("Người bị chặn không nhắn tin hay kết bạn với bạn được."))
-                    .child(group("Đã chặn", Relation::Blocked, actions))
                     .child(when(
                         || people::loaded() && people::all(Relation::Blocked).is_empty(),
                         || ui::hint("Bạn chưa chặn ai.").pt_2(),
                     )),
-            ),
+            )
+            .child(group("Đã chặn", Relation::Blocked, actions)),
     ))
+}
+
+/// Holds rows of people.
+fn people_card() -> View {
+    ui::card().px(px(14.0)).py_1()
 }
 
 /// The people in one relation; nothing while there are none.
@@ -243,7 +250,7 @@ fn group(title: &'static str, relation: Relation, actions: Actions) -> impl Into
     when(
         move || !people::all(relation).is_empty(),
         move || {
-            view().child(ui::section(title)).child(each(
+            view().gap_2().child(ui::section(title)).child(people_card().child(each(
                 move || people::all(relation),
                 |person: &Person| person.profile.id.clone(),
                 move |person, _| {
@@ -258,7 +265,7 @@ fn group(title: &'static str, relation: Relation, actions: Actions) -> impl Into
                     };
                     buttons(row, person.id, Some(relation), actions)
                 },
-            ))
+            )))
         },
     )
 }

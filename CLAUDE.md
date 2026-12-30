@@ -1,8 +1,14 @@
 # Wave
 
-App chat cho Android viết bằng Rust trên Native Shell (NSH) 0.11.0, server là Supabase. Cũng chạy được trên Windows để dev. Tên cũ là ChatWave: tên crate, `com.chatwave.app` và `chatwave://` vẫn giữ, đừng đổi.
+App chat cho Android viết bằng Rust trên Native Shell (NSH) 0.11.0, server là Supabase. Tên cũ là ChatWave: tên crate, `com.chatwave.app` và `chatwave://` vẫn giữ, đừng đổi.
 
 `README.md` mô tả từng tính năng, giới hạn và quy tắc sản phẩm. Đọc phần liên quan ở đó trước khi sửa một tính năng. File này chỉ ghi những gì cần để sửa code đúng cách.
+
+## Nền tảng
+
+- Hiện chỉ làm app cho **Android**. Chưa làm app Windows: giao diện Windows sau này sẽ khác Android và được thiết kế riêng.
+- Không thêm hay chỉnh giao diện, không sửa lỗi riêng cho Windows, và không cần xem giao diện trên Windows, trừ khi người dùng yêu cầu.
+- Code vẫn phải build được trên Windows, vì `cargo check` và test chạy ở đó.
 
 ## Lệnh
 
@@ -10,12 +16,12 @@ App chat cho Android viết bằng Rust trên Native Shell (NSH) 0.11.0, server 
 cargo check
 node build.mjs cargo test --lib                   # headless, server giả, không cần mạng
 node build.mjs cargo test --lib tests::invites    # một nhóm test
-node build.mjs nsh run                            # cửa sổ Windows
 node build.mjs nsh run --target android           # máy ảo hoặc máy thật
 node android/build-java.mjs                       # sau khi sửa android/java/, tạo lại android/chatwave.jar
 ```
 
 - `build.mjs` xóa các bản build cũ trong `target/` rồi chạy lệnh đứng sau, để ổ đĩa không đầy.
+- **Không xóa bản build hiện tại khi chưa có bản mới thay thế.** Chỉ xóa khi code hoặc thư viện đã đổi và bản mới cùng loại đã build xong. `build.mjs` tự giữ đúng quy tắc này; đừng chạy `cargo clean` hay tự xóa `target/`, `.nsh/`.
 - Cần `.env` (mẫu: `.env.example`). `build.rs` biên dịch URL và publishable key vào app, và từ chối secret/service_role key.
 - Không có `rustfmt.toml` và code không theo đúng `cargo fmt`. Đừng format cả file: diff sẽ lẫn những dòng không liên quan.
 

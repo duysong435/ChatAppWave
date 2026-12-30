@@ -271,16 +271,18 @@ pub(crate) fn room(conversation: String) -> NavPage {
                 .child(when(move || peer.get().is_some(), move || {
                     view()
                         .flex_row()
-                        .child(call_button(icons::PHONE, "Gọi thoại", call.clone(), false))
-                        .child(call_button(icons::VIDEO_CAMERA, "Gọi video", call.clone(), true))
+                        .gap_1()
+                        .child(call_button(icons::PHONE, "Gọi thoại", look, call.clone(), false))
+                        .child(call_button(icons::VIDEO_CAMERA, "Gọi video", look, call.clone(), true))
                 }))
                 .child(when(can_call_group, {
                     let call = group_call.clone();
                     move || {
                         view()
                             .flex_row()
-                            .child(call_button(icons::PHONE, "Gọi thoại nhóm", call.clone(), false))
-                            .child(call_button(icons::VIDEO_CAMERA, "Gọi video nhóm", call.clone(), true))
+                            .gap_1()
+                            .child(call_button(icons::PHONE, "Gọi thoại nhóm", look, call.clone(), false))
+                            .child(call_button(icons::VIDEO_CAMERA, "Gọi video nhóm", look, call.clone(), true))
                     }
                 }))
                 .child(ui::icon_button(icons::INFO, "Chi tiết", move || {
@@ -326,10 +328,10 @@ pub(crate) fn room(conversation: String) -> NavPage {
 
     ui::page()
         .header_style_with(move |s| {
-            s.bg(theme().background).text_color(theme().foreground).tint_color(look.get().strong())
+            s.bg(look.get().page()).text_color(theme().foreground).tint_color(look.get().strong())
         })
         .title(title)
-        .header(ui::header_of(heading(), true).child(details()))
+        .header(ui::header_of(heading(), true).bg(move || look.get().page()).child(details()))
         .header_title(heading())
         .header_right(details())
         .child(
@@ -344,11 +346,10 @@ pub(crate) fn room(conversation: String) -> NavPage {
                 .child(when(
                     move || error.get().is_some(),
                     move || {
-                        view()
+                        strip(view())
                             .flex_row()
                             .items_center()
                             .justify_center()
-                            .bg(move || theme().background)
                             .child(ui::error_line(error))
                             .child(ui::text_button("Thử lại", load.clone()))
                     },
@@ -390,16 +391,21 @@ pub(crate) fn room(conversation: String) -> NavPage {
                 .child({
                     let state = Composer { look, draft, reply, error, editing, is_group, is_saved, recording: signal(None) };
                     when(can_write, move || composer(id.clone(), state)).otherwise(|| {
-                        view()
-                            .items_center()
-                            .px_4()
-                            .pt_3()
-                            .pb_safe_area_plus(px(12.0))
-                            .bg(move || theme().background)
-                            .child(ui::hint("Chỉ trưởng nhóm và phó nhóm được nhắn tin."))
+                        view().pb_safe_area_plus(px(12.0)).child(
+                            strip(view())
+                                .items_center()
+                                .px_4()
+                                .py(px(14.0))
+                                .child(ui::hint("Chỉ trưởng nhóm và phó nhóm được nhắn tin.")),
+                        )
                     })
                 }),
         )
+}
+
+/// A line over or under the messages, as a card on whatever is behind them.
+fn strip<E: Styled>(line: E) -> E {
+    line.mx_3().mt_2().rounded(px(20.0)).overflow_hidden().bg(move || theme().card)
 }
 
 /// On top: who the conversation is with, and what they do now.
@@ -421,6 +427,7 @@ fn heading(
         })
     });
     let saved = move || of.with(|of| of.as_ref().is_some_and(|of| of.is_saved));
+    let group = move || of.with(|of| of.as_ref().is_some_and(|of| of.is_group));
     let (face, name) = (title.clone(), title);
     button()
         .flex_1()
@@ -432,12 +439,12 @@ fn heading(
         .child(when(saved, || {
             ui::wave(view())
                 .size(px(38.0))
-                .rounded(px(19.0))
+                .rounded(px(14.0))
                 .items_center()
                 .justify_center()
                 .child(ui::icon(icons::BOOKMARK_SIMPLE_FILL, 20.0).text_color(ui::on_wave))
         })
-        .otherwise(move || ui::disc(face.clone(), picture, 38.0)))
+        .otherwise(move || ui::disc(face.clone(), picture, 38.0, group)))
         .child(
             view()
                 .flex_1()
@@ -480,7 +487,7 @@ fn call_bar(conversation: SharedString) -> impl IntoElement {
         move || ongoing.with(Option::is_some),
         move || {
             let conversation = conversation.clone();
-            view()
+            strip(view())
                 .flex_row()
                 .items_center()
                 .justify_between()
@@ -510,12 +517,9 @@ fn pinned_bar(conversation: SharedString, pinned: Memo<Option<String>>) -> impl 
         move || shown.with(Option::is_some),
         move || {
             let (line, target) = (conversation.clone(), conversation.clone());
-            button()
+            strip(button())
                 .px_4()
-                .py(px(10.0))
-                .bg(move || theme().background)
-                .border_t_1()
-                .border_color(move || theme().border)
+                .py(px(12.0))
                 .active(|s| s.opacity(0.6))
                 .on_press(move || {
                     let Some(id) = shown.get_untracked() else {
@@ -541,12 +545,9 @@ fn requests_bar(conversation: SharedString) -> impl IntoElement {
         move || waiting.get() > 0,
         move || {
             let conversation = conversation.clone();
-            button()
+            strip(button())
                 .px_4()
-                .py(px(10.0))
-                .bg(move || theme().background)
-                .border_t_1()
-                .border_color(move || theme().border)
+                .py(px(12.0))
                 .active(|s| s.opacity(0.6))
                 .on_press(move || nav::push(Route::Invite(conversation.to_string())))
                 .child(ui::icon_hint(
@@ -560,10 +561,11 @@ fn requests_bar(conversation: SharedString) -> impl IntoElement {
 fn call_button(
     icon: &'static str,
     label: &'static str,
+    look: Memo<Look>,
     conversation: SharedString,
     video: bool,
 ) -> impl IntoElement {
-    ui::icon_button(icon, label, move || {
+    ui::tonal_button(icon, label, move || look.get().soft(), move || look.get().strong(), move || {
         if let Some(with) = untracked(|| chat::conversation(&conversation)) {
             dismiss_keyboard();
             if with.is_group {
@@ -628,10 +630,9 @@ fn later_bar(conversation: SharedString, is_saved: Memo<bool>) -> impl IntoEleme
         move || waiting.get() > 0,
         move || {
             let conversation = conversation.clone();
-            button()
+            strip(button())
                 .px_4()
-                .py_2()
-                .bg(move || theme().background)
+                .py(px(10.0))
                 .active(|s| s.opacity(0.6))
                 .on_press(move || {
                     dismiss_keyboard();
@@ -656,14 +657,13 @@ fn reply_bar(
 }
 
 fn composer_bar(label: Text, look: Memo<Look>, on_cancel: impl Fn() + 'static) -> impl IntoElement {
-    view()
+    strip(view())
         .flex_row()
         .items_center()
         .gap_3()
         .pl_4()
         .pr_2()
-        .pt_2()
-        .bg(move || theme().background)
+        .py_1()
         .child(view().w(px(3.0)).h(px(30.0)).rounded(px(1.5)).bg(move || look.get().strong()))
         .child(label.number_of_lines(1).flex_1())
         .child(
@@ -840,7 +840,7 @@ fn bubble(
             let corner = move |theirs: bool, joined: bool| {
                 move || {
                     let near = if theirs { !mine.get() } else { mine.get() };
-                    if near && joined_there(run.get(), joined) { px(6.0) } else { px(18.0) }
+                    if near && joined_there(run.get(), joined) { px(6.0) } else { px(24.0) }
                 }
             };
             view()
@@ -867,8 +867,8 @@ fn bubble(
                             view()
                                 .element_ref(&frame)
                                 .max_w_full()
-                                .px(move || if framed() { px(3.0) } else { px(12.0) })
-                                .py(move || if framed() { px(3.0) } else { px(7.0) })
+                                .px(move || if framed() { px(3.0) } else { px(14.0) })
+                                .py(move || if framed() { px(3.0) } else { px(9.0) })
                                 .rounded_tl(corner(true, true))
                                 .rounded_bl(corner(true, false))
                                 .rounded_tr(corner(false, true))
@@ -906,11 +906,9 @@ fn bubble(
                                     move || {
                                         view()
                                             .mb_1()
-                                            .px_2()
-                                            .py_1()
-                                            .rounded(px(8.0))
-                                            .border_l(px(3.0))
-                                            .border_color(move || if mine.get() { ui::on_wave() } else { shared.look.get().strong() })
+                                            .px(px(10.0))
+                                            .py(px(6.0))
+                                            .rounded(px(14.0))
                                             .bg(move || {
                                                 if mine.get() { ui::on_wave().opacity(0.18) } else { shared.look.get().soft() }
                                             })

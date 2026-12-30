@@ -172,7 +172,7 @@ enum Step {
 
 pub(crate) fn lock_settings() -> NavPage {
     let step = signal(Step::Settings);
-    ui::page().title("Khóa ứng dụng").header(ui::header("Khóa ứng dụng", true)).child(ui::grouped_body(
+    ui::titled_page("Khóa ứng dụng").child(ui::grouped_body(
         view().child(dynamic(move || match step.get() {
             Step::Settings => settings(step).into_element(),
             asked => asking(asked, step).into_element(),

@@ -10,7 +10,7 @@ use crate::{chat, icons, nav::{self, Route}, share, ui};
 
 pub(crate) fn forward(from: &str, id: &str) -> NavPage {
     let Some(message) = untracked(|| chat::message(from, id)) else {
-        return ui::page().title("Chuyển tiếp").header(ui::header("Chuyển tiếp", true));
+        return ui::titled_page("Chuyển tiếp");
     };
     let says = chat::summary(&message).replace('\n', " ");
     choose("Chuyển tiếp", ui::hint(says).number_of_lines(2), move |to| {
@@ -43,7 +43,7 @@ pub(crate) fn shared() -> NavPage {
 
 /// A page to choose conversations on, under `what` they get.
 fn choose(title: &'static str, what: impl IntoElement, send: impl Fn(Vec<String>) + 'static) -> NavPage {
-    let page = ui::page().title(title).header(ui::header(title, true));
+    let page = ui::titled_page(title);
     let query = signal(String::new());
     let picked = signal(BTreeSet::<String>::new());
     let shown = computed(move || {
@@ -95,7 +95,7 @@ fn row(id: String, picked: Signal<BTreeSet<String>>) -> impl IntoElement {
                 }
             });
         })
-        .child(ui::conversation_avatar(name, conversation))
+        .child(ui::conversation_avatar(name, conversation, || theme().background))
         .child(
             text(name)
                 .flex_1()

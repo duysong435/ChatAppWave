@@ -87,10 +87,7 @@ pub(crate) fn wall(user: String) -> NavPage {
         .child(view().px_4().pt_3().child(head::facts(user)))
         .child(tabs(shows))
         .child(view().px_4().pt_3().child(content));
-    ui::page()
-        .title("Trang cá nhân")
-        .header(ui::header("Trang cá nhân", true))
-        .child(ui::pulled(ui::wide_body(body), loading, load))
+    ui::titled_page("Trang cá nhân").child(ui::pulled(ui::wide_body(body), loading, load))
 }
 
 /// Where a post shows.

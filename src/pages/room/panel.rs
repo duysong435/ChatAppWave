@@ -37,11 +37,9 @@ pub(super) fn people(conversation: SharedString, draft: Signal<String>) -> impl 
     when(
         move || fitting.with(|fitting| !fitting.is_empty()),
         move || {
-            scroll()
+            super::strip(scroll())
                 .max_h(px(220.0))
                 .keyboard_taps(KeyboardTaps::Handled)
-                .border_t_1()
-                .border_color(move || theme().border)
                 .child(each(
                     move || fitting.get(),
                     |(user, _): &(String, String)| user.clone(),
@@ -77,15 +75,13 @@ pub(super) fn emoji(
     send_sticker: impl Fn(&'static Sticker) + Clone + 'static,
 ) -> impl IntoElement {
     let plain = signal(false);
-    view()
-        .border_t_1()
-        .border_color(move || theme().border)
+    super::strip(view())
         .child(
             view()
                 .flex_row()
                 .gap_2()
-                .px_4()
-                .pt_2()
+                .px_3()
+                .pt_3()
                 .child(ui::chip("Sticker", move || !plain.get(), move || plain.set(false)))
                 .child(ui::chip("Emoji", move || plain.get(), move || plain.set(true))),
         )

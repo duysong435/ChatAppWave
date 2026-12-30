@@ -56,7 +56,7 @@ pub(super) fn head(user: String, error: Problem) -> impl IntoElement {
                 .self_center()
                 .mt(px(-(FACE / 2.0 + RING)))
                 .p(px(RING))
-                .rounded(px(FACE / 2.0 + RING))
+                .rounded(px(FACE * ui::CORNER + RING))
                 .bg(move || theme().card)
                 .child(ui::small_avatar(move || name.get(), move || Some(face.clone()), FACE)),
         )

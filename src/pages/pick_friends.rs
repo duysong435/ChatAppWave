@@ -54,7 +54,7 @@ pub(crate) fn pick_friends(group: Option<String>) -> NavPage {
         });
     };
 
-    ui::page().title(title).header(ui::header(title, true)).child(ui::scroll_body(
+    ui::titled_page(title).child(ui::scroll_body(
         view()
             .child(is_new.then(|| ui::field("Tên nhóm", name).max_length(60_u32)))
             .child(ui::error_line(error))
@@ -62,12 +62,13 @@ pub(crate) fn pick_friends(group: Option<String>) -> NavPage {
             .child(when(
                 move || none().is_empty(),
                 || ui::hint("Không còn ai để thêm. Hãy kết bạn trước."),
-            ))
-            .child(each(
-                candidates,
-                |friend: &Person| friend.profile.id.clone(),
-                move |friend, _| friend_row(friend.get_untracked(), picked),
-            ))
+            ).otherwise(move || {
+                ui::card().px(px(14.0)).py_1().child(each(
+                    candidates.clone(),
+                    |friend: &Person| friend.profile.id.clone(),
+                    move |friend, _| friend_row(friend.get_untracked(), picked),
+                ))
+            }))
             .child(ui::primary_button(
                 if is_new { "Tạo nhóm" } else { "Thêm vào nhóm" },
                 move || {

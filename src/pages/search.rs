@@ -15,7 +15,7 @@ use crate::{
 /// The page that searches one conversation.
 pub(crate) fn search(conversation: String) -> NavPage {
     let query = signal(String::new());
-    ui::page().title("Tìm tin nhắn").header(ui::header("Tìm tin nhắn", true)).child(ui::scroll_body(
+    ui::titled_page("Tìm tin nhắn").child(ui::scroll_body(
         view()
             .child(ui::field("Nội dung tin nhắn", query).max_length(100_u32).auto_correct(false))
             .child(messages(query, Some(conversation))),

@@ -24,7 +24,7 @@ struct Status {
 
 pub(crate) fn details(conversation: String) -> NavPage {
     let status = Status { busy: signal(false), error: signal(None) };
-    let page = ui::page().title("Chi tiết").header(ui::header("Chi tiết", true));
+    let page = ui::titled_page("Chi tiết");
     let Some(of) = untracked(|| chat::conversation(&conversation)) else {
         return page;
     };

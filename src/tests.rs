@@ -125,14 +125,14 @@ fn launch_against(
     app
 }
 
-const CHATS: u32 = 0;
-const FEED: u32 = 1;
-const FRIENDS_TAB: u32 = 2;
-const ACCOUNT: u32 = 3;
+const CHATS: &str = "id:tab-chats";
+const FEED: &str = "id:tab-feed";
+const FRIENDS_TAB: &str = "id:tab-friends";
+const ACCOUNT: &str = "id:tab-account";
 
-/// Chooses a tab of the system's bar.
-fn open_tab(app: &mut Headless, index: u32) -> Result<(), String> {
-    app.native_event("id:tabs", "change", index.into())
+/// Chooses a tab of the bar under the pages.
+fn open_tab(app: &mut Headless, tab: &str) -> Result<(), String> {
+    app.press(tab)
 }
 
 const LIST: (&str, u16, &str) = ("POST /rest/v1/rpc/list_conversations", 200, CONVERSATIONS);
@@ -1072,7 +1072,23 @@ fn the_tabs_switch_and_back_returns_to_the_conversations() -> Result<(), String>
 }
 
 #[test]
-fn the_desktop_has_tabs_of_its_own() -> Result<(), String> {
+fn a_tab_without_its_name_says_it_to_screen_readers() -> Result<(), String> {
+    let mut app = start(true, &[LIST, FRIENDS, READ, HISTORY, ME]);
+    app.wait_for("Chào bạn")?;
+    app.wait_for("role:tab[Bạn bè, 1]")?;
+    // Only the one that shows is written out.
+    assert!(app.shows("Trò chuyện") && !app.shows("Bạn bè"));
+    open_tab(&mut app, FRIENDS_TAB)?;
+    app.wait_for("text:Bạn bè")?;
+    app.wait_for("role:tab[Trò chuyện, 3]")?;
+    assert!(!app.shows("Trò chuyện"));
+    app.press("role:tab[Trò chuyện, 3]")?;
+    // The row that stands out for what is new in it opens as any other.
+    open_lan(&mut app)
+}
+
+#[test]
+fn the_desktop_has_the_same_tabs() -> Result<(), String> {
     let mut app = launch_on(Os::Windows, signed_in(), &[LIST, FRIENDS, READ, HISTORY, ME], None);
     app.wait_for("Chào bạn")?;
     app.wait_for("role:tab[Bạn bè, 1]")?;

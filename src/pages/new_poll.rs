@@ -23,7 +23,7 @@ pub(crate) fn new_poll(conversation: String) -> NavPage {
         chat::send_poll(&conversation, &question.get_untracked(), &untracked(written), multiple.get_untracked());
         nav::pop();
     };
-    ui::page().title("Tạo bình chọn").header(ui::header("Tạo bình chọn", true)).child(ui::scroll_body(
+    ui::titled_page("Tạo bình chọn").child(ui::scroll_body(
         view()
             .child(ui::field("Câu hỏi", question).max_length(LONGEST))
             .child(ui::section("Lựa chọn"))

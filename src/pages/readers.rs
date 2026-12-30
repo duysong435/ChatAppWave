@@ -9,7 +9,7 @@ use crate::{
 };
 
 pub(crate) fn readers(conversation: String, message: &str) -> NavPage {
-    let page = ui::page().title("Ai đã xem").header(ui::header("Ai đã xem", true));
+    let page = ui::titled_page("Ai đã xem");
     let Some((seq, summary)) =
         untracked(|| chat::message(&conversation, message)).and_then(|m| Some((m.seq?, chat::summary(&m))))
     else {

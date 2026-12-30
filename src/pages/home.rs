@@ -5,8 +5,6 @@ use nsh_base::{tab, tabs, theme};
 use nsh_core::{
     element::NavPage,
     geometry::Axis,
-    mobile::{TabBarItem, TabIcon, tab_bar},
-    platform::Os,
     prelude::*,
 };
 
@@ -41,6 +39,15 @@ impl Tab {
         match self {
             Self::Chats => "Wave",
             _ => self.label(),
+        }
+    }
+
+    fn id(self) -> &'static str {
+        match self {
+            Self::Chats => "tab-chats",
+            Self::Feed => "tab-feed",
+            Self::Friends => "tab-friends",
+            Self::Account => "tab-account",
         }
     }
 
@@ -87,12 +94,14 @@ pub(crate) fn home() -> NavPage {
 
     ui::page()
         .title(move || current.get().title())
-        .header_right(actions())
-        .header(ui::header(move || current.get().title(), false).child(actions()))
+        // The system's has neither the size nor the font of this one.
+        .header_visible(false)
         .child(
             view()
                 .flex_1()
                 .bg(move || theme().background)
+                .pt_safe_area()
+                .child(title(current).child(actions()))
                 // Kept while another tab shows, so the list stays where it was.
                 .child(
                     view()
@@ -128,7 +137,7 @@ fn back_to_chats(current: Signal<Tab>) {
 }
 
 fn chat_actions() -> impl IntoElement {
-    ui::icon_button(icons::USERS_THREE_FILL, "Tạo nhóm", || nav::push(Route::PickFriends(None)))
+    ui::title_button(icons::USERS_THREE_FILL, "Tạo nhóm", || nav::push(Route::PickFriends(None)))
 }
 
 fn select(current: Signal<Tab>, tab: Tab) {
@@ -138,55 +147,67 @@ fn select(current: Signal<Tab>, tab: Tab) {
     }
 }
 
-/// The system's bar on iOS and Android; the desktops have none.
-fn bar(current: Signal<Tab>) -> AnyElement {
-    if !matches!(os(), Os::Ios | Os::Android) {
-        return desktop_bar(current).into_element();
-    }
-    let items = || {
-        Tab::ALL
-            .map(|tab| {
-                let (icon, chosen) = tab.icons();
-                let item = TabBarItem::new(tab.label())
-                    .icon(TabIcon::svg(icon))
-                    .selected_icon(TabIcon::svg(chosen));
-                match tab.badge() {
-                    Some(count) => item.badge(count),
-                    None => item,
-                }
-            })
-            .to_vec()
-    };
-    tab_bar()
-        .test_id("tabs")
-        // At least iOS's height, before the system reports the bar's own.
-        .min_h(px(49.0))
-        .items(items)
-        .selected_index(move || current.get() as u32)
-        .on_change(move |index: &u32| {
-            if let Some(tab) = Tab::ALL.get(*index as usize) {
-                select(current, *tab);
-            }
-        })
-        .into_element()
-}
-
-fn desktop_bar(current: Signal<Tab>) -> impl IntoElement {
-    tabs()
-        .orientation(Axis::Horizontal)
+/// The name of the tab, large, over its content.
+fn title(current: Signal<Tab>) -> View {
+    view()
         .flex_row()
-        .border_t_1()
-        .border_color(move || theme().border)
-        .children(Tab::ALL.map(|item| desktop_tab(item, current)))
+        .items_center()
+        .justify_between()
+        .min_h(px(68.0))
+        .pl(px(20.0))
+        .pr_4()
+        .pt_3()
+        .pb_1()
+        .child(
+            text(move || current.get().title())
+                .role(AccessibilityRole::Header)
+                .number_of_lines(1)
+                .flex_shrink(1.0)
+                .text_size(px(34.0))
+                .font_weight(FontWeight::EXTRA_BOLD)
+                .text_color(move || theme().foreground),
+        )
 }
 
-fn desktop_tab(item: Tab, current: Signal<Tab>) -> impl IntoElement {
-    let color = move || {
-        if current.get() == item { theme().primary } else { theme().muted_foreground }
-    };
+/// The tabs, on a card that floats over the end of the page. The brand's
+/// gradient is under the one that shows, and moves to the next.
+fn bar(current: Signal<Tab>) -> impl IntoElement {
+    view().px_4().pt(px(10.0)).pb_safe_area_plus(px(12.0)).child(fade()).child(
+        tabs()
+            .orientation(Axis::Horizontal)
+            .accessibility_label("Các tab")
+            .indicator_style(|s| ui::wave(s.top(px(8.0)).bottom(px(8.0)).rounded(px(24.0))))
+            .flex_row()
+            .p_2()
+            .rounded(px(32.0))
+            .bg(move || theme().card)
+            .shadow_lg()
+            .children(Tab::ALL.map(|item| bar_tab(item, current))),
+    )
+}
+
+/// Over the end of the list, so that no card is cut off in a line.
+fn fade() -> View {
+    view()
+        .absolute()
+        .left_0()
+        .right_0()
+        .top(px(-20.0))
+        .h(px(20.0))
+        .pointer_events(PointerEvents::None)
+        .bg_linear_to_t()
+        .gradient_from(move || theme().background)
+        .gradient_to(move || theme().background.opacity(0.0))
+}
+
+/// Only the tab that shows has its name; the others say it to screen readers.
+fn bar_tab(item: Tab, current: Signal<Tab>) -> impl IntoElement {
+    let chosen = move || current.get() == item;
+    let color = move || if chosen() { ui::on_wave() } else { theme().muted_foreground };
     let badge = computed(move || item.badge());
     tab()
-        .selected(move || current.get() == item)
+        .test_id(item.id())
+        .selected(chosen)
         .accessibility_label(move || {
             Some(SharedString::from(match badge.get() {
                 Some(count) => format!("{}, {count}", item.label()),
@@ -194,16 +215,19 @@ fn desktop_tab(item: Tab, current: Signal<Tab>) -> impl IntoElement {
             }))
         })
         .on_press(move |_: &()| select(current, item))
+        .h(px(48.0))
         .flex_1()
+        .flex_grow(move || if chosen() { 2.2_f32 } else { 1.0 })
+        .flex_row()
         .items_center()
-        .gap_1()
-        .py_2()
+        .justify_center()
+        .gap_2()
         .child(
             view()
                 .child(ui::changing_icon(
                     move || {
-                        let (icon, chosen) = item.icons();
-                        if current.get() == item { chosen } else { icon }
+                        let (icon, filled) = item.icons();
+                        if chosen() { filled } else { icon }
                     },
                     24.0,
                 ).text_color(color))
@@ -212,10 +236,14 @@ fn desktop_tab(item: Tab, current: Signal<Tab>) -> impl IntoElement {
                     move || {
                         view()
                             .absolute()
-                            .left(px(14.0))
-                            .top(px(-4.0))
+                            .left(px(13.0))
+                            .top(px(-6.0))
+                            .min_w(px(18.0))
+                            .h(px(18.0))
                             .px_1()
-                            .rounded(px(8.0))
+                            .items_center()
+                            .justify_center()
+                            .rounded(px(9.0))
                             .bg(move || theme().destructive)
                             .child(
                                 text(move || badge.get().unwrap_or_default())
@@ -226,5 +254,7 @@ fn desktop_tab(item: Tab, current: Signal<Tab>) -> impl IntoElement {
                     },
                 )),
         )
-        .child(text(item.label()).text_xs().font_weight(FontWeight::MEDIUM).text_color(color))
+        .child(when(chosen, move || {
+            text(item.label()).number_of_lines(1).text_sm().font_weight(FontWeight::BOLD).text_color(ui::on_wave)
+        }))
 }

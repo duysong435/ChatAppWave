@@ -16,7 +16,7 @@ use crate::{
 pub(crate) fn my_code() -> NavPage {
     let error = signal(None::<&'static str>);
     ui::attempt(signal(false), error, me::refresh());
-    ui::page().title("Mã QR của tôi").header(ui::header("Mã QR của tôi", true)).child(ui::grouped_body(
+    ui::titled_page("Mã QR của tôi").child(ui::grouped_body(
         view().child(ui::error_line(error)).child(dynamic(|| match me::username() {
             name if name.is_empty() => view().into_element(),
             name => {
@@ -65,7 +65,7 @@ pub(crate) fn person(username: String) -> NavPage {
         let _ = found.try_set(Some(person));
         Ok(())
     });
-    ui::page().title("Kết bạn").header(ui::header("Kết bạn", true)).child(ui::scroll_body(
+    ui::titled_page("Kết bạn").child(ui::scroll_body(
         view().child(ui::error_line(error)).child(dynamic(move || match found.get() {
             None if error.get().is_some() => view().into_element(),
             None => ui::hint("Đang tải…").into_element(),

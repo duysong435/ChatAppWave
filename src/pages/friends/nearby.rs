@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use nsh_core::{element::NavPage, prelude::*, time::unix_ms};
 
-use super::{Actions, contacts::settings_button, found_row};
+use super::{Actions, contacts::settings_button, found_row, people_card};
 use crate::{
     nearby::{self, Refused},
     people, session,
@@ -76,7 +76,7 @@ pub(crate) fn nearby() -> NavPage {
         });
     };
 
-    ui::page().title("Tìm quanh đây").header(ui::header("Tìm quanh đây", true)).child(ui::scroll_body(
+    ui::titled_page("Tìm quanh đây").child(ui::scroll_body(
         view()
             .gap_3()
             .child(ui::error_line(error))
@@ -122,7 +122,7 @@ pub(crate) fn nearby() -> NavPage {
                                     },
                                 )
                                 .otherwise(move || {
-                                    view().child(each(
+                                    people_card().child(each(
                                         move || found.get(),
                                         |near: &Near| (near.profile.id.clone(), near.km),
                                         move |near, _| {

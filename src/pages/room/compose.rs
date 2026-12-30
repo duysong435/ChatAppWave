@@ -72,17 +72,6 @@ pub(super) fn composer(conversation: SharedString, state: Composer) -> impl Into
     .otherwise(move || write_bar(to.clone(), state))
 }
 
-fn bar() -> View {
-    view()
-        .flex_row()
-        .items_end()
-        .gap(px(6.0))
-        .px_2()
-        .pt_2()
-        .pb_safe_area_plus(px(8.0))
-        .bg(move || theme().background)
-}
-
 fn write_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
     let Composer { look, draft, reply, error, editing, is_group, .. } = state;
     let busy = signal(false);
@@ -106,7 +95,7 @@ fn write_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
             reply.set(None);
         }
     };
-    let line = bar()
+    let line = ui::bar()
         .child(when(
             move || editing.with(Option::is_none),
             move || {
@@ -120,11 +109,9 @@ fn write_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
             view()
                 .flex_1()
                 .child(
-                    ui::field("Nhắn tin", draft)
-                        .multiline(true)
+                    ui::bar_field("Nhắn tin", draft)
                         .max_length(MAX_LENGTH)
                         .max_h(px(132.0))
-                        .rounded(px(23.0))
                         .pr(px(48.0)),
                 )
                 .child(when(
@@ -147,7 +134,7 @@ fn write_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
         .child(
             when(
                 move || recorder::AVAILABLE && !written.get() && editing.with(Option::is_none),
-                move || round_button(icons::MICROPHONE, "Ghi tin thoại", look, move || {
+                move || ui::wave_button(icons::MICROPHONE, "Ghi tin thoại", look, || true, move || {
                     spawn(record(state));
                 }),
             )
@@ -177,7 +164,7 @@ fn write_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
                 )
             },
         ))
-        .child(line)
+        .child(ui::floating(line))
 }
 
 fn round_button(
@@ -189,12 +176,16 @@ fn round_button(
     button()
         .on_press(on_press)
         .accessibility_label(label)
-        .size(px(46.0))
-        .rounded(px(23.0))
+        .flex_shrink_0()
+        .size(px(48.0))
+        .rounded(px(24.0))
         .items_center()
         .justify_center()
-        .active(|s| s.bg(move || theme().muted))
-        .child(ui::icon(icon, 26.0).text_color(move || look.get().strong()))
+        .bg(move || look.get().soft())
+        .transition_transform()
+        .ease_spring(ui::springy())
+        .active(|s| s.scale(0.92))
+        .child(ui::icon(icon, 24.0).text_color(move || look.get().strong()))
 }
 
 /// Lets the user pick pictures or files, and sends them.
@@ -322,7 +313,7 @@ fn record_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
         }
         recording.set(None);
     };
-    bar()
+    ui::floating(ui::bar()
         .items_center()
         .child(
             view()
@@ -342,5 +333,5 @@ fn record_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
                 ),
         )
         .child(ui::text_button("Hủy", move || recording.set(None)))
-        .child(ui::send_button(state.look, || true, send))
+        .child(ui::send_button(state.look, || true, send)))
 }

@@ -89,10 +89,11 @@ pub(crate) fn chats() -> impl IntoElement {
         .child(
             list(move || shown.with(Vec::len), move |at| {
                 let id = move || shown.with(|shown| shown.get(at.index()).cloned());
-                row(computed(move || chat::conversation(&id()?)), problem)
+                let ends = move || (at.index() == 0, at.index() + 1 == shown.with(Vec::len));
+                row(computed(move || chat::conversation(&id()?)), ends, problem)
             })
                 .keys(move || shown.get())
-                .estimated_item_size(px(72.0))
+                .estimated_item_size(px(75.0))
                 .empty(empty(error, load))
                 .flex_1()
                 .style_when(move || searching.get(), |s| s.hidden()),
@@ -128,8 +129,9 @@ fn results(query: Signal<String>, problem: Signal<Option<&'static str>>) -> impl
                         view().mx(px(-16.0)).child(each(
                             move || named.get(),
                             String::clone,
-                            move |id: ReadSignal<String>, _| {
-                                row(computed(move || chat::conversation(&id.get())), problem)
+                            move |id: ReadSignal<String>, at| {
+                                let ends = move || (at.get() == 0, at.get() + 1 == named.with(Vec::len));
+                                row(computed(move || chat::conversation(&id.get())), ends, problem)
                             },
                         )),
                     )
@@ -222,8 +224,15 @@ async fn manage(of: Conversation) -> Result<(), ApiError> {
     }
 }
 
+/// The outer corners of the list, and those between two rows.
+const OUTER: f32 = 28.0;
+const INNER: f32 = 8.0;
+
+/// `ends`: whether it is the first row, and the last. Together the rows look
+/// like one card, cut where one ends and the next begins.
 fn row(
     conversation: Memo<Option<Conversation>>,
+    ends: impl Fn() -> (bool, bool) + 'static,
     problem: Signal<Option<&'static str>>,
 ) -> impl IntoElement {
     let busy = signal(false);
@@ -240,14 +249,23 @@ fn row(
     let typing = computed(move || {
         conversation.with(|c| c.as_ref().map(|c| chat::typing(&c.id)).unwrap_or_default())
     });
+    let ends = computed(ends);
+    let top = move || px(if ends.get().0 { OUTER } else { INNER });
+    let bottom = move || px(if ends.get().1 { OUTER } else { INNER });
+    let color = move || if unread() > 0 && !muted() { ui::unread() } else { theme().card };
     // Not a `button`, which knows no long press.
-    view()
+    let row = view()
         .role(AccessibilityRole::Button)
         .flex_row()
         .items_center()
         .gap_3()
-        .px_4()
+        .px(px(14.0))
         .py(px(10.0))
+        .rounded_tl(top)
+        .rounded_tr(top)
+        .rounded_bl(bottom)
+        .rounded_br(bottom)
+        .bg(color)
         .on_long_press(move || {
             if let Some(of) = conversation.get_untracked() {
                 dismiss_keyboard();
@@ -262,7 +280,7 @@ fn row(
                 nav::push(Route::Room(conversation.id));
             }
         })
-        .child(ui::conversation_avatar(name, conversation))
+        .child(ui::conversation_avatar(name, conversation, color))
         .child(
             view()
                 .flex_1()
@@ -277,7 +295,7 @@ fn row(
                             text(name)
                                 .number_of_lines(1)
                                 .flex_shrink(1.0)
-                                .text_size(px(17.0))
+                                .text_size(px(16.0))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(move || theme().foreground),
                         )
@@ -296,7 +314,7 @@ fn row(
                         _ => conversation.with(|c| c.as_ref().map(preview).unwrap_or_default()),
                     })
                     .number_of_lines(1)
-                    .text_size(px(15.0))
+                    .text_size(px(14.5))
                     .style_when(move || unread() > 0, |s| s.font_weight(FontWeight::MEDIUM))
                     .text_color(move || match (typing.with(String::is_empty), unread() > 0) {
                         (false, _) => theme().primary,
@@ -330,30 +348,44 @@ fn row(
                             )
                         }))
                         .child(when(mentioned, || {
-                            view().label("Có người nhắc đến bạn").child(badge("@", || theme().primary))
+                            view().label("Có người nhắc đến bạn").child(badge("@", prominent))
                         }))
                         .child(when(move || unread() > 0, move || unread_badge(unread, muted))),
                 ),
-        )
+        );
+    view()
+        .px_3()
+        .pt(move || px(if ends.get().0 { 4.0 } else { 3.0 }))
+        .pb(move || px(if ends.get().1 { 20.0 } else { 0.0 }))
+        .child(row)
 }
 
 fn unread_badge(
     unread: impl Fn() -> i64 + 'static,
-    muted: impl Fn() -> bool + 'static,
+    muted: impl Fn() -> bool + Copy + 'static,
 ) -> impl IntoElement {
     let count = move || match unread() {
         count @ ..100 => count.to_string(),
         _ => "99+".to_owned(),
     };
-    badge(count, move || if muted() { theme().muted_foreground } else { theme().primary })
+    badge(count, move || if muted() { ui::quiet() } else { prominent() })
 }
 
-fn badge(label: impl IntoReactive<SharedString>, color: impl Fn() -> AdaptiveColor + 'static) -> impl IntoElement {
-    view().min_w(px(21.0)).h(px(21.0)).items_center().justify_center().px(px(6.0)).rounded(px(10.5)).bg(color).child(
+/// The colors of a badge that asks to be seen.
+fn prominent() -> (AdaptiveColor, AdaptiveColor) {
+    (theme().primary, theme().primary_foreground)
+}
+
+/// `colors`: its own, and that of what is written on it.
+fn badge(
+    label: impl IntoReactive<SharedString>,
+    colors: impl Fn() -> (AdaptiveColor, AdaptiveColor) + Copy + 'static,
+) -> impl IntoElement {
+    view().min_w(px(21.0)).h(px(21.0)).items_center().justify_center().px(px(6.0)).rounded(px(10.5)).bg(move || colors().0).child(
         text(label)
         .text_xs()
         .font_weight(FontWeight::SEMIBOLD)
-        .text_color(move || theme().primary_foreground),
+        .text_color(move || colors().1),
     )
 }
 

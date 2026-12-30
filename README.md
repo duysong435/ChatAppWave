@@ -10,11 +10,10 @@ App chat mobile viết bằng Rust trên [Native Shell](https://nsh.dev), server
 
 ```sh
 node build.mjs nsh run --target android   # emulator hoặc máy thật
-node build.mjs nsh run                    # cửa sổ Windows, nhanh khi dev
 node build.mjs cargo test                 # test headless, không cần server
 ```
 
-`build.mjs` xóa các bản build cũ của app trong `target/` rồi chạy lệnh đứng sau. Gọi thẳng `nsh` hay `cargo` vẫn được, chỉ là không dọn. Bản đang dùng và thư viện đã biên dịch được giữ, nên build không chậm đi. Đang có build khác chạy thì không xóa gì.
+`build.mjs` xóa các bản build cũ của app trong `target/` rồi chạy lệnh đứng sau. Gọi thẳng `nsh` hay `cargo` vẫn được, chỉ là không dọn. Bản cũ chỉ bị xóa khi bản mới cùng loại đã build xong, nên build lỗi vẫn còn bản trước để dùng. Thư viện đã biên dịch được giữ, nên build không chậm đi. Đang có build khác chạy thì không xóa gì.
 
 ## Mã hóa tin nhắn
 
@@ -72,6 +71,13 @@ Các máy nối thẳng với nhau bằng WebRTC, chạy trong web view (`src/ca
 - NSH 0.11.x chưa áp dụng `capabilities.webview.media` cho app Rust trên Android; `src/call/android.rs` làm thay. Bỏ đi khi NSH sửa.
 - `nsh.json` có `capabilities`: quyền nào không liệt kê thì bị chặn. Đổi sang tên miền Supabase riêng thì thêm vào `network.hosts`.
 - Logo: `icon.svg` là icon trên Windows, `android/icon/` là các lớp icon của Android (`monochrome` để đổi theo màu máy; NSH chỉ nhận PNG, mỗi file là SVG cùng tên vẽ ra ở 432×432). Hình sóng còn được chép ở `src/icons/wave.svg` (trang đăng nhập) và `android/res/drawable/ic_notification.xml` (thông báo): sửa thì sửa cả bốn chỗ.
+
+## Giao diện
+
+- Màu ở `theme.json` (sáng và tối). Test `the_app_can_be_read` trong `src/look.rs` đòi mỗi cặp chữ và nền tương phản từ 4.5:1 trở lên: thêm cặp màu mới thì thêm vào đó.
+- Font Be Vietnam Pro nằm trong `assets/fonts/` (giấy phép SIL OFL ở `OFL.txt`, phải đi kèm font). File trong `assets/` được đưa vào app khi build. Chỉ có các độ đậm 400, 500, 600, 700, 800.
+- Bốn tab có tiêu đề lớn và thanh tab tự vẽ (`src/pages/home.rs`). Hiện chỉ làm giao diện cho Android; giao diện Windows sau này sẽ thiết kế riêng. Chỉ tab đang mở có chữ; tên các tab khác dành cho trình đọc màn hình. Các trang khác vẫn dùng header của hệ thống: tạo trang bằng `ui::titled_page` để tên trang dùng đúng font của app.
+- Khi chưa có ảnh đại diện: người là ô vuông bo tròn, nhóm là hình chín cánh (`ui::disc`). Ảnh thật cũng được cắt theo hình đó.
 
 ## Nhắn tin
 

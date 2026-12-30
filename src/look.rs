@@ -144,4 +144,33 @@ mod tests {
         }
         assert_eq!(Look::of(Some("later")), LOOKS[0]);
     }
+
+    /// What `theme.json` puts words of one color on, in both appearances.
+    #[test]
+    fn the_app_can_be_read() {
+        const PAIRS: [(&str, &[&str]); 9] = [
+            ("foreground", &["background", "card", "unread", "muted", "accent"]),
+            ("muted-foreground", &["background", "card", "unread"]),
+            ("primary", &["background", "card", "unread", "accent"]),
+            ("accent-foreground", &["accent"]),
+            ("destructive", &["background", "card"]),
+            ("primary-foreground", &["primary"]),
+            ("quiet-foreground", &["quiet"]),
+            ("wave-foreground", &["wave-from", "wave-to"]),
+            ("background", &["destructive"]),
+        ];
+        let theme: serde_json::Value = serde_json::from_str(include_str!("../theme.json")).unwrap();
+        for appearance in ["light", "dark"] {
+            let color = |name: &str| {
+                let hex = theme["cssVars"][appearance][name].as_str().unwrap_or_else(|| panic!("no {name}"));
+                u32::from_str_radix(hex.trim_start_matches('#'), 16).unwrap()
+            };
+            for (ink, papers) in PAIRS {
+                for paper in papers {
+                    let contrast = contrast(color(ink), color(paper));
+                    assert!(contrast >= 4.5, "{appearance}: {ink} on {paper}: {contrast}");
+                }
+            }
+        }
+    }
 }

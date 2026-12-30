@@ -88,7 +88,7 @@ pub(crate) fn files(conversation: String, first: Kind) -> NavPage {
         .child(choice("Ảnh", Kind::Image))
         .child(choice("File", Kind::File))
         .child(choice("Tin thoại", Kind::Voice));
-    ui::page().title("File đã gửi").header(ui::header("File đã gửi", true)).child(ui::scroll_body(
+    ui::titled_page("File đã gửi").child(ui::scroll_body(
         view().child(tabs).child(dynamic(move || match of(shown_kind.get()) {
             Some(found) => shown(id.clone(), found).into_element(),
             None => view().into_element(),

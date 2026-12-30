@@ -2,8 +2,10 @@
 
 use chrono::{DateTime, Local};
 use nsh_base::{alert_dialog, button, input, nav_page, switch, theme};
+use std::{f64::consts::TAU, sync::LazyLock};
+
 use nsh_core::{
-    element::{ImageSrc, NavPage},
+    element::{ImageSrc, NavPage, Spring},
     prelude::*,
 };
 
@@ -46,27 +48,52 @@ fn token(name: &str, otherwise: AdaptiveColor) -> AdaptiveColor {
     theme().color(name).unwrap_or(otherwise)
 }
 
-/// The colors of pictures that are missing: from, to.
-const TONES: [(u32, u32); 7] = [
-    (0x00ff_8a75, 0x00d8_4a45),
-    (0x00ff_ab57, 0x00d5_6a1b),
-    (0x00a9_8df7, 0x0071_48d6),
-    (0x0063_cc77, 0x002a_8f49),
-    (0x0048_c4d6, 0x0013_7c91),
-    (0x0062_aff5, 0x002b_6dcc),
-    (0x00fa_88b6, 0x00cc_3f7a),
+/// Behind a conversation with something new in it.
+pub(crate) fn unread() -> AdaptiveColor {
+    token("unread", theme().accent)
+}
+
+/// A count that asks for no attention, and what is written on it.
+pub(crate) fn quiet() -> (AdaptiveColor, AdaptiveColor) {
+    (token("quiet", theme().muted), token("quiet-foreground", theme().muted_foreground))
+}
+
+/// The colors of a name, each for light and dark.
+struct Tone {
+    /// Behind the initial of a picture that is missing.
+    face: (u32, u32),
+    /// The initial, and the name itself.
+    ink: (u32, u32),
+}
+
+const TONES: [Tone; 7] = [
+    Tone { face: (0x00ff_d9d1, 0x005c_2a23), ink: (0x007d_2219, 0x00ff_d0c7) },
+    Tone { face: (0x00ff_dfbd, 0x0055_371a), ink: (0x006e_3a00, 0x00ff_d9b0) },
+    Tone { face: (0x00e4_dbff, 0x003b_2f63), ink: (0x0047_2a96, 0x00dd_d1ff) },
+    Tone { face: (0x00cd_eed3, 0x001f_4a2b), ink: (0x0017_5c2c, 0x00bd_eec7) },
+    Tone { face: (0x00c2_ecee, 0x0012_484f), ink: (0x0000_535c, 0x00b0_ebef) },
+    Tone { face: (0x00d3_e5ff, 0x001f_3f68), ink: (0x0017_4a8c, 0x00c9_dfff) },
+    Tone { face: (0x00ff_d8e6, 0x005b_2a41), ink: (0x008a_1f4e, 0x00ff_cadd) },
 ];
 
+fn pair((light, dark): (u32, u32)) -> AdaptiveColor {
+    AdaptiveColor::new(rgb(light), rgb(dark))
+}
+
 /// The colors of a name: always the same ones.
-fn tone(name: &str) -> (u32, u32) {
+fn tone(name: &str) -> &'static Tone {
     let sum = name.chars().fold(7_u32, |sum, c| sum.wrapping_mul(31).wrapping_add(u32::from(c)));
-    TONES[sum as usize % TONES.len()]
+    &TONES[sum as usize % TONES.len()]
 }
 
 /// The color of a name in a conversation with several people.
 pub(crate) fn name_color(name: &str) -> AdaptiveColor {
-    let (light, strong) = tone(name);
-    AdaptiveColor::new(rgb(strong), rgb(light))
+    pair(tone(name).ink)
+}
+
+/// How what is pressed or chosen moves: quick, a little past its end.
+pub(crate) fn springy() -> Spring {
+    Spring { stiffness: 520.0, damping: 28.0, ..Spring::default() }
 }
 
 /// A page whose system header has the app's colors.
@@ -74,6 +101,21 @@ pub(crate) fn page() -> NavPage {
     nav_page().header_style_with(|s| {
         s.bg(theme().background).text_color(theme().foreground).tint_color(theme().primary)
     })
+}
+
+/// A page with a name, written in the app's font: Android's header has
+/// its own.
+pub(crate) fn titled_page(title: &'static str) -> NavPage {
+    page()
+        .title(title)
+        .header_title(
+            text(title)
+                .number_of_lines(1)
+                .text_size(px(20.0))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(move || theme().foreground),
+        )
+        .header(header(title, true))
 }
 
 /// A text field.
@@ -95,15 +137,43 @@ pub(crate) fn field(placeholder: &'static str, value: Signal<String>) -> Input {
         .focus(|s| s.border_color(move || theme().ring))
 }
 
+/// What holds a field and its buttons at the end of a page, in [`floating`].
+pub(crate) fn bar() -> View {
+    view()
+        .flex_row()
+        .items_end()
+        .gap_1()
+        .p(px(6.0))
+        .rounded(px(30.0))
+        .bg(move || theme().card)
+        .shadow_md()
+}
+
+/// Keeps a [`bar`] off the edges, so that it floats over the page.
+pub(crate) fn floating(bar: View) -> View {
+    view().px_3().pt_2().pb_safe_area_plus(px(10.0)).child(bar)
+}
+
+/// The field of a [`bar`], which has no look of its own.
+pub(crate) fn bar_field(placeholder: &'static str, value: Signal<String>) -> Input {
+    field(placeholder, value)
+        .multiline(true)
+        .rounded(px(24.0))
+        .bg(move || theme().card)
+        .border_color(move || theme().card)
+        .focus(|s| s.border_color(move || theme().card))
+        .pl_2()
+}
+
 /// A field that searches as the user writes, with a way to empty it.
 pub(crate) fn search_field(placeholder: &'static str, value: Signal<String>) -> impl IntoElement {
     view()
         .flex_row()
         .items_center()
-        .h(px(44.0))
-        .pl_3()
-        .rounded(px(22.0))
-        .bg(move || theme().muted)
+        .h(px(52.0))
+        .pl(px(18.0))
+        .rounded(px(26.0))
+        .bg(move || theme().card)
         .child(icon(icons::MAGNIFYING_GLASS, 20.0).text_color(move || theme().muted_foreground))
         .child(
             input()
@@ -161,20 +231,35 @@ pub(crate) fn send_button(
     enabled: impl Fn() -> bool + 'static,
     on_press: impl Fn() + 'static,
 ) -> impl IntoElement {
+    wave_button(icons::PAPER_PLANE_RIGHT_FILL, "Gửi", look, enabled, on_press)
+}
+
+/// What to do next in a conversation, on its gradient.
+pub(crate) fn wave_button(
+    source: &'static str,
+    label: &'static str,
+    look: Memo<Look>,
+    enabled: impl Fn() -> bool + 'static,
+    on_press: impl Fn() + 'static,
+) -> impl IntoElement {
     button()
         .bg_linear_to_br()
         .gradient_from(move || look.get().from())
         .gradient_to(move || look.get().to())
         .disabled(move || !enabled())
         .on_press(on_press)
-        .accessibility_label("Gửi")
-        .size(px(46.0))
-        .rounded(px(23.0))
+        .accessibility_label(label)
+        .flex_shrink_0()
+        .w(px(56.0))
+        .h(px(48.0))
+        .rounded(px(24.0))
         .items_center()
         .justify_center()
-        .active(|s| s.opacity(0.7))
+        .transition_transform()
+        .ease_spring(springy())
+        .active(|s| s.scale(0.92))
         .disabled_style(|s| s.opacity(0.4))
-        .child(icon(icons::PAPER_PLANE_RIGHT_FILL, 22.0).text_color(on_wave))
+        .child(icon(source, 22.0).text_color(on_wave))
 }
 
 /// An action in a header, as an icon that `label` names.
@@ -189,6 +274,51 @@ pub(crate) fn icon_button(
         .p_2()
         .active(|s| s.opacity(0.6))
         .child(icon(source, 24.0).text_color(move || theme().foreground))
+}
+
+/// The one action beside a tab's title, as an icon that `label` names.
+pub(crate) fn title_button(
+    source: &'static str,
+    label: &'static str,
+    on_press: impl Fn() + 'static,
+) -> impl IntoElement {
+    button()
+        .on_press(on_press)
+        .accessibility_label(label)
+        .flex_shrink_0()
+        .w(px(52.0))
+        .h(px(48.0))
+        .rounded(px(18.0))
+        .items_center()
+        .justify_center()
+        .bg(move || theme().primary)
+        .transition_transform()
+        .ease_spring(springy())
+        .active(|s| s.scale(0.92))
+        .child(icon(source, 24.0).text_color(move || theme().primary_foreground))
+}
+
+/// An action in a header that stands out from [`icon_button`]s.
+pub(crate) fn tonal_button(
+    source: &'static str,
+    label: &'static str,
+    back: impl Fn() -> AdaptiveColor + 'static,
+    ink: impl Fn() -> AdaptiveColor + 'static,
+    on_press: impl Fn() + 'static,
+) -> impl IntoElement {
+    button()
+        .on_press(on_press)
+        .accessibility_label(label)
+        .flex_shrink_0()
+        .size(px(40.0))
+        .rounded(px(15.0))
+        .items_center()
+        .justify_center()
+        .bg(back)
+        .transition_transform()
+        .ease_spring(springy())
+        .active(|s| s.scale(0.9))
+        .child(icon(source, 22.0).text_color(ink))
 }
 
 /// The main action of a page.
@@ -331,7 +461,7 @@ pub(crate) fn setting(
 
 /// Things that belong together, on a page with a [`grouped`] background.
 pub(crate) fn card() -> View {
-    view().rounded(px(16.0)).overflow_hidden().bg(move || theme().card)
+    view().rounded(px(24.0)).overflow_hidden().bg(move || theme().card)
 }
 
 /// A quiet action: a word in the brand's color.
@@ -360,13 +490,14 @@ pub(crate) fn avatar(
     let user = computed(user);
     let online = computed(move || user.with(|user| user.as_ref().is_some_and(|user| people::is_online(user))));
     let picture = computed(move || user.with(|user| user.as_ref().and_then(|user| people::picture(user))));
-    faced(name, picture, online)
+    faced(name, picture, online, || false, || theme().card)
 }
 
-/// The other person of a conversation, or its group.
+/// The other person of a conversation, or its group, on something `under`.
 pub(crate) fn conversation_avatar(
     name: impl Fn() -> String + 'static,
     of: Memo<Option<Conversation>>,
+    under: impl Fn() -> AdaptiveColor + 'static,
 ) -> impl IntoElement {
     let peer = computed(move || of.with(|of| of.as_ref().and_then(|of| of.peer_id.clone())));
     let online = computed(move || peer.with(|peer| peer.as_ref().is_some_and(|peer| people::is_online(peer))));
@@ -375,11 +506,12 @@ pub(crate) fn conversation_avatar(
         None => of.with(|of| of.as_ref().and_then(|of| of.avatar_path.clone())),
     });
     let saved = computed(move || of.with(|of| of.as_ref().is_some_and(|of| of.is_saved)));
-    faced(name, picture, online).child(when(saved, || {
+    let group = move || of.with(|of| of.as_ref().is_some_and(|of| of.is_group));
+    faced(name, picture, online, group, under).child(when(saved, || {
         view()
             .absolute()
             .inset_0()
-            .rounded(px(FACE / 2.0))
+            .rounded(px(FACE * CORNER))
             .items_center()
             .justify_center()
             .bg_linear_to_br()
@@ -396,16 +528,19 @@ fn faced(
     name: impl Fn() -> String + 'static,
     picture: Memo<Option<String>>,
     online: Memo<bool>,
+    group: impl Fn() -> bool + 'static,
+    under: impl Fn() -> AdaptiveColor + 'static,
 ) -> View {
-    view().size(px(FACE)).flex_shrink_0().child(disc(name, picture, FACE)).child(when(online, || {
+    let under = computed(under);
+    view().size(px(FACE)).flex_shrink_0().child(disc(name, picture, FACE, group)).child(when(online, move || {
         view()
             .absolute()
-            .right(px(0.0))
-            .bottom(px(0.0))
-            .size(px(14.0))
-            .rounded(px(7.0))
+            .right(px(-2.0))
+            .bottom(px(-2.0))
+            .size(px(16.0))
+            .rounded(px(8.0))
             .border_2()
-            .border_color(move || theme().background)
+            .border_color(move || under.get())
             .bg(rgb(0x0022_c55e))
             .label("Đang hoạt động")
     }))
@@ -421,29 +556,44 @@ pub(crate) fn small_avatar(
     user: impl Fn() -> Option<String> + 'static,
     size: f32,
 ) -> impl IntoElement {
-    disc(name, computed(move || user().and_then(|user| people::picture(&user))), size)
+    disc(name, computed(move || user().and_then(|user| people::picture(&user))), size, || false)
 }
 
-/// The initial, which shows until the picture over it is there.
+/// How round a person's picture is, as a part of its size.
+pub(crate) const CORNER: f32 = 0.36;
+
+/// The outline of a group's picture: a flower of nine petals, as a clip path.
+static PETALS: LazyLock<String> = LazyLock::new(|| {
+    const POINTS: u32 = 90;
+    let points = (0..POINTS).map(|at| {
+        let turn = TAU * f64::from(at) / f64::from(POINTS);
+        let reach = 46.0 + 4.0 * (9.0 * turn).cos();
+        format!("{:.2}% {:.2}%", 50.0 + reach * turn.sin(), 50.0 - reach * turn.cos())
+    });
+    format!("polygon({})", points.collect::<Vec<_>>().join(", "))
+});
+
+/// The initial, which shows until the picture over it is there. A group's has a
+/// shape of its own.
 pub(crate) fn disc(
     name: impl Fn() -> String + 'static,
     picture: Memo<Option<String>>,
     size: f32,
+    group: impl Fn() -> bool + 'static,
 ) -> impl IntoElement {
     let name = computed(name);
     view()
         .size(px(size))
-        .rounded(px(size / 2.0))
+        .overflow_hidden()
+        .style_with(move |s| if group() { s.clip_path(PETALS.as_str()) } else { s.rounded(px(size * CORNER)) })
         .items_center()
         .justify_center()
-        .bg_linear_to_b()
-        .gradient_from(move || AdaptiveColor::from(rgb(name.with(|name| tone(name).0))))
-        .gradient_to(move || AdaptiveColor::from(rgb(name.with(|name| tone(name).1))))
+        .bg(move || name.with(|name| pair(tone(name).face)))
         .child(
             text(move || name.with(|name| initial(name)))
-                .text_size(px(size * 0.42))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgb(0x00ff_ffff)),
+                .text_size(px(size * 0.4))
+                .font_weight(FontWeight::BOLD)
+                .text_color(move || name.with(|name| name_color(name))),
         )
         .child(when(
             move || picture.with(Option::is_some),
@@ -453,7 +603,6 @@ pub(crate) fn disc(
                     .top(px(0.0))
                     .left(px(0.0))
                     .size(px(size))
-                    .rounded(px(size / 2.0))
             },
         ))
 }
@@ -471,11 +620,14 @@ pub(crate) fn chip(
         .accessibility_label(move || {
             Some(if chosen.get() { format!("{label}, đang chọn").into() } else { label.clone() })
         })
-        .px_4()
-        .py(px(7.0))
-        .rounded(px(17.0))
-        .bg(move || if chosen.get() { theme().primary } else { theme().muted })
-        .active(|s| s.opacity(0.6))
+        .h(px(40.0))
+        .justify_center()
+        .px(px(18.0))
+        .rounded(move || if chosen.get() { px(14.0) } else { px(20.0) })
+        .bg(move || if chosen.get() { theme().primary } else { theme().accent })
+        .transition_all()
+        .ease_spring(springy())
+        .active(|s| s.scale(0.95))
         .child(
             text(shown)
                 .text_sm()
@@ -682,8 +834,7 @@ pub(crate) fn header_of(title: impl IntoElement, back: bool) -> View {
         .items_center()
         .gap_2()
         .px_3()
-        .border_b_1()
-        .border_color(move || theme().border)
+        .bg(move || theme().background)
         .child(back.then(|| text_button("Quay lại", nav::pop)))
         .child(title)
 }

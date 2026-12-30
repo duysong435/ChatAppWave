@@ -117,7 +117,7 @@ pub(crate) fn schedule(conversation: String, begun: Option<String>) -> NavPage {
             move || moment.update(|moment| moment.day = day),
         )
     });
-    ui::page().title(title).header(ui::header(title, true)).child(ui::scroll_body(
+    ui::titled_page(title).child(ui::scroll_body(
         view()
             .child(
                 ui::field(if reminds { "Nhắc tôi về…" } else { "Nội dung tin nhắn" }, words)

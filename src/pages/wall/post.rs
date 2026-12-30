@@ -80,30 +80,22 @@ pub(crate) fn post(id: String) -> NavPage {
                 load.clone(),
             ))
             .child(
-                view()
-                    .flex_row()
-                    .items_end()
-                    .gap_2()
-                    .px_2()
-                    .pt_2()
-                    .pb_safe_area_plus(px(8.0))
-                    .bg(move || theme().background)
+                ui::floating(ui::bar()
                     .child(
-                        ui::field("Viết bình luận", words)
-                            .multiline(true)
+                        ui::bar_field("Viết bình luận", words)
                             .max_length(MAX_LENGTH)
                             .max_h(px(110.0))
-                            .rounded(px(23.0))
+                            .pl_3()
                             .flex_1(),
                     )
                     .child(ui::send_button(
                         look,
                         move || !busy.get() && words.with(|words| !words.trim().is_empty()),
                         send.clone(),
-                    )),
+                    ))),
             )
     };
-    ui::page().title("Bài đăng").header(ui::header("Bài đăng", true)).child(
+    ui::titled_page("Bài đăng").child(
         view()
             .flex_1()
             .bg(move || theme().background)

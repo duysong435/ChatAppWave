@@ -14,7 +14,7 @@ pub(crate) fn picture(attachment: Attachment) -> NavPage {
         File::Here(path) => Some(path),
         _ => None,
     });
-    ui::page().title("Ảnh").header(ui::header("Ảnh", true)).child(
+    ui::titled_page("Ảnh").child(
         view().flex_1().bg(rgb(0x0000_0000)).child(when(
             move || shown.with(Option::is_some),
             move || {

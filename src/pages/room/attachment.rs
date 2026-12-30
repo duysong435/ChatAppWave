@@ -76,7 +76,7 @@ fn picture(attachment: Attachment) -> impl IntoElement {
     view()
         .w(px(width as f32))
         .h(px(height as f32))
-        .rounded(px(14.0))
+        .rounded(px(20.0))
         .items_center()
         .justify_center()
         .bg(move || theme().accent)
@@ -91,7 +91,7 @@ fn picture(attachment: Attachment) -> impl IntoElement {
                     })
                     .w(px(width as f32))
                     .h(px(height as f32))
-                    .rounded(px(14.0))
+                    .rounded(px(20.0))
                 },
             )
             .otherwise(move || {
@@ -142,7 +142,7 @@ pub(super) fn album(
             let tiles = line.iter().map(|id| tile(&conversation, id, (width, height), menu, error).into_element());
             rows.push(view().flex_row().gap(px(GAP)).children(tiles.collect::<Vec<_>>()).into_element());
         }
-        view().gap(px(GAP)).rounded(px(14.0)).overflow_hidden().children(rows).into_element()
+        view().gap(px(GAP)).rounded(px(20.0)).overflow_hidden().children(rows).into_element()
     })
 }
 
@@ -255,7 +255,7 @@ fn video(attachment: Attachment) -> impl IntoElement {
     view()
         .w(width)
         .h(height)
-        .rounded(px(14.0))
+        .rounded(px(20.0))
         .overflow_hidden()
         .items_center()
         .justify_center()
@@ -269,7 +269,7 @@ fn video(attachment: Attachment) -> impl IntoElement {
                     .inset_0()
                     .w(width)
                     .h(height)
-                    .rounded(px(14.0))
+                    .rounded(px(20.0))
                     .object_fit(ResizeMode::Cover)
             },
         ))

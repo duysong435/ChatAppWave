@@ -90,7 +90,7 @@ pub(crate) fn security() -> NavPage {
         });
     };
 
-    ui::page().title("Tài khoản").header(ui::header("Tài khoản", true)).child(ui::grouped_body(
+    ui::titled_page("Tài khoản").child(ui::grouped_body(
         view()
             .child(when(
                 move || login.with(Option::is_some),

@@ -136,7 +136,7 @@ fn about(
     };
     view()
         .gap_3()
-        .child(view().items_center().child(ui::disc(title, picture, 96.0)).child(when(can_edit, change_picture)))
+        .child(view().items_center().child(ui::disc(title, picture, 96.0, || true)).child(when(can_edit, change_picture)))
         .child(
             when(can_edit, move || {
                 view()

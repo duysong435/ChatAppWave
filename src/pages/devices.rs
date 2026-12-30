@@ -64,7 +64,7 @@ pub(crate) fn devices() -> NavPage {
     };
     let loaded = move || page.devices.with(Option::is_some);
 
-    ui::page().title("Thiết bị đăng nhập").header(ui::header("Thiết bị đăng nhập", true)).child(
+    ui::titled_page("Thiết bị đăng nhập").child(
         ui::grouped_body(
             view()
                 .child(ui::error_line(page.error))

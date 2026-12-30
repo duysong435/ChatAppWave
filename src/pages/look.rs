@@ -87,7 +87,7 @@ pub(crate) fn look(conversation: String) -> NavPage {
                 if shown.get() == look { theme().card_foreground } else { theme().muted_foreground }
             }))
     });
-    ui::page().title("Chủ đề").header(ui::header("Chủ đề", true)).child(
+    ui::titled_page("Chủ đề").child(
         view()
             .flex_1()
             .child(ui::grouped_body(
@@ -189,9 +189,9 @@ pub(super) fn preview(shown: Memo<Look>, paper: Memo<Paper>) -> impl IntoElement
     let theirs = |words: &'static str| {
         view().flex_row().child(
             view()
-                .px(px(12.0))
-                .py(px(7.0))
-                .rounded(px(18.0))
+                .px(px(14.0))
+                .py(px(9.0))
+                .rounded(px(24.0))
                 .bg(move || theme().card)
                 .child(text(words).text_size(px(16.0)).text_color(move || theme().card_foreground)),
         )
@@ -199,9 +199,9 @@ pub(super) fn preview(shown: Memo<Look>, paper: Memo<Paper>) -> impl IntoElement
     let own = |words: &'static str| {
         view().flex_row().justify_end().child(
             view()
-                .px(px(12.0))
-                .py(px(7.0))
-                .rounded(px(18.0))
+                .px(px(14.0))
+                .py(px(9.0))
+                .rounded(px(24.0))
                 .bg_linear_to_br()
                 .gradient_from(move || shown.get().from())
                 .gradient_to(move || shown.get().to())

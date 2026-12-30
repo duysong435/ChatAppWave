@@ -65,7 +65,7 @@ pub(crate) fn wallpaper(conversation: String) -> NavPage {
         }
         nav::pop();
     };
-    ui::page().title("Hình nền").header(ui::header("Hình nền", true)).child(view().flex_1().child(ui::grouped_body(
+    ui::titled_page("Hình nền").child(view().flex_1().child(ui::grouped_body(
         view()
             .child(preview(look, shown))
             .child(ui::error_line(error))

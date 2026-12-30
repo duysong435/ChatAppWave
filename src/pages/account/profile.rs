@@ -89,12 +89,12 @@ pub(crate) fn profile() -> NavPage {
         });
     };
 
-    ui::page().title("Hồ sơ").header(ui::header("Hồ sơ", true)).child(ui::scroll_body(
+    ui::titled_page("Hồ sơ").child(ui::scroll_body(
         view()
             .child(
                 view()
                     .items_center()
-                    .child(ui::disc(move || name.get(), picture, 120.0))
+                    .child(ui::disc(move || name.get(), picture, 120.0, || false))
                     .child(ui::text_button(
                         move || if picture.with(Option::is_some) { "Đổi ảnh đại diện" } else { "Chọn ảnh đại diện" },
                         move || ui::attempt(busy, error, choose_picture()),

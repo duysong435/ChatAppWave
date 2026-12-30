@@ -42,7 +42,7 @@ impl Drop for Page {
 pub(crate) fn write_post(editing: Option<String>) -> NavPage {
     let old = editing.as_ref().and_then(|id| untracked(|| posts::post(id)));
     let title = if editing.is_some() { "Sửa bài đăng" } else { "Đăng bài" };
-    let page = ui::page().title(title).header(ui::header(title, true));
+    let page = ui::titled_page(title);
     if editing.is_some() && old.is_none() {
         return page;
     }

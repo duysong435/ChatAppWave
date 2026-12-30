@@ -34,7 +34,7 @@ pub(super) fn account() -> impl IntoElement {
                     .gap_1()
                     .pb_2()
                     .active(|s| s.opacity(0.7))
-                    .child(ui::disc(me::name, picture, 104.0))
+                    .child(ui::disc(me::name, picture, 104.0, || false))
                     .child(
                         text(me::name)
                             .number_of_lines(1)
@@ -117,7 +117,7 @@ pub(super) fn account() -> impl IntoElement {
 
 /// In the header: the way to the profile.
 pub(super) fn edit_button() -> impl IntoElement {
-    ui::icon_button(icons::PENCIL_SIMPLE, "Sửa hồ sơ", || nav::push(Route::Profile))
+    ui::title_button(icons::PENCIL_SIMPLE, "Sửa hồ sơ", || nav::push(Route::Profile))
 }
 
 /// Whether notifications show. A press turns them off for a while or on again;

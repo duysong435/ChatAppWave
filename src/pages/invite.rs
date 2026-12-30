@@ -67,7 +67,7 @@ pub(crate) fn invite(group: String) -> NavPage {
         });
     }
     let (row, link, new) = (group.clone(), group.clone(), group);
-    ui::page().title("Link mời").header(ui::header("Link mời", true)).child(ui::grouped_body(
+    ui::titled_page("Link mời").child(ui::grouped_body(
         view()
             .child(ui::error_line(status.error))
             .child(when(
@@ -248,7 +248,7 @@ pub(crate) fn join(code: String) -> NavPage {
         });
     }
     let busy = status.busy;
-    ui::page().title("Vào nhóm").header(ui::header("Vào nhóm", true)).child(ui::scroll_body(
+    ui::titled_page("Vào nhóm").child(ui::scroll_body(
         view()
             .child(ui::error_line(status.error))
             .child(when(
@@ -291,7 +291,7 @@ fn about(
     view()
         .gap_3()
         .items_center()
-        .child(ui::disc(move || name.clone(), computed(move || avatar_path.clone()), 96.0))
+        .child(ui::disc(move || name.clone(), computed(move || avatar_path.clone()), 96.0, || true))
         .child(
             text(title)
                 .text_size(px(22.0))

@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use nsh_core::{element::NavPage, mobile::open_app_settings, prelude::*};
 
-use super::{Actions, found_row};
+use super::{Actions, found_row, people_card};
 use crate::{
     contacts::{self, Refused},
     people, phone, session,
@@ -74,7 +74,7 @@ pub(crate) fn from_contacts() -> NavPage {
         start();
     }
 
-    ui::page().title("Tìm từ danh bạ").header(ui::header("Tìm từ danh bạ", true)).child(ui::scroll_body(
+    ui::titled_page("Tìm từ danh bạ").child(ui::scroll_body(
         view()
             .child(ui::error_line(error))
             .child(when(
@@ -95,6 +95,7 @@ pub(crate) fn from_contacts() -> NavPage {
                     move || found.with(Option::is_some),
                     move || {
                         view()
+                            .gap_3()
                             .child(when(
                                 move || found.with(|f| f.as_ref().is_some_and(Vec::is_empty)),
                                 || {
@@ -111,14 +112,17 @@ pub(crate) fn from_contacts() -> NavPage {
                                     )
                                 },
                             ))
-                            .child(each(
-                                move || found.get().unwrap_or_default(),
-                                |(found, _): &Found| found.profile.id.clone(),
-                                move |found, _| {
-                                    let (found, name) = found.get_untracked();
-                                    let note = format!("danh bạ: {name}");
-                                    found_row(found.profile, Some(note), actions)
-                                },
+                            .child(when(
+                                move || found.with(|f| f.as_ref().is_some_and(|f| !f.is_empty())),
+                                move || people_card().child(each(
+                                    move || found.get().unwrap_or_default(),
+                                    |(found, _): &Found| found.profile.id.clone(),
+                                    move |found, _| {
+                                        let (found, name) = found.get_untracked();
+                                        let note = format!("danh bạ: {name}");
+                                        found_row(found.profile, Some(note), actions)
+                                    },
+                                )),
                             ))
                     },
                 )

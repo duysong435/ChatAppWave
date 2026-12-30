@@ -6,9 +6,9 @@
 //
 // Cargo builds the app into a new folder when its dependencies change, and never
 // deletes the one before. What was last written before Cargo.lock changed is such
-// a folder. Only the app's own are deleted, not those of its dependencies: a folder
-// deleted by mistake (Cargo.lock may only look newer after a checkout) costs one
-// more compile of the app.
+// a folder. It stays until a build of the same kind has finished after the change:
+// until then it is the only one there is, and the new build may fail. Only the
+// app's own are deleted, not those of its dependencies.
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, rmSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
@@ -56,6 +56,22 @@ function measure(folder) {
   return { bytes, written };
 }
 
+/** What a folder is a build of, the same for the one that replaces it; nothing for one that did not finish. */
+function kind(folder) {
+  const parent = dirname(folder);
+  if (basename(parent) === "incremental") {
+    const sessions = folders(folder).filter((session) => !session.endsWith("-working"));
+    if (!sessions.length) return null;
+    // `cargo check` leaves no machine code: it does not replace a build.
+    const code = sessions.some((session) => readdirSync(session).some((file) => file.endsWith(".o")));
+    return [parent, basename(folder).replace(/-[^-]*$/, ""), code].join("|");
+  }
+  const out = join(folder, "out");
+  const made = existsSync(out) ? readdirSync(out).map((file) => file.replace(/-[0-9a-f]{16}(?=\.)/, "")) : [];
+  const ran = existsSync(join(folder, "run"));
+  return made.length || ran ? [parent, ran, ...made.sort()].join("|") : null;
+}
+
 function clear() {
   if (!existsSync(target)) return;
   if (building()) {
@@ -63,11 +79,12 @@ function clear() {
     return;
   }
   const changed = statSync(join(root, "Cargo.lock")).mtimeMs;
+  const all = builds().map((folder) => ({ folder, kind: kind(folder), ...measure(folder) }));
+  const replaced = new Set(all.filter((build) => build.kind && build.written >= changed).map((build) => build.kind));
   let freed = 0;
-  for (const folder of builds()) {
+  for (const { folder, kind, bytes, written } of all) {
+    if (written >= changed || !replaced.has(kind)) continue;
     try {
-      const { bytes, written } = measure(folder);
-      if (written >= changed) continue;
       rmSync(folder, { recursive: true });
       freed += bytes;
     } catch (error) {

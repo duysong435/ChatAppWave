@@ -12,7 +12,7 @@ pub(crate) fn video(attachment: Attachment) -> NavPage {
     media::want(&attachment);
     let failed = signal(false);
     let file = computed(move || media::file(&attachment));
-    ui::page().title("Video").header(ui::header("Video", true)).child(
+    ui::titled_page("Video").child(
         view().flex_1().items_center().justify_center().bg(rgb(0x0000_0000)).child(dynamic(move || {
             let words = match file.get() {
                 File::Here(path) if !failed.get() => {

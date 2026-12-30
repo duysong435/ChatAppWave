@@ -237,7 +237,7 @@ fn content(conversation: SharedString, Menu { message, bubble }: Menu, shared: S
                 .style_with(move |s| aside(s).top(px(tops.get().1)))
                 .w(px(200.0))
                 .py(px(6.0))
-                .rounded(px(16.0))
+                .rounded(px(24.0))
                 .bg(move || theme().card)
                 .shadow_lg()
                 .overflow_hidden()
@@ -262,7 +262,7 @@ fn reactions(
         .flex_row()
         .p(px(6.0))
         .rounded(px(BAR / 2.0))
-        .bg(move || theme().background)
+        .bg(move || theme().card)
         .shadow_lg();
     for emoji in REACTIONS {
         let (conversation, id) = (conversation.clone(), id.clone());
@@ -274,7 +274,7 @@ fn reactions(
                 .rounded(px(REACTION / 2.0))
                 .bg(move || {
                     let mine = given.with(|given| given.as_deref() == Some(emoji));
-                    if mine { theme().accent } else { theme().background }
+                    if mine { theme().accent } else { theme().card }
                 })
                 .active(|s| s.opacity(0.6))
                 .on_press(move || {
