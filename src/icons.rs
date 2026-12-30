@@ -25,6 +25,7 @@ pub(crate) const CLOCK_COUNTDOWN: &str = include_str!("icons/clock-countdown.svg
 pub(crate) const DEVICES_FILL: &str = include_str!("icons/devices-fill.svg");
 pub(crate) const DOODLES: &str = include_str!("icons/doodles.svg");
 pub(crate) const DOTS_THREE: &str = include_str!("icons/dots-three.svg");
+pub(crate) const EYE_SLASH_FILL: &str = include_str!("icons/eye-slash-fill.svg");
 pub(crate) const FILE_TEXT: &str = include_str!("icons/file-text.svg");
 pub(crate) const GOOGLE: &str = include_str!("icons/google.svg");
 pub(crate) const HEART: &str = include_str!("icons/heart.svg");

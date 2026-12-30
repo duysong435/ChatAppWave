@@ -92,6 +92,8 @@ impl ApiError {
                 ("CW024", _) => "Bạn đã đăng quá nhiều bộ sticker. Gỡ bớt, hoặc thử lại vào ngày mai.",
                 ("CW025", _) => "Bạn có tối đa 100 bộ sticker. Bỏ bớt rồi tải lại.",
                 ("CW028", _) => "Bạn có tối đa 20 nhãn. Xóa bớt rồi tạo lại.",
+                ("CW029", _) => "Bạn đã nhập sai quá nhiều lần. Thử lại sau 10 phút.",
+                ("CW030", _) => "Bạn chưa đặt mã PIN cho trò chuyện ẩn.",
                 // 42703: a column that a newer migration adds.
                 ("PGRST202" | "PGRST205" | "42703", _) => "Máy chủ chưa chạy migration của Wave.",
                 ("InvalidMimeType" | "invalid_mime_type", _) => "Loại ảnh này không dùng được. Chọn ảnh JPEG hoặc PNG.",

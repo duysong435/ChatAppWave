@@ -7,7 +7,7 @@ use nsh_core::{element::NavPage, prelude::*};
 
 use crate::{
     chat::{self, Jump},
-    nav, people, session,
+    hidden, nav, people, session,
     supabase::db::{self, Hit},
     ui,
 };
@@ -59,7 +59,12 @@ pub(super) fn messages(query: Signal<String>, conversation: Option<String>) -> i
             || ui::hint("Không tìm thấy tin nhắn nào."),
         ))
         .child(each(
-            move || found.get().unwrap_or_default(),
+            move || {
+                let mut found = found.get().unwrap_or_default();
+                // One in the chat itself is behind the PIN already.
+                found.retain(|hit| !everywhere || !hidden::has(&hit.conversation_id));
+                found
+            },
             |hit: &Hit| hit.id.clone(),
             move |hit, _| result(hit.get_untracked(), everywhere),
         ))

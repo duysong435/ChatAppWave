@@ -13,6 +13,7 @@ use nsh_engine::{EngineConfig, Root};
 use nsh_testing::{DialogAnswer, DragOptions, Headless, MemoryStorage, StubNetwork, StubResponse};
 
 mod google;
+mod hidden;
 mod invites;
 mod labels;
 mod lock;

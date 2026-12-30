@@ -29,7 +29,7 @@ use thread::Thread;
 use words::{EVERYONE, Piece};
 
 use crate::{
-    call, labels,
+    call, hidden, labels,
     look::Look,
     media, nav, people, preview, quiet, session,
     supabase::{
@@ -890,6 +890,7 @@ fn save_unsent() {
 
 /// Shows what an earlier run left, and queues what it could not send.
 fn restore() {
+    hidden::restore();
     labels::restore();
     if let Some(list) = cache::list() {
         chats().update(|chats| chats.conversations = Some(list));
@@ -1121,6 +1122,9 @@ async fn catch_up() {
 
 async fn refresh_all() -> Result<(), ApiError> {
     refresh_conversations().await?;
+    if let Err(error) = hidden::refresh().await {
+        log::warn!("the hidden chats are not known: {error:?}");
+    }
     if let Err(error) = labels::refresh().await {
         log::warn!("the labels of the chats are not known: {error:?}");
     }

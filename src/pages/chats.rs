@@ -5,7 +5,7 @@ use nsh_core::prelude::*;
 
 use super::{search, strangers};
 use crate::{
-    chat, icons, labels,
+    chat, hidden, icons, labels,
     nav::{self, Route},
     quiet, session,
     supabase::{ApiError, db::Conversation, strangers::Request},
@@ -40,8 +40,14 @@ impl Filter {
     }
 }
 
-fn every() -> impl Iterator<Item = Conversation> {
+/// All of them, the hidden ones too.
+pub(super) fn every() -> impl Iterator<Item = Conversation> {
     (0..chat::conversation_count()).filter_map(chat::conversation_at)
+}
+
+/// Those that are for everybody to see who holds the phone.
+pub(super) fn listed() -> impl Iterator<Item = Conversation> {
+    every().filter(|of| !hidden::has(&of.id))
 }
 
 pub(crate) fn chats() -> impl IntoElement {
@@ -51,9 +57,9 @@ pub(crate) fn chats() -> impl IntoElement {
     let filter = signal(Filter::All);
     let shown = computed(move || {
         let filter = filter.get();
-        every().filter(|of| filter.takes(of)).map(|of| of.id).collect::<Vec<_>>()
+        listed().filter(|of| filter.takes(of)).map(|of| of.id).collect::<Vec<_>>()
     });
-    let archived = computed(|| every().any(|of| Filter::Archived.takes(&of)));
+    let archived = computed(|| listed().any(|of| Filter::Archived.takes(&of)));
     // The last one came back: its list is no more.
     effect(move || {
         if !archived.get() && filter.get_untracked() == Filter::Archived {
@@ -145,7 +151,7 @@ fn results(query: Signal<String>, problem: Signal<Option<&'static str>>) -> impl
     });
     let named = computed(move || {
         let wanted = query.with(|query| plain(query.trim()));
-        every()
+        listed()
             .filter(|conversation| plain(&conversation.title).contains(&wanted))
             .map(|conversation| conversation.id)
             .collect::<Vec<_>>()
@@ -239,6 +245,8 @@ async fn manage(of: Conversation) -> Result<(), ApiError> {
     let unread = of.unread > 0 || untracked(|| labels::unread(&of.id));
     sheet = sheet.action("read", if unread { "Đánh dấu đã đọc" } else { "Đánh dấu chưa đọc" });
     sheet = sheet.action("label", "Gắn nhãn");
+    let hidden = untracked(|| hidden::has(&of.id));
+    sheet = sheet.action("hide", if hidden { "Bỏ ẩn" } else { "Ẩn trò chuyện" });
     // Nobody else writes there.
     if !of.is_saved {
         sheet = sheet.action("mute", if of.muted { "Bật thông báo" } else { "Tắt thông báo" });
@@ -250,6 +258,11 @@ async fn manage(of: Conversation) -> Result<(), ApiError> {
         Some("archive") => chat::mark(&of.id, false, !of.archived).await,
         // The server knows which message is the last.
         Some("read") if !unread => labels::mark_unread(&of.id, true).await,
+        Some("hide") if !hidden && !untracked(hidden::has_pin) => {
+            nav::push(Route::HideFirst(of.id));
+            Ok(())
+        }
+        Some("hide") => hidden::hide(&of.id, !hidden).await,
         Some("label") => {
             nav::push(Route::Labels(Some(of.id)));
             Ok(())

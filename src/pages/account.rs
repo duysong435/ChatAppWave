@@ -95,6 +95,13 @@ pub(super) fn account() -> impl IntoElement {
                         || nav::push(Route::Lock),
                     ))
                     .child(ui::setting(
+                        icons::EYE_SLASH_FILL,
+                        ui::tile::VIOLET,
+                        "Trò chuyện ẩn",
+                        || "Mở bằng mã PIN riêng".to_owned(),
+                        || nav::push(Route::Hidden(None)),
+                    ))
+                    .child(ui::setting(
                         icons::DEVICES_FILL,
                         ui::tile::TEAL,
                         "Thiết bị đăng nhập",

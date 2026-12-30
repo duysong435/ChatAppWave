@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use nsh_base::{button, theme};
 use nsh_core::{element::NavPage, prelude::*};
 
-use super::chats::plain;
+use super::chats::{listed, plain};
 use crate::{chat, icons, nav::{self, Route}, share, ui};
 
 pub(crate) fn forward(from: &str, id: &str) -> NavPage {
@@ -48,8 +48,7 @@ fn choose(title: &'static str, what: impl IntoElement, send: impl Fn(Vec<String>
     let picked = signal(BTreeSet::<String>::new());
     let shown = computed(move || {
         let wanted = query.with(|query| plain(query.trim()));
-        (0..chat::conversation_count())
-            .filter_map(chat::conversation_at)
+        listed()
             .filter(|of| of.can_write() && plain(&of.title).contains(&wanted))
             .map(|of| of.id)
             .collect::<Vec<_>>()

@@ -82,7 +82,7 @@ fn forgotten() {
 }
 
 /// Keys of its own, so that no keyboard learns the PIN.
-fn pad(
+pub(super) fn pad(
     title: impl IntoReactive<SharedString>,
     pin: Signal<String>,
     note: Signal<String>,

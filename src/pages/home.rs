@@ -8,9 +8,9 @@ use nsh_core::{
     prelude::*,
 };
 
-use super::{account, chats, edit_button, feed, friends};
+use super::{account, chats, chats::listed, edit_button, feed, friends};
 use crate::{
-    chat, icons, labels,
+    icons, labels,
     nav::{self, Route},
     people,
     supabase::strangers::Request,
@@ -81,8 +81,7 @@ impl Tab {
 /// The unread messages of the conversations neither muted nor put away, nor
 /// begun by a stranger.
 fn unread() -> i64 {
-    (0..chat::conversation_count())
-        .filter_map(chat::conversation_at)
+    listed()
         .filter(|conversation| {
             !conversation.muted && !conversation.archived && conversation.request != Some(Request::Received)
         })

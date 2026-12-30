@@ -8,6 +8,7 @@ mod config;
 mod contacts;
 mod devices;
 mod google;
+mod hidden;
 mod icons;
 mod invite;
 mod labels;
@@ -77,6 +78,7 @@ fn SignedIn() -> impl IntoElement {
     chat::run();
     people::follow();
     quiet::follow();
+    hidden::run();
     preview::run();
     stickers::pictures::run();
     push::run();
@@ -104,6 +106,8 @@ fn pages_stack() -> impl IntoElement {
                 Route::Theme => pages::theme_choice(),
                 Route::Sounds(conversation) => pages::sound_choice(conversation),
                 Route::Devices => pages::devices(),
+                Route::Hidden(goal) => pages::hidden_chats(goal),
+                Route::HideFirst(conversation) => pages::hide_first(conversation),
                 Route::Labels(conversation) => pages::labels(conversation),
                 Route::Label(id, first) => pages::label(id, first),
                 Route::Lock => pages::lock_settings(),

@@ -2,6 +2,7 @@
 
 pub(crate) mod auth;
 pub(crate) mod db;
+pub(crate) mod hidden;
 mod http;
 pub(crate) mod invites;
 pub(crate) mod labels;

@@ -3,6 +3,7 @@
 use nsh_core::prelude::*;
 
 use crate::{
+    hidden,
     stickers::Pack,
     supabase::db::{Attachment, Kind},
 };
@@ -75,6 +76,10 @@ pub(crate) enum Route {
     Look(String),
     /// What the user sees behind this conversation.
     Wallpaper(String),
+    /// The chats behind the PIN, or this one of them.
+    Hidden(Option<String>),
+    /// Hiding this conversation, the first one.
+    HideFirst(String),
     /// The labels: of this conversation, or all of them.
     Labels(Option<String>),
     /// This label, or a new one, which this conversation gets.
@@ -88,7 +93,7 @@ impl Route {
         format!("{self:?}")
     }
 
-    fn conversation(&self) -> Option<&String> {
+    pub(crate) fn conversation(&self) -> Option<&String> {
         match self {
             Self::Profile
             | Self::Security
@@ -104,6 +109,7 @@ impl Route {
             | Self::StickerStore
             | Self::StickerPack(_)
             | Self::NewPack
+            | Self::Hidden(_)
             | Self::Join(_)
             | Self::MyCode
             | Self::Person(_)
@@ -113,7 +119,7 @@ impl Route {
             | Self::Picture(_)
             | Self::Video(_) => None,
             Self::PickFriends(id) | Self::Sounds(id) | Self::Labels(id) | Self::Label(_, id) => id.as_ref(),
-            Self::Room(id) | Self::Details(id) | Self::Invite(id) | Self::Readers(id, _) | Self::Search(id) | Self::NewPoll(id) | Self::Look(id) | Self::Wallpaper(id) => Some(id),
+            Self::Room(id) | Self::HideFirst(id) | Self::Details(id) | Self::Invite(id) | Self::Readers(id, _) | Self::Search(id) | Self::NewPoll(id) | Self::Look(id) | Self::Wallpaper(id) => Some(id),
             Self::Files(id, _) | Self::Forward(id, _) | Self::Schedule(id, _) => Some(id),
         }
     }
@@ -130,8 +136,17 @@ pub(crate) fn routes() -> Vec<Route> {
     state().with(|routes| routes.0.clone())
 }
 
+/// A page of a hidden conversation is behind its PIN.
+fn behind_pin(route: Route) -> Route {
+    match route.conversation().filter(|of| untracked(|| hidden::shut(of))) {
+        Some(of) => Route::Hidden(Some(of.clone())),
+        None => route,
+    }
+}
+
 /// Opens a page; a second tap opens nothing more.
 pub(crate) fn push(route: Route) {
+    let route = behind_pin(route);
     state().update(|routes| {
         if !routes.0.iter().any(|open| open.key() == route.key()) {
             routes.0.push(route);
@@ -141,7 +156,7 @@ pub(crate) fn push(route: Route) {
 
 /// Goes to a conversation: back to its page if that is open, or to a new one.
 pub(crate) fn open_room(conversation: &str) {
-    let route = Route::Room(conversation.to_owned());
+    let route = behind_pin(Route::Room(conversation.to_owned()));
     let open = state().with_untracked(|routes| routes.0.iter().position(|r| *r == route));
     match open {
         Some(at) => truncate(at + 1),
@@ -151,6 +166,7 @@ pub(crate) fn open_room(conversation: &str) {
 
 /// Shows `route` directly over the tabs.
 pub(crate) fn replace_all(route: Route) {
+    let route = behind_pin(route);
     state().update(|routes| routes.0 = vec![route]);
 }
 
@@ -193,7 +209,12 @@ pub(crate) fn truncate(depth: usize) {
 
 /// Closes the pages of conversations the user is no longer in.
 pub(crate) fn keep_conversations(ids: &[String]) {
-    let gone = |route: &Route| route.conversation().is_some_and(|id| !ids.contains(id));
+    leave(|id| !ids.iter().any(|kept| kept == id));
+}
+
+/// Closes the pages of these conversations.
+pub(crate) fn leave(of: impl Fn(&str) -> bool) {
+    let gone = |route: &Route| route.conversation().is_some_and(|id| of(id));
     if state().with_untracked(|routes| routes.0.iter().any(gone)) {
         state().update(|routes| routes.0.retain(|route| !gone(route)));
     }

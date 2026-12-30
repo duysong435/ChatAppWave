@@ -5,9 +5,12 @@ use std::collections::BTreeSet;
 use nsh_base::{button, theme};
 use nsh_core::{element::NavPage, prelude::*};
 
-use super::{chats::plain, forward};
+use super::{
+    chats::{listed, plain},
+    forward,
+};
 use crate::{
-    chat, icons,
+    icons,
     labels::{self, LONGEST, MAX},
     nav::{self, Route},
     supabase::labels::Label,
@@ -104,8 +107,7 @@ pub(crate) fn label(id: Option<String>, first: Option<String>) -> NavPage {
     let query = signal(String::new());
     let shown = computed(move || {
         let wanted = query.with(|query| plain(query.trim()));
-        (0..chat::conversation_count())
-            .filter_map(chat::conversation_at)
+        listed()
             .filter(|of| plain(&of.title).contains(&wanted))
             .map(|of| of.id)
             .collect::<Vec<_>>()
