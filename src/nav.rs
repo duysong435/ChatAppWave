@@ -33,7 +33,7 @@ pub(crate) enum Route {
     /// Choosing friends: for a new group, or to add to this one.
     PickFriends(Option<String>),
     /// Where to send this message on to: its conversation and id.
-    Forward(String, String),
+    Forward(String, Vec<String>),
     /// Who gets what another app shared.
     Share,
     /// A new poll in this group.

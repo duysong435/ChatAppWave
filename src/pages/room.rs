@@ -5,10 +5,11 @@ pub(super) mod attachment;
 mod compose;
 mod packs;
 mod panel;
+mod picking;
 mod poll;
 pub(super) mod words;
 
-use std::{cmp::Reverse, collections::BTreeMap, time::Duration};
+use std::{cmp::Reverse, collections::{BTreeMap, BTreeSet}, time::Duration};
 
 use nsh_base::{button, theme};
 use nsh_core::{
@@ -33,6 +34,8 @@ use crate::{
 };
 
 /// The reactions the server takes.
+/// How far a message is dragged to be answered.
+const ANSWER: f32 = 56.0;
 const REACTIONS: [&str; 6] = ["👍", "❤️", "😂", "😮", "😢", "😡"];
 
 /// What the cells of a room share with its page.
@@ -53,6 +56,8 @@ struct Shared {
     menu: Signal<Option<actions::Menu>>,
     /// The message a search led to, for a moment.
     found: Signal<Option<String>>,
+    /// The messages being chosen.
+    picked: Signal<picking::Picked>,
 }
 
 pub(crate) fn room(conversation: String) -> NavPage {
@@ -63,6 +68,7 @@ pub(crate) fn room(conversation: String) -> NavPage {
     let reply = signal(None::<String>);
     let menu = signal(None::<actions::Menu>);
     let found = signal(None::<String>);
+    let picked = signal(None::<BTreeSet<String>>);
     let error = signal(None::<&'static str>);
     let loading = signal(false);
     let loading_older = signal(false);
@@ -245,7 +251,7 @@ pub(crate) fn room(conversation: String) -> NavPage {
         computed(move || wallpaper::of(&id))
     };
     let papered = computed(move || paper.with(|paper| !paper.is_plain()));
-    let shared = Shared { look, papered, is_group, error, reply, draft, editing, notice, menu, found };
+    let shared = Shared { look, papered, is_group, error, reply, draft, editing, notice, menu, found, picked };
     // Who it is with, and what they do now; a press tells more.
     let status = {
         let id = id.clone();
@@ -404,8 +410,8 @@ pub(crate) fn room(conversation: String) -> NavPage {
                 })
                 .child({
                     let state = Composer { look, draft, reply, error, editing, is_group, is_saved, recording: signal(None) };
-                    let asked = id.clone();
-                    when(can_write, move || composer(id.clone(), state)).otherwise(move || {
+                    let (asked, of) = (id.clone(), id.clone());
+                    let below = when(can_write, move || composer(id.clone(), state)).otherwise(move || {
                         let asked = asked.clone();
                         view().pb_safe_area_plus(px(12.0)).child(
                             strip(view()).items_center().px_4().py(px(14.0)).child(dynamic(move || {
@@ -418,7 +424,11 @@ pub(crate) fn room(conversation: String) -> NavPage {
                                 }
                             })),
                         )
-                    })
+                    });
+                    // Hidden, not gone: what was being written stays.
+                    view()
+                        .child(view().style_when(move || picked.with(Option::is_some), |s| s.hidden()).child(below))
+                        .child(when(move || picked.with(Option::is_some), move || picking::bar(of.clone(), shared)))
                 }),
         )
 }
@@ -836,11 +846,42 @@ fn bubble(
         }
     };
     let grid_in = conversation.clone();
+    // What a tap on the cell chooses.
+    let ids = computed(move || {
+        let album = pictures.get();
+        if album.is_empty() {
+            message.with(|m| m.as_ref().filter(|m| picking::fits(m)).map(|m| m.id.clone()).into_iter().collect())
+        } else {
+            album
+        }
+    });
+    let picking = computed(move || shared.picked.with(Option::is_some) && !within() && ids.with(|ids| !ids.is_empty()));
+    let is_picked = computed(move || {
+        shared.picked.with(|picked| picked.as_ref().is_some_and(|picked| ids.with(|ids| ids.iter().all(|id| picked.contains(id)))))
+    });
+    // Dragged to the right, a message is answered.
+    let drag = animated_value(0.0);
+    let can_answer = {
+        let conversation = conversation.clone();
+        computed(move || {
+            shared.picked.with(Option::is_none)
+                && ids.with(|ids| !ids.is_empty())
+                && chat::conversation(&conversation).is_none_or(|c| c.can_write())
+        })
+    };
+    let answer = move |pan: &PanEvent| {
+        if !pan.cancelled && pan.translation.x.0 >= ANSWER {
+            haptic(Haptic::Impact(HapticImpact::Light));
+            stop_editing(shared.draft, shared.editing);
+            shared.reply.set(ids.with_untracked(|ids| ids.first().cloned()));
+        }
+        drop(drag.spring(0.0, ui::springy()));
+    };
     view()
         .px_2()
         .pt(move || if within() { px(0.0) } else if run.get().0 { px(2.0) } else { px(8.0) })
         .pb(move || if at.index() + 1 == chat::message_count(&last_in) { px(6.0) } else { px(0.0) })
-        .bg(move || if found.get() { shared.look.get().strong().opacity(0.18) } else { AdaptiveColor::TRANSPARENT })
+        .bg(move || if found.get() || (picking.get() && is_picked.get()) { shared.look.get().strong().opacity(0.18) } else { AdaptiveColor::TRANSPARENT })
         .style_with(move |s| match (event.get(), mine.get()) {
             (true, _) => s.items_center(),
             (_, true) => s.items_end(),
@@ -892,6 +933,11 @@ fn bubble(
             };
             view()
                 .w_full()
+                .pan_activation(PanActivation::default().direction(PanDirection::Right))
+                .pan_enabled(can_answer)
+                .pan_values(Some(&drag), None)
+                .on_pan_end(answer)
+                .bind_translate_x(&drag.interpolate(&[0.0, ANSWER, 4.0 * ANSWER], &[0.0, ANSWER, 1.4 * ANSWER]))
                 .flex_row()
                 .items_end()
                 .gap_2()
@@ -1034,6 +1080,25 @@ fn bubble(
                                 .text_color(move || if failed() { theme().destructive } else { theme().muted_foreground })
                             },
                         )),
+                )
+        }))
+        // Over all of it: a tap chooses the message, whatever is in it.
+        .child(when(picking, move || {
+            view()
+                .absolute()
+                .inset_0()
+                .role(AccessibilityRole::Button)
+                .label(move || {
+                    let says = message.with(|m| m.as_ref().map(chat::summary).unwrap_or_default());
+                    SharedString::from(format!("{}: {says}", if is_picked.get() { "Đã chọn" } else { "Chọn" }))
+                })
+                .on_press(move || picking::toggle(shared.picked, &ids.get_untracked(), shared.notice))
+                .justify_center()
+                .px_3()
+                .style_with(move |s| if mine.get() { s.items_start() } else { s.items_end() })
+                .child(
+                    ui::changing_icon(move || if is_picked.get() { icons::CHECK_CIRCLE_FILL } else { icons::CIRCLE }, 26.0)
+                        .text_color(move || shared.look.get().strong()),
                 )
         }))
 }

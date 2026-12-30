@@ -8,13 +8,17 @@ use nsh_core::{element::NavPage, prelude::*};
 use super::chats::{listed, plain};
 use crate::{chat, icons, nav::{self, Route}, share, ui};
 
-pub(crate) fn forward(from: &str, id: &str) -> NavPage {
-    let Some(message) = untracked(|| chat::message(from, id)) else {
-        return ui::titled_page("Chuyển tiếp");
+pub(crate) fn forward(from: &str, ids: &[String]) -> NavPage {
+    let messages: Vec<_> = ids.iter().filter_map(|id| untracked(|| chat::message(from, id))).collect();
+    let says = match messages.as_slice() {
+        [] => return ui::titled_page("Chuyển tiếp"),
+        [message] => chat::summary(message).replace('\n', " "),
+        several => format!("{} tin nhắn", several.len()),
     };
-    let says = chat::summary(&message).replace('\n', " ");
     choose("Chuyển tiếp", ui::hint(says).number_of_lines(2), move |to| {
-        chat::forward(&message, &to);
+        for message in &messages {
+            chat::forward(message, &to);
+        }
         nav::pop();
     })
 }

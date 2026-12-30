@@ -1,6 +1,8 @@
 //! What can be done with a message: a long press shows the reactions right over
 //! it, and the other actions beside it.
 
+use std::collections::BTreeSet;
+
 use nsh_base::{button, theme};
 use nsh_core::{color::rgba, element::StyleRefinement, prelude::*};
 
@@ -85,7 +87,7 @@ fn go(
 }
 
 fn content(conversation: SharedString, Menu { message, bubble }: Menu, shared: Shared, page: Owner) -> impl IntoElement {
-    let Shared { error, reply, draft, editing, notice, menu, .. } = shared;
+    let Shared { error, reply, draft, editing, notice, menu, picked, .. } = shared;
     let close = move || menu.set(None);
     on_back_press(move || {
         close();
@@ -131,11 +133,19 @@ fn content(conversation: SharedString, Menu { message, bubble }: Menu, shared: S
             close();
         }));
     }
+    if stored {
+        let id = message.id.clone();
+        choices.push(action("Chọn nhiều tin", false, move || {
+            dismiss_keyboard();
+            picked.set(Some(BTreeSet::from([id.clone()])));
+            close();
+        }));
+    }
     if stored && !message.once {
         let (conversation, id) = (conversation.clone(), id.clone());
         choices.push(action("Chuyển tiếp", false, move || {
             close();
-            nav::push(Route::Forward(conversation.to_string(), id.to_string()));
+            nav::push(Route::Forward(conversation.to_string(), vec![id.to_string()]));
         }));
     }
     if let Some(sticker) = message.attachment.clone().filter(|file| stored && !mine && file.is_sticker()) {
@@ -268,9 +278,15 @@ fn content(conversation: SharedString, Menu { message, bubble }: Menu, shared: S
     }
 
     let card = ACTION * choices.len() as f32 + 12.0;
+    let room = move || (safe_area().top.0 + GAP, window().height.0 - safe_area().bottom.0.max(keyboard_height().0) - GAP);
+    // Those that do not fit are scrolled to.
+    let card = computed(move || {
+        let (start, end) = room();
+        card.min(end - start - BAR - GAP)
+    });
     let tops = computed(move || {
-        let (start, end) = (safe_area().top.0 + GAP, window().height.0 - safe_area().bottom.0.max(keyboard_height().0) - GAP);
-        place(bubble.origin.y.0, bubble.origin.y.0 + bubble.size.height.0, card, start, end)
+        let (start, end) = room();
+        place(bubble.origin.y.0, bubble.origin.y.0 + bubble.size.height.0, card.get(), start, end)
     });
     // On the side of the bubble.
     let aside = move |s: StyleRefinement| if mine { s.right(px(12.0)) } else { s.left(px(12.0)) };
@@ -307,12 +323,12 @@ fn content(conversation: SharedString, Menu { message, bubble }: Menu, shared: S
                 .style_with(move |s| aside(s).top(px(tops.get().1)))
                 .style_when(move || more.get(), |s| s.hidden())
                 .w(px(200.0))
-                .py(px(6.0))
+                .h(move || px(card.get()))
                 .rounded(px(24.0))
                 .bg(move || theme().card)
                 .shadow_lg()
                 .overflow_hidden()
-                .children(choices),
+                .child(scroll().flex_1().child(view().py(px(6.0)).children(choices))),
         )
 }
 

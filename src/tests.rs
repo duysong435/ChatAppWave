@@ -20,6 +20,7 @@ mod labels;
 mod lock;
 mod nearby;
 mod phone;
+mod picking;
 mod once;
 mod pins;
 mod polls;
