@@ -17,6 +17,7 @@ mod cards;
 mod google;
 mod hidden;
 mod invites;
+mod kept;
 mod labels;
 mod lock;
 mod nearby;

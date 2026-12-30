@@ -140,6 +140,12 @@ pub(super) fn account() -> impl IntoElement {
                 "Giao diện",
                 || appearance::label().to_owned(),
                 || nav::push(Route::Theme),
+            )).child(ui::setting(
+                icons::HARD_DRIVES_FILL,
+                ui::tile::GRAY,
+                "Bộ nhớ",
+                || "Ảnh, video và tệp trên máy này".to_owned(),
+                || nav::push(Route::Kept),
             )))
             .child(ui::card().child(ui::setting(
                 icons::SIGN_OUT_FILL,

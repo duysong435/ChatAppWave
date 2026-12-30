@@ -37,7 +37,7 @@ pub(super) fn poster_of(video: &Path) -> PathBuf {
     video.with_extension("jpg")
 }
 
-async fn on_thread<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+pub(super) async fn on_thread<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
     let (sender, answer) = async_channel::bounded(1);
     std::thread::spawn(move || {
         let _ = sender.try_send(work());

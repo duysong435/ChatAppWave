@@ -36,6 +36,7 @@ pub(crate) const FILE_TEXT: &str = include_str!("icons/file-text.svg");
 pub(crate) const GOOGLE: &str = include_str!("icons/google.svg");
 pub(crate) const HEART: &str = include_str!("icons/heart.svg");
 pub(crate) const HEART_FILL: &str = include_str!("icons/heart-fill.svg");
+pub(crate) const HARD_DRIVES_FILL: &str = include_str!("icons/hard-drives-fill.svg");
 pub(crate) const IDENTIFICATION_CARD_FILL: &str = include_str!("icons/identification-card-fill.svg");
 pub(crate) const IMAGE: &str = include_str!("icons/image.svg");
 pub(crate) const IMAGE_SQUARE: &str = include_str!("icons/image-square.svg");

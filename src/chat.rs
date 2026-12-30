@@ -1051,11 +1051,16 @@ fn receive(row: Row) -> bool {
 
 // --- Staying in step --------------------------------------------------------
 
+/// The messages whose files are nowhere but on this device.
+pub(crate) fn unsent_files() -> Vec<String> {
+    cache::unsent().into_iter().map(|unsent| unsent.id).collect()
+}
+
 /// Sends queued messages and follows the server while its owner lives.
 pub(crate) fn run() {
     let (outbox, queued) = async_channel::unbounded::<(String, String)>();
     chats().update(|chats| chats.outbox = Some(outbox));
-    media::run(&cache::unsent().into_iter().map(|unsent| unsent.id).collect::<Vec<_>>());
+    media::run(&unsent_files());
     drafts::run();
     wallpaper::restore();
     restore();

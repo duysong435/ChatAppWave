@@ -1,6 +1,7 @@
 //! The files of messages: kept on the device under their message's id, both
 //! those to be sent and those fetched. Signing out removes them.
 
+pub(crate) mod kept;
 mod player;
 #[cfg_attr(target_os = "android", path = "media/recorder_android.rs")]
 #[cfg_attr(not(target_os = "android"), path = "media/recorder_none.rs")]
@@ -35,8 +36,6 @@ pub(crate) const MAX_VIDEO_BYTES: u64 =
 /// Videos under this size, or with fewer bits a second, are sent as they are.
 const SHRINK_FROM: f64 = 2.0 * 1024.0 * 1024.0;
 const SHRINK_BITS: f64 = 3_500_000.0;
-/// What is kept on the device; the files used longest ago go first.
-const KEPT_BYTES: u64 = 200 * 1024 * 1024;
 /// Videos up to this size are fetched when they are seen, larger ones when
 /// they are played.
 const VIDEO_AT_ONCE: f64 = 5.0 * 1024.0 * 1024.0;
@@ -348,10 +347,10 @@ fn trim(unsent: &[String]) {
         }
     }
     kept.sort_unstable_by_key(|(at, ..)| std::cmp::Reverse(*at));
-    let mut total = 0;
+    let (most, mut total) = (kept::limit() * 1024 * 1024, 0);
     for (_, bytes, path) in kept {
         total += bytes;
-        if total > KEPT_BYTES {
+        if total > most {
             let _ = fs::remove_file(path);
         }
     }
