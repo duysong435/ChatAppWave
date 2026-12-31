@@ -5,7 +5,7 @@ mod group;
 use nsh_base::{alert_dialog, button, theme};
 use nsh_core::{element::NavPage, prelude::*};
 
-use super::room::attachment::bytes;
+use super::{clear, room::attachment::bytes};
 use crate::{
     chat, export, icons,
     look::Look,
@@ -350,7 +350,14 @@ fn nickname(peer: String, Status { busy, error }: Status) -> impl IntoElement {
 }
 
 fn direct(of: Conversation, settings: View, Status { busy, error }: Status) -> View {
+    let can_clear = clear::can_clear(&of);
     let (id, title) = (of.id, of.title);
+    // Not of what the user wrote to themselves.
+    let settings = if can_clear {
+        settings.gap_3().child(clear::actions(id.clone(), busy, error))
+    } else {
+        settings
+    };
     let name = move || chat::conversation(&id).map_or_else(|| title.clone(), |of| of.title);
     let is_saved = of.is_saved;
     let asked = of.peer_id.clone();

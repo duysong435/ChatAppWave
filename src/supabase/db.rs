@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::{
+    clear::Ask,
     http::{self, ApiError},
     strangers::Request,
 };
@@ -204,6 +205,21 @@ pub(crate) struct Conversation {
     /// Set while one of a chat of two is a stranger to the other.
     #[serde(default)]
     pub(crate) request: Option<Request>,
+    /// Messages up to this number are deleted, at least for the user.
+    #[serde(default)]
+    pub(crate) cleared_seq: i64,
+    /// Whether the other one can bring some of them back.
+    #[serde(default)]
+    pub(crate) can_restore: bool,
+    /// What the user asked of the other one, who has not said yes.
+    #[serde(default)]
+    pub(crate) my_ask: Option<Ask>,
+    /// They said no.
+    #[serde(default)]
+    pub(crate) my_ask_declined: bool,
+    /// What the other one asks of the user.
+    #[serde(default)]
+    pub(crate) their_ask: Option<Ask>,
 }
 
 /// What a group lets its ordinary members do.
@@ -259,6 +275,11 @@ impl Conversation {
 
     pub(crate) fn can_edit(&self) -> bool {
         self.is_group && (self.leads() || self.rights.edit(self.rules))
+    }
+
+    /// Whether the user deleted it, and nothing came since: lists leave it out.
+    pub(crate) fn is_cleared(&self) -> bool {
+        self.cleared_seq > 0 && self.last_sender_id.is_none() && self.their_ask.is_none()
     }
 
     pub(crate) fn can_pin(&self) -> bool {

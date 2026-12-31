@@ -62,6 +62,7 @@ pub(crate) const PHONE_DISCONNECT_FILL: &str = include_str!("icons/phone-disconn
 pub(crate) const PHONE_FILL: &str = include_str!("icons/phone-fill.svg");
 pub(crate) const PLAY_FILL: &str = include_str!("icons/play-fill.svg");
 pub(crate) const PLUS: &str = include_str!("icons/plus.svg");
+pub(crate) const PROHIBIT_FILL: &str = include_str!("icons/prohibit-fill.svg");
 pub(crate) const PUSH_PIN_FILL: &str = include_str!("icons/push-pin-fill.svg");
 pub(crate) const RECORD_FILL: &str = include_str!("icons/record-fill.svg");
 pub(crate) const SHIELD_CHECK_FILL: &str = include_str!("icons/shield-check-fill.svg");

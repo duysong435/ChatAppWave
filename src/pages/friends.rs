@@ -3,17 +3,19 @@
 mod contacts;
 mod nearby;
 mod person;
+mod privacy;
 
 pub(crate) use contacts::from_contacts;
-pub(super) use contacts::settings_button;
+pub(in crate::pages) use contacts::settings_button;
 pub(crate) use nearby::nearby;
 pub(crate) use person::{my_code, person};
+pub(crate) use privacy::{block, blocked};
 
 use std::time::Duration;
 
-use nsh_core::{element::NavPage, prelude::*};
+use nsh_core::prelude::*;
 
-use super::{birthday, strangers};
+use super::birthday;
 use crate::{
     chat, contacts as address_book, icons,
     nav::{self, Route},
@@ -78,25 +80,13 @@ async fn find(prefix: &str, phone: Option<String>) -> Result<Vec<Found>, ApiErro
     Ok(found)
 }
 
-pub(crate) fn friends() -> impl IntoElement {
-    let query = signal(String::new());
+/// Searches for `query` as it is typed. Gives who was found, `None` until that is
+/// known, and whether there is enough to search for.
+fn search(
+    query: Signal<String>,
+    error: Signal<Option<&'static str>>,
+) -> (Signal<Option<Vec<Found>>>, Memo<bool>) {
     let found = signal(None::<Vec<Found>>);
-    let error = signal(None::<&'static str>);
-    let actions = Actions { busy: signal(false), error };
-
-    spawn(async move {
-        if let Err(problem) = people::refresh().await {
-            error.set(Some(problem.message()));
-        }
-    });
-
-    // The user sees the requests here.
-    effect(|| {
-        for person in people::all(Relation::Incoming) {
-            push::dismiss(&person.profile.id);
-        }
-    });
-
     // Only what a username can hold, which also keeps the filter's syntax out.
     let prefix = computed(move || {
         query.with(|q| {
@@ -126,6 +116,28 @@ pub(crate) fn friends() -> impl IntoElement {
         });
     });
     let searching = computed(move || prefix.with(|prefix| prefix.len() >= 2));
+    (found, searching)
+}
+
+pub(crate) fn friends() -> impl IntoElement {
+    let query = signal(String::new());
+    let error = signal(None::<&'static str>);
+    let actions = Actions { busy: signal(false), error };
+
+    spawn(async move {
+        if let Err(problem) = people::refresh().await {
+            error.set(Some(problem.message()));
+        }
+    });
+
+    // The user sees the requests here.
+    effect(|| {
+        for person in people::all(Relation::Incoming) {
+            push::dismiss(&person.profile.id);
+        }
+    });
+
+    let (found, searching) = search(query, error);
 
     ui::tab_body(
         view()
@@ -196,60 +208,6 @@ pub(crate) fn friends() -> impl IntoElement {
                 }),
             ),
     )
-}
-
-/// Who sees when the user is here, what strangers may do, and the people the
-/// user blocked.
-pub(crate) fn blocked() -> NavPage {
-    let error = signal(None::<&'static str>);
-    let actions = Actions { busy: signal(false), error };
-    // `None` until known: a switch would claim something.
-    let shown = signal(None::<bool>);
-    ui::attempt(actions.busy, error, async move {
-        let _ = shown.try_set(Some(people::activity_shown().await?));
-        people::refresh().await
-    });
-    let show = move |on: bool| {
-        ui::attempt(actions.busy, error, async move {
-            people::show_activity(on).await?;
-            let _ = shown.try_set(Some(on));
-            Ok(())
-        });
-    };
-    let activity = when(
-        move || shown.get().is_some(),
-        move || {
-            ui::card()
-                .px_4()
-                .pt_1()
-                .pb_4()
-                .child(ui::switch_row("Trạng thái hoạt động", move || shown.get() == Some(true), show))
-                .child(ui::hint(move || {
-                    if shown.get() == Some(true) {
-                        "Bạn bè thấy khi bạn đang hoạt động và lần cuối bạn mở app. Tắt đi thì bạn cũng không thấy của họ."
-                    } else {
-                        "Bạn bè không thấy khi nào bạn hoạt động, và bạn cũng không thấy của họ."
-                    }
-                }))
-        },
-    );
-    ui::titled_page("Quyền riêng tư").child(ui::grouped_body(
-        view()
-            .child(ui::error_line(error))
-            .child(activity)
-            .child(strangers::switches())
-            .child(
-                ui::card()
-                    .px_4()
-                    .py_4()
-                    .child(ui::hint("Người bị chặn không nhắn tin hay kết bạn với bạn được."))
-                    .child(when(
-                        || people::loaded() && people::all(Relation::Blocked).is_empty(),
-                        || ui::hint("Bạn chưa chặn ai.").pt_2(),
-                    )),
-            )
-            .child(group("Đã chặn", Relation::Blocked, actions)),
-    ))
 }
 
 /// Holds rows of people.

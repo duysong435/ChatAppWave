@@ -9,6 +9,7 @@ mod config;
 mod contacts;
 mod devices;
 mod export;
+mod gallery;
 mod google;
 mod hidden;
 mod icons;
@@ -86,6 +87,7 @@ fn SignedIn() -> impl IntoElement {
     hidden::run();
     preview::run();
     stickers::pictures::run();
+    gallery::run();
     push::run();
     devices::run();
     call::run();
@@ -106,6 +108,7 @@ fn pages_stack() -> impl IntoElement {
                 Route::Security => pages::security(),
                 Route::TwoStep => pages::two_step(),
                 Route::Blocked => pages::blocked(),
+                Route::Block => pages::block(),
                 Route::Strangers => pages::strangers(),
                 Route::Contacts => pages::from_contacts(),
                 Route::Nearby => pages::nearby(),

@@ -61,8 +61,10 @@ fn a_picture_is_sent_to_be_seen_once() -> Result<(), String> {
     let network = Arc::new(StubNetwork::new(routes));
     let mut app = launch_against(Os::Android, signed_in(), network.clone(), Some(&folder));
     open_lan(&mut app)?;
-    choose(&mut app, "Ảnh xem một lần");
     app.press("role:button[Gửi ảnh, video hoặc file]")?;
+    app.press("role:button[Ảnh a01.jpg]")?;
+    app.press("role:button[Xem một lần]")?;
+    app.press("role:button[Gửi 1]")?;
     app.wait_for("text:Chưa xem")?;
     app.wait_until("it is sent", SOON, |_| !sent(&network, "send_message").is_empty())?;
     assert_eq!(sent(&network, "send_message")[0]["p_once"], true);

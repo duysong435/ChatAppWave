@@ -7,6 +7,7 @@ mod packs;
 mod panel;
 mod picking;
 mod poll;
+mod tray;
 pub(super) mod words;
 
 use std::{cmp::Reverse, collections::{BTreeMap, BTreeSet}, time::Duration};
@@ -19,16 +20,21 @@ use nsh_core::{
 };
 
 use compose::{Composer, Editing, composer, stop_editing};
+use tray::Tray;
 
-use super::strangers;
+use super::{clear, strangers};
 use crate::{
     call,
     chat::{self, Album, Delivery, Message},
     icons, labels,
     look::Look,
     nav::{self, Route},
-    people, push, session, stars,
-    supabase::{db::Kind, strangers::Request},
+    people::{self, Change},
+    push, session, stars,
+    supabase::{
+        db::{Kind, Relation},
+        strangers::Request,
+    },
     ui,
     wallpaper,
 };
@@ -230,6 +236,13 @@ pub(crate) fn room(conversation: String) -> NavPage {
         let id = id.clone();
         computed(move || chat::conversation(&id).is_none_or(|c| c.can_write()))
     };
+    let blocked = computed(move || {
+        peer.with(|peer| peer.as_ref().is_some_and(|peer| people::relation(peer) == Some(Relation::Blocked)))
+    });
+    let was_cleared = {
+        let id = id.clone();
+        computed(move || chat::conversation(&id).is_some_and(|c| c.cleared_seq > 0))
+    };
     let request = {
         let id = id.clone();
         computed(move || chat::conversation(&id).and_then(|c| c.request))
@@ -251,6 +264,9 @@ pub(crate) fn room(conversation: String) -> NavPage {
         computed(move || wallpaper::of(&id))
     };
     let papered = computed(move || paper.with(|paper| !paper.is_plain()));
+    let tray = Tray::new();
+    let tray_in = id.clone();
+    let state = Composer { look, draft, reply, error, editing, is_group, is_saved, recording: signal(None), tray };
     let shared = Shared { look, papered, is_group, error, reply, draft, editing, notice, menu, found, picked };
     // Who it is with, and what they do now; a press tells more.
     let status = {
@@ -283,7 +299,7 @@ pub(crate) fn room(conversation: String) -> NavPage {
             view()
                 .flex_row()
                 .items_center()
-                .child(when(move || peer.get().is_some(), move || {
+                .child(when(move || peer.get().is_some() && !blocked.get(), move || {
                     view()
                         .flex_row()
                         .gap_1()
@@ -358,6 +374,7 @@ pub(crate) fn room(conversation: String) -> NavPage {
                 .child(call_bar(id.clone()))
                 .child(pinned_bar(id.clone()))
                 .child(requests_bar(id.clone()))
+                .child(clear::bar(id.clone()))
                 .child(when(move || request.get() == Some(Request::Sent), || {
                     strip(view()).px_4().py(px(12.0)).child(ui::hint(
                         "Hai bạn chưa kết bạn. Người này chỉ thấy tin của bạn trong mục Tin nhắn từ người lạ, cho tới khi họ trả lời.",
@@ -380,6 +397,7 @@ pub(crate) fn room(conversation: String) -> NavPage {
                         view().items_center().p_6().child(note(move || {
                             match (loading.get(), is_saved.get()) {
                                 (true, _) => "Đang tải…",
+                                _ if was_cleared.get() => "Không còn tin nhắn nào ở đây.",
                                 (_, true) => "Ghi chú, ảnh và file ở đây chỉ mình bạn thấy.",
                                 _ => "Hãy gửi lời chào đầu tiên 👋",
                             }
@@ -409,12 +427,25 @@ pub(crate) fn room(conversation: String) -> NavPage {
                     when(move || reply.get().is_some(), move || reply_bar(id.clone(), reply, look))
                 })
                 .child({
-                    let state = Composer { look, draft, reply, error, editing, is_group, is_saved, recording: signal(None) };
                     let (asked, of) = (id.clone(), id.clone());
-                    let below = when(can_write, move || composer(id.clone(), state)).otherwise(move || {
+                    let writes = move || can_write.get() && !blocked.get();
+                    // Whatever takes the place of the message field closes it.
+                    effect(move || {
+                        let elsewhere = !writes()
+                            || picked.with(Option::is_some)
+                            || editing.with(Option::is_some)
+                            || state.recording.with(Option::is_some);
+                        if elsewhere && tray.open.get() {
+                            tray.open.set(false);
+                        }
+                    });
+                    let below = when(writes, move || composer(id.clone(), state)).otherwise(move || {
                         let asked = asked.clone();
                         view().pb_safe_area_plus(px(12.0)).child(
                             strip(view()).items_center().px_4().py(px(14.0)).child(dynamic(move || {
+                                if blocked.get() {
+                                    return blocked_bar(peer).into_element();
+                                }
                                 match request.get() {
                                     Some(Request::Received) => strangers::answer_bar(asked.clone()).into_element(),
                                     Some(_) => ui::hint("Người này không nhận tin nhắn từ người lạ. Kết bạn để nhắn tiếp.")
@@ -429,12 +460,35 @@ pub(crate) fn room(conversation: String) -> NavPage {
                     view()
                         .child(view().style_when(move || picked.with(Option::is_some), |s| s.hidden()).child(below))
                         .child(when(move || picked.with(Option::is_some), move || picking::bar(of.clone(), shared)))
-                }),
+                })
+                .child(when(move || tray.open.get(), move || tray::tray(tray_in.clone(), state))),
         )
 }
 
+/// Whether there is a composer to write a reply in (tracked).
+fn can_write(conversation: &str) -> bool {
+    chat::conversation(conversation).is_none_or(|c| {
+        c.can_write() && c.peer_id.as_deref().and_then(people::relation) != Some(Relation::Blocked)
+    })
+}
+
+/// In place of the composer, while the user blocks who the chat is with.
+fn blocked_bar(peer: Memo<Option<String>>) -> View {
+    let (busy, error) = (signal(false), signal(None::<&'static str>));
+    view()
+        .items_center()
+        .gap_2()
+        .child(ui::hint("Bạn đã chặn người này. Hai bạn không nhắn tin hay gọi cho nhau được.").text_center())
+        .child(ui::error_line(error))
+        .child(ui::pill_button("Bỏ chặn", true, move || {
+            if let Some(peer) = peer.get_untracked() {
+                ui::attempt(busy, error, async move { people::change(&peer, Change::Unblock).await });
+            }
+        }))
+}
+
 /// A line over or under the messages, as a card on whatever is behind them.
-fn strip<E: Styled>(line: E) -> E {
+pub(super) fn strip<E: Styled>(line: E) -> E {
     line.mx_3().mt_2().rounded(px(20.0)).overflow_hidden().bg(move || theme().card)
 }
 
@@ -866,7 +920,7 @@ fn bubble(
         computed(move || {
             shared.picked.with(Option::is_none)
                 && ids.with(|ids| !ids.is_empty())
-                && chat::conversation(&conversation).is_none_or(|c| c.can_write())
+                && can_write(&conversation)
         })
     };
     let answer = move |pan: &PanEvent| {

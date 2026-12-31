@@ -131,6 +131,11 @@ Các máy nối thẳng với nhau bằng WebRTC, chạy trong web view (`src/ca
 
 - **Sửa tin**: tin chữ của mình, trong 48 giờ sau khi gửi; hiện "Đã sửa". Tin chuyển tiếp, file và bình chọn không sửa được.
 - **Kiểu chữ**: chọn chữ trong ô nhập, thanh nút hiện ra: đậm, nghiêng, gạch ngang, chữ đều, che. App ghi dấu quanh chữ (`*đậm*`, `_nghiêng_`, `~gạch~`, `` `đều` ``, `||che||`), nên gõ tay cũng được và app bản cũ thấy các dấu đó. Chữ bị che hiện ra khi chạm; danh sách, trích dẫn và thông báo vẫn che (`private.line` ở máy chủ, `words::unmarked` ở app).
+- **Khay ảnh** (nút + trong ô chat): ảnh và video trên máy hiện ngay dưới ô nhập, chỗ bảng sticker. Vuốt lên để mở rộng, vuốt xuống để thu nhỏ rồi đóng. Hàng trên cùng gửi thứ khác: file, vị trí, danh thiếp, bình chọn, hẹn giờ.
+  - Chạm để chọn, có đánh số thứ tự, tối đa 10. Ảnh đi trước thành một album, video sau. Bấm vào ô nhập để viết thêm: khay đóng, ảnh đã chọn vẫn chờ trên ô nhập và gửi cùng chữ. Nhóm đang ở chế độ chậm thì chữ ở lại trong ô nhập.
+  - Cần quyền xem ảnh; app hỏi khi mở khay lần đầu. Android 14 trở lên cho chọn "một số ảnh": khay chỉ hiện các ảnh đó, "Chọn thêm" để đổi. Không cho phép thì vẫn chọn được bằng trình chọn ảnh của máy.
+  - Ảnh gửi được thu về 1600 px và bỏ thông tin máy ảnh ghi kèm, như nơi chụp (ảnh GIF gửi nguyên). Hình nhỏ của khay nằm ở `gallery/` trong thư mục của app, xóa khi mở app lại và khi đăng xuất. Code: `src/gallery.rs`, `src/pages/room/tray.rs`, `Gallery.java`.
+  - Google Play yêu cầu khai báo lý do dùng `READ_MEDIA_IMAGES` và `READ_MEDIA_VIDEO` khi đăng app.
 - **Ảnh gửi cùng lúc** thành một album: mỗi ảnh vẫn là một tin riêng (thả cảm xúc, trả lời, thu hồi từng ảnh), các tin mang cùng `messages.album`. App bản cũ hiện từng ảnh một.
 - **Video**: chọn được đến 100 MB. Trước khi gửi, điện thoại nén về H.264 tối đa 720p, 30 hình/giây (`android/java/com/chatwave/app/Shrink.java`, chỉ dùng codec của máy); tiếng giữ nguyên. Nén xong phải dưới 25 MB, khoảng 5 phút trở lại; dài hơn thì báo không gửi được. Video từ 2 MB và trên 3,5 Mbit/giây mới nén. Nén không được (tiếng không phải AAC, HDR trên Android 11 trở xuống…) thì gửi file gốc nếu dưới 25 MB. Trên Windows không nén. Máy chủ lưu như file, thêm kích thước và thời lượng do điện thoại người gửi đọc (`src/media/video_android.rs`); video không đọc được thì gửi như file thường. Video đến 5 MB tự tải khi hiện ra, lớn hơn thì bấm mới tải; phải tải xong mới xem được.
 - **Nhận chia sẻ**: chữ, liên kết và file từ nút Chia sẻ của app khác (Android). Khai báo ở `fileTypes` trong `nsh.json`, code ở `src/share.rs`.
@@ -145,6 +150,11 @@ Các máy nối thẳng với nhau bằng WebRTC, chạy trong web view (`src/ca
 - **Đến một ngày**: trong trang tìm tin nhắn của cuộc trò chuyện, chọn ngày trên lịch để nhảy tới tin đầu tiên từ ngày đó.
 - **Cảm xúc**: nhấn giữ một tin, chọn một trong 6 cảm xúc ở trên hoặc dấu + để có thêm. Danh sách có ở cả `private.react` và `src/pages/room/panel.rs`: thêm thì thêm ở cả hai. App bản cũ chỉ hiện 6 cảm xúc đầu. Trong nhóm, "Xem cảm xúc" cho biết ai đã thả gì.
 - **Ghim tin nhắn**: nhấn giữ một tin → Ghim. Tối đa 50 tin mỗi cuộc trò chuyện; trong nhóm, chỉ ai được sửa nhóm mới ghim được. Thanh trên cùng hiện tin ghim sau cùng, chạm thì nhảy tới tin đó và thanh chuyển sang tin ghim trước nó; "Xem … tin" mở cả danh sách. `conversations.pinned_id` luôn là tin ghim sau cùng, cho app bản cũ chỉ biết một tin ghim.
+- **Xóa cuộc trò chuyện hai người** (Chi tiết, hoặc nhấn giữ trong danh sách):
+  - **Chỉ ở phía tôi**: tin ẩn với người xóa trên mọi thiết bị của họ, người kia vẫn thấy và không được báo. Tin mới đưa cuộc trò chuyện trở lại danh sách, không kèm tin cũ.
+  - **Ở cả hai phía** cần người kia đồng ý. Phía người xin mất ngay; người kia đồng ý thì mọi tin nhắn bị xóa hẳn khỏi máy chủ, từ chối thì chỉ mất ở phía người xin. Cả hai cùng xin cũng là đồng ý.
+  - **Khôi phục**: người đã xóa ở phía mình nhờ người kia, họ đồng ý thì tin hiện lại. Tìm tên người đó hoặc mở từ trang cá nhân để vào lại cuộc trò chuyện. Tin đã xóa ở cả hai phía thì không lấy lại được.
+  - Bị từ chối thì sau một ngày mới xin lại được điều đó. Không xin được người đã chặn (hoặc chặn mình), người lạ chưa trả lời, hay tài khoản đã xóa. Yêu cầu hiện trong danh sách và đầu cuộc trò chuyện, không có thông báo đẩy. App bản cũ không hiện yêu cầu.
 - **Ghim, lưu trữ trò chuyện**: nhấn giữ một dòng trong danh sách. Riêng của từng người, giống nhau trên mọi thiết bị. Tin mới không tự đưa cuộc trò chuyện ra khỏi lưu trữ.
 - **Nhãn**: nhấn giữ một cuộc trò chuyện → Gắn nhãn. Tối đa 20 nhãn, mỗi nhãn có tên và màu; một cuộc trò chuyện mang được nhiều nhãn. Mỗi nhãn là một nút lọc ở đầu danh sách, nút cuối hàng để sửa và xóa nhãn. Riêng của từng người, giống nhau trên mọi thiết bị. Code ở `src/labels.rs`.
 - **Đánh dấu chưa đọc**: nhấn giữ một cuộc trò chuyện. Dấu mất khi mở cuộc trò chuyện hoặc đọc tin mới; người kia không biết, và "đã xem" không đổi.
@@ -155,13 +165,13 @@ Các máy nối thẳng với nhau bằng WebRTC, chạy trong web view (`src/ca
 - **Bộ nhớ** (Tài khoản → Bộ nhớ): ảnh, video và tệp của tin nhắn đang chiếm bao nhiêu trên máy, xóa từng loại, và mức giữ tối đa (200 MB nếu không đổi). Tệp của tin chưa gửi không bị xóa; tệp đã xóa được tải lại khi xem.
 - **Sinh nhật** (Hồ sơ → Sinh nhật): ngày và tháng, không có năm. Chỉ bạn bè thấy (`private.birthdays`); từ 7 ngày trước, tab Bạn bè nhắc và chạm vào thì mở cuộc trò chuyện. Không có thông báo đẩy. Sinh 29/2 thì năm thường tính là 28/2.
 - **Nhắc tên** (trong nhóm): gõ `@` rồi chọn người, hoặc "Tất cả". Người được nhắc vẫn nhận thông báo khi đã tắt thông báo của nhóm đó, trừ khi họ tắt mọi thông báo.
-- **Gửi vị trí** (menu + → Vị trí): gửi nơi đang đứng, một lần, không theo dõi. Lần đầu máy hỏi quyền vị trí chính xác; chỉ cho vị trí gần đúng thì gửi vị trí gần đúng. Tin là chữ kèm link Google Maps, app hiện thành thẻ.
-- **Danh thiếp** (menu + → Danh thiếp): gửi thẻ của mình hoặc của một người bạn; chạm vào thẻ thì mở trang của người đó. Thẻ ghi tên họ tự đặt, không phải biệt danh. Tin là chữ kèm link như mã QR. Định dạng của cả hai ở `src/chat/cards.rs`; `private.line` ở máy chủ cũng biết chúng.
-- **Ảnh xem một lần** (menu + → Ảnh xem một lần): người nhận mở được đúng một lần; đóng trang là file bị xóa khỏi máy. Máy chủ chỉ cho tải file trong 5 phút sau khi mở (`private.open_once`, `private.can_read_file`), nên app bản cũ không xem được. Không chuyển tiếp hay lưu lại được, không có trong danh sách ảnh; người gửi thấy "Đã xem". Tin tự xóa sau tối đa 14 ngày. App không chặn chụp màn hình.
+- **Gửi vị trí** (nút + → Vị trí): gửi nơi đang đứng, một lần, không theo dõi. Lần đầu máy hỏi quyền vị trí chính xác; chỉ cho vị trí gần đúng thì gửi vị trí gần đúng. Tin là chữ kèm link Google Maps, app hiện thành thẻ.
+- **Danh thiếp** (nút + → Danh thiếp): gửi thẻ của mình hoặc của một người bạn; chạm vào thẻ thì mở trang của người đó. Thẻ ghi tên họ tự đặt, không phải biệt danh. Tin là chữ kèm link như mã QR. Định dạng của cả hai ở `src/chat/cards.rs`; `private.line` ở máy chủ cũng biết chúng.
+- **Ảnh xem một lần** (nút + → chọn một ảnh → Xem một lần): người nhận mở được đúng một lần; đóng trang là file bị xóa khỏi máy. Máy chủ chỉ cho tải file trong 5 phút sau khi mở (`private.open_once`, `private.can_read_file`), nên app bản cũ không xem được. Không chuyển tiếp hay lưu lại được, không có trong danh sách ảnh; người gửi thấy "Đã xem". Tin tự xóa sau tối đa 14 ngày. App không chặn chụp màn hình.
 - **Gửi không thông báo**: gõ tin rồi nhấn giữ nút gửi. Người nhận không có thông báo, kể cả khi được nhắc tên, nhưng tin vẫn hiện và vẫn tính là chưa đọc. Chỉ tin chữ.
 - **Xuất cuộc trò chuyện** (Chi tiết): các tin (50 000 tin mới nhất) thành một file chữ trong mục Tải xuống; ảnh và file chỉ ghi tên, không kèm theo. File không được mã hóa, app hỏi trước. Cần Android 10 trở lên (`Export.java`).
 - **Hẹn giờ gửi**: tin chữ, xa nhất một năm, tối đa 100 tin đang chờ mỗi người. Máy chủ gửi (`pg_cron`, mỗi phút) nên app không cần mở. Đến giờ mà người gửi không còn quyền nhắn thì tin không được gửi. Lặp lại được hằng ngày, tuần, tháng, năm (theo lịch Việt Nam, tính từ lần đầu; lần nào lỡ thì chỉ gửi bù một lần) cho đến khi hủy; dùng cho lời nhắc trong nhóm hoặc của riêng mình.
-- **Nhắc hẹn**: tin tự gửi cho mình trong Tin nhắn đã lưu, có thông báo. Đặt từ menu + trong Tin nhắn đã lưu hoặc "Nhắc tôi" khi nhấn giữ một tin.
+- **Nhắc hẹn**: tin tự gửi cho mình trong Tin nhắn đã lưu, có thông báo. Đặt từ nút + trong Tin nhắn đã lưu hoặc "Nhắc tôi" khi nhấn giữ một tin.
 - **Link mời nhóm** (Chi tiết nhóm → Link mời): kèm mã QR; đặt được hạn, số người và bắt buộc duyệt. Mỗi nhóm một link, tạo link mới thì link cũ hết dùng được. Chỉ trưởng, phó nhóm tạo và hủy; ai được thêm người thì xem và gửi được. Người từng bị xóa khỏi nhóm luôn phải chờ duyệt. Link là địa chỉ của Edge Function `join`, function này chỉ chuyển trình duyệt sang `chatwave://join/<mã>`; đổi mã app thì sửa cả ở đó.
 - **Ai đã xem**: nhấn giữ tin của mình trong nhóm. Chỉ tính người đã ở trong nhóm lúc tin được gửi.
 - **Sticker**: tin sticker mang tên hình, nội dung là emoji tương ứng (sticker người dùng đăng thì là chữ "Sticker") để thông báo và app bản cũ vẫn hiện được. App đi kèm một bộ, "Cơ bản" (30 hình ở `assets/stickers/`, danh sách ở `src/stickers/basic.rs`); các bộ khác nằm trên máy chủ. Người nhận không cần có bộ đó: app tải riêng hình trong tin, không tải được thì hiện nội dung. Không đổi tên hình đã phát hành; tên chỉ gồm chữ thường, số và gạch nối, tối đa 36 ký tự (database kiểm tra). Hình của Wave là Fluent Emoji 3D của Microsoft (giấy phép MIT). Bảng sticker và emoji nằm dưới ô nhập, thay chỗ bàn phím: chạm ô nhập thì bảng đóng.
@@ -189,6 +199,8 @@ Các máy nối thẳng với nhau bằng WebRTC, chạy trong web view (`src/ca
 - **Tin nhắn từ người lạ**: người chưa kết bạn cũng nhắn được cho nhau, từ nút Nhắn tin ở trang cá nhân. Người nhận thấy tin trong mục riêng ở đầu danh sách trò chuyện, không có thông báo và không cộng vào số trên tab. Phải bấm "Chấp nhận" mới trả lời được; kết bạn cũng là chấp nhận. Từ đó là cuộc trò chuyện bình thường, kể cả khi sau này xóa bạn. Người gửi không biết tin đã được xem cho tới lúc đó. Trong mục này, nhấn giữ một dòng để chấp nhận, báo cáo hoặc chặn.
   - Hai nút bật tắt ở Tài khoản → Quyền riêng tư, giống nhau trên mọi thiết bị: **Người lạ nhắn tin cho bạn** (mặc định bật) và **Người lạ gọi cho bạn** (mặc định tắt: chuông khó bỏ qua hơn tin nhắn, và gọi thẳng làm hai bên biết IP của nhau). Tắt cũng chặn người lạ đang chờ trả lời; ai đã được chấp nhận hoặc trả lời thì không bị ảnh hưởng, muốn dừng thì chặn.
   - Mỗi người nhắn được cho tối đa 20 người lạ mỗi ngày mà chưa ai trả lời. Đổi số này ở `private.start_direct_chat`. App bản cũ hiện các tin này lẫn trong danh sách chính; trả lời là chấp nhận.
+- **Chặn người dùng**: Tài khoản → Quyền riêng tư → Chặn một người, rồi chọn trong bạn bè, lời mời kết bạn, hoặc tìm theo tên người dùng hay số điện thoại. Cũng chặn được từ trang cá nhân, Chi tiết của cuộc trò chuyện, tin nhắn từ người lạ và sau khi báo cáo. Quyền riêng tư liệt kê người đã chặn, mỗi người có nút Bỏ chặn.
+  - Chặn có hiệu lực hai chiều, do database giữ: không nhắn tin, gọi hay kết bạn với nhau được, và hết là bạn bè. Tin cũ vẫn còn. Trong phòng chat, người chặn thấy nút Bỏ chặn thay cho ô soạn tin. Người bị chặn không được báo, nhưng tin của họ không gửi được. Bỏ chặn không tự kết bạn lại. Trong nhóm chung, hai người vẫn thấy tin của nhau.
 - **Tốc độ tin thoại**: 1x, 1,5x, 2x; hiện khi tin đang phát.
 - **Xem trước liên kết**: Edge Function `link-preview` tải trang và trả về tiêu đề, mô tả. Trang web đó không biết ai đọc tin, nhưng máy chủ biết địa chỉ được hỏi. Function không gọi vào địa chỉ mạng nội bộ.
 
@@ -241,7 +253,7 @@ Khóa một tài khoản: dashboard → Authentication → Users → Ban user. G
 | `src/session.rs` | Phiên đăng nhập, refresh token |
 | `src/chat.rs`, `src/chat/thread.rs` | Hội thoại, nhóm, outbox, đồng bộ sau khi mất mạng |
 | `src/chat/cache.rs` | Bản lưu trên máy: danh sách, tin gần đây, tin chưa gửi |
-| `src/chat/drafts.rs`, `src/chat/expiry.rs` | Bản nháp; bỏ tin đã tự xóa |
+| `src/chat/drafts.rs`, `src/chat/expiry.rs`, `src/chat/clear.rs` | Bản nháp; bỏ tin đã tự xóa; xóa và khôi phục cuộc trò chuyện |
 | `src/chat/words.rs`, `src/chat/later.rs` | Nhắc tên và liên kết trong tin; tin hẹn giờ |
 | `src/preview.rs`, `supabase/functions/link-preview/` | Xem trước liên kết |
 | `src/google.rs`, `src/google/` | Đăng nhập bằng Google: mở trình duyệt, nhận link quay về |
@@ -255,6 +267,7 @@ Khóa một tài khoản: dashboard → Authentication → Users → Ban user. G
 | `src/posts.rs`, `src/about.rs`, `src/pages/wall.rs`, `src/pages/wall/` | Bảng tin, trang cá nhân: bài đăng, thích, bình luận, giới thiệu, ảnh bìa |
 | `docs/` | Trang web: quyền riêng tư, xóa tài khoản |
 | `src/call.rs`, `src/call/` | Cuộc gọi: trạng thái, chuông, màn hình, trang WebRTC |
+| `src/gallery.rs`, `src/gallery/` | Ảnh và video trên máy, cho khay ảnh |
 | `src/media.rs`, `src/media/` | File trên máy, tải lên, ghi âm, phát tin thoại |
 | `src/invite.rs`, `supabase/functions/join/` | Link và mã QR của nhóm, của người |
 | `src/lock.rs`, `src/lock/android.rs` | Khóa ứng dụng: PIN, vân tay |

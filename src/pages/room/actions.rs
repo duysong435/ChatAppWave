@@ -97,6 +97,8 @@ fn content(conversation: SharedString, Menu { message, bubble }: Menu, shared: S
     let stored = message.seq.is_some();
     let mine = message.sender_id == session::user_id();
     let of = untracked(|| chat::conversation(&conversation));
+    // Without the composer there is nowhere to write a reply or a change.
+    let can_write = untracked(|| super::can_write(&conversation));
     let is_pinned = untracked(|| chat::pins(&conversation)).contains(&message.id);
 
     let more = signal(false);
@@ -106,7 +108,7 @@ fn content(conversation: SharedString, Menu { message, bubble }: Menu, shared: S
         move || all_reactions(conversation.clone(), id.clone(), shared, page)
     };
     let mut choices = Vec::new();
-    if stored {
+    if stored && can_write {
         let id = id.clone();
         choices.push(action("Trả lời", false, move || {
             stop_editing(draft, editing);
@@ -114,7 +116,7 @@ fn content(conversation: SharedString, Menu { message, bubble }: Menu, shared: S
             close();
         }));
     }
-    if mine && can_edit(&message) && of.as_ref().is_some_and(|c| c.can_write()) {
+    if mine && can_edit(&message) && can_write {
         let (id, body) = (message.id.clone(), message.body.to_string());
         choices.push(action("Sửa", false, move || {
             close();

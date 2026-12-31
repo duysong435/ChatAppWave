@@ -17,6 +17,8 @@ pub(crate) enum Route {
     /// The user's activity status, what strangers may do, and the people they
     /// blocked.
     Blocked,
+    /// Choosing whom to block.
+    Block,
     /// Messages from people who are not friends.
     Strangers,
     /// Friends among the phone's contacts.
@@ -131,6 +133,7 @@ impl Route {
             | Self::Security
             | Self::TwoStep
             | Self::Blocked
+            | Self::Block
             | Self::Strangers
             | Self::Contacts
             | Self::Nearby

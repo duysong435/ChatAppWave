@@ -1,5 +1,9 @@
 //! Reporting, notifications that say little, and links to people.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use nsh_testing::{StubHandler, StubRoute};
+
 use super::*;
 
 const TAM: &str = r#"[{"id":"u4","username":"tam","display_name":"Tâm","avatar_path":null}]"#;
@@ -99,4 +103,48 @@ fn a_voice_message_plays_faster() -> Result<(), String> {
     app.press("label:Tốc độ phát")?;
     app.press("label:Tốc độ phát")?;
     app.wait_for("text:1x")
+}
+
+#[test]
+fn nothing_can_be_written_to_somebody_until_they_are_unblocked() -> Result<(), String> {
+    // The server remembers whether Lan is blocked.
+    let blocked = Arc::new(AtomicBool::new(false));
+    let (asked, told) = (blocked.clone(), blocked);
+    let people: StubHandler = Arc::new(move |_, reply| {
+        let state = if asked.load(Ordering::SeqCst) { "blocked" } else { "friend" };
+        reply.send(answer(200, &PEOPLE.replacen("friend", state, 1)));
+    });
+    let change: StubHandler = Arc::new(move |request, reply| {
+        let HttpBody::Bytes(body) = &request.body else { panic!("no body") };
+        let body: serde_json::Value = serde_json::from_slice(body).unwrap();
+        told.store(body["p_blocked"] == true, Ordering::SeqCst);
+        reply.send(answer(204, ""));
+    });
+    let fixed = [LIST, READ, HISTORY].map(|(route, status, body)| {
+        let (route, response) = on_server(route, answer(status, body));
+        (route, StubRoute::Response(response))
+    });
+    let handled = [("list_people", people), ("set_blocked", change)]
+        .map(|(name, handler)| (format!("POST {SERVER}/rest/v1/rpc/{name}"), StubRoute::Handler(handler)));
+    let network = Arc::new(StubNetwork::new(fixed.into_iter().chain(handled)));
+    let mut app = launch_against(Os::Android, signed_in(), network, None);
+
+    open_lan(&mut app)?;
+    app.wait_for("text:Nhắn tin")?;
+    app.press("role:button[Chi tiết]")?;
+    choose(&mut app, "Chặn");
+    app.press("role:button[Chặn]")?;
+    app.wait_for("role:button[Bỏ chặn]")?;
+    app.back()?;
+    app.wait_for_gone("text:Nhắn tin", SOON)?;
+    app.long_press("Khỏe không?")?;
+    app.wait_for("role:button[Sao chép]")?;
+    assert!(app.screen().count("role:button[Trả lời]")? == 0, "there is nowhere to write it");
+    app.back()?;
+    app.wait_for_gone("role:button[Sao chép]", SOON)?;
+
+    app.press("role:button[Bỏ chặn]")?;
+    app.wait_for("text:Nhắn tin")?;
+    app.long_press("Khỏe không?")?;
+    app.wait_for("role:button[Trả lời]")
 }

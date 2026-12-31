@@ -13,14 +13,16 @@ use nsh_core::{
     time::unix_ms,
 };
 
-use super::{packs, panel};
+use super::{
+    packs, panel,
+    tray::{self, Tray},
+};
 use crate::{
     chat::{self, words},
     icons,
     look::Look,
     media::{self, recorder},
     nav::{self, Route},
-    nearby,
     stickers::{Sticker, shelf},
     supabase::db::Kind,
     ui,
@@ -47,6 +49,7 @@ pub(super) struct Composer {
     pub(super) is_saved: Memo<bool>,
     /// The id of the voice message being recorded.
     pub(super) recording: Signal<Option<String>>,
+    pub(super) tray: Tray,
 }
 
 /// A message being changed.
@@ -77,7 +80,7 @@ pub(super) fn composer(conversation: SharedString, state: Composer) -> impl Into
 }
 
 fn write_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
-    let Composer { look, draft, reply, error, editing, is_group, .. } = state;
+    let Composer { look, draft, reply, error, editing, is_group, tray, .. } = state;
     let busy = signal(false);
     let selected = signal(None::<Selection>);
     let emoji = signal(false);
@@ -111,7 +114,7 @@ fn write_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
             }
         });
     }
-    let ready = computed(move || written.get() && !busy.get() && wait.get() == 0);
+    let ready = computed(move || (written.get() || tray.any()) && !busy.get() && wait.get() == 0);
     let submit = {
         let conversation = conversation.clone();
         move || {
@@ -124,7 +127,17 @@ fn write_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
                 });
                 return;
             }
-            chat::send(&conversation, &draft.get_untracked(), reply.get_untracked());
+            if tray.any() {
+                // In slow mode the words would come too early.
+                let slow = untracked(|| chat::slow_seconds(&conversation)) > 0;
+                let words = if slow { String::new() } else { draft.get_untracked() };
+                tray.send(&conversation, words, state);
+                if slow {
+                    return;
+                }
+            } else {
+                chat::send(&conversation, &draft.get_untracked(), reply.get_untracked());
+            }
             draft.set(String::new());
             reply.set(None);
         }
@@ -132,7 +145,7 @@ fn write_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
     let (quiet_to, cell) = (conversation.clone(), Owner::current());
     let quietly = move || {
         // Nobody is told of the user's own notes anyway.
-        if editing.with_untracked(Option::is_some) || state.is_saved.get_untracked() {
+        if editing.with_untracked(Option::is_some) || state.is_saved.get_untracked() || !written.get_untracked() {
             return;
         }
         let conversation = quiet_to.clone();
@@ -142,9 +155,9 @@ fn write_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
         .child(when(
             move || editing.with(Option::is_none),
             move || {
-                let conversation = conversation.clone();
                 round_button(icons::PLUS, "Gửi ảnh, video hoặc file", look, move || {
-                    spawn(attach(conversation.clone(), state));
+                    emoji.set(false);
+                    tray.toggle();
                 })
             },
         ))
@@ -156,7 +169,10 @@ fn write_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
                         .max_length(MAX_LENGTH)
                         .max_h(px(132.0))
                         // The keyboard takes the place of the panel.
-                        .on_focus(move || emoji.set(false))
+                        .on_focus(move || {
+                            emoji.set(false);
+                            tray.open.set(false);
+                        })
                         .on_selection_change(move |&at: &Selection| selected.set((at.start < at.end).then_some(at)))
                         .pr(px(48.0)),
                 )
@@ -166,6 +182,7 @@ fn write_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
                         button()
                             .on_press(move || {
                                 dismiss_keyboard();
+                                tray.open.set(false);
                                 emoji.update(|shown| *shown = !*shown);
                             })
                             .accessibility_label("Biểu cảm")
@@ -182,7 +199,7 @@ fn write_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
         )
         .child(
             when(
-                move || recorder::AVAILABLE && !written.get() && editing.with(Option::is_none),
+                move || recorder::AVAILABLE && !written.get() && !tray.any() && editing.with(Option::is_none),
                 move || ui::wave_button(icons::MICROPHONE, "Ghi tin thoại", look, || true, move || {
                     spawn(record(state));
                 }),
@@ -198,13 +215,19 @@ fn write_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
             move || packs::suggested(draft, preview, suggested.clone()),
         ))
         .child(packs::large(preview, large))
+        .child(when(move || editing.with(Option::is_none), move || tray::waiting(tray)))
         .child(when(move || selected.with(Option::is_some) && written.get(), move || styles(draft, selected)))
         .child(when(move || wait.get() > 0, move || {
             let left = move || format!("Chế độ chậm: gửi được sau {}", ui::clock(f64::from(wait.get())));
             view().items_center().pt_2().child(ui::hint(left))
         }))
         // The panel under it is what keeps off the edge of the screen then.
-        .child(ui::floating(line).style_when(panel, |s| s.pb(px(0.0))))
+        .child(
+            ui::floating(line)
+                .style_when(panel, |s| s.pb(px(0.0)))
+                .style_when(move || tray.open.get(), |s| s.pb(px(8.0))),
+        )
+        .child(when(move || tray.open.get(), || view().h(move || px(tray::resting()))))
         .child(when(
             panel,
             move || {
@@ -298,64 +321,35 @@ fn round_button(
         .child(ui::icon(icon, 24.0).text_color(move || look.get().strong()))
 }
 
-/// Lets the user pick pictures or files, and sends them.
-async fn attach(conversation: SharedString, Composer { reply, error, is_group, is_saved, .. }: Composer) {
-    let mut menu = alert_dialog().title("Gửi").action_sheet().action("image", "Ảnh");
-    // Notes to oneself have nobody to see a picture once.
-    if !is_saved.get_untracked() {
-        menu = menu.action("once", "Ảnh xem một lần");
-    }
-    menu = menu.action("video", "Video").action("file", "File");
-    if is_group.get_untracked() {
-        menu = menu.action("poll", "Bình chọn");
-    }
-    if nearby::AVAILABLE {
-        menu = menu.action("place", "Vị trí");
-    }
-    menu = menu.action("person", "Danh thiếp");
-    menu = menu.action("later", if is_saved.get_untracked() { "Nhắc hẹn" } else { "Hẹn giờ gửi" });
-    let Ok(answer) = menu.cancel("cancel", "Hủy").show().await else {
-        return;
-    };
-    let once = answer.action.as_deref() == Some("once");
-    let video = answer.action.as_deref() == Some("video") && media::MAX_VIDEO_BYTES > media::MAX_BYTES;
-    let (files, kind) = match answer.action.as_deref() {
-        Some("image" | "once") => {
+/// What the system's own chooser is asked for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum What {
+    Pictures,
+    /// A picture that is seen once.
+    Once,
+    Videos,
+    File,
+}
+
+/// Lets the user pick pictures or files with the system's chooser, and sends them.
+pub(super) async fn attach(conversation: SharedString, Composer { reply, error, tray, .. }: Composer, what: What) {
+    let once = what == What::Once;
+    let (files, kind) = match what {
+        What::Pictures | What::Once => {
             let mut request = PickRequest::new(!once, if once { 1 } else { MAX_FILES });
             request.max_dimension = Some(DevicePixels(PICTURE_SIZE));
             request.quality = Some(percentage(0.8));
             (pick_images(request).await, Kind::Image)
         }
-        Some("file") => {
+        What::File => {
             let request = FilePickRequest::new(true, MAX_FILES).max_size(media::MAX_BYTES);
             (pick_files(request).await, Kind::File)
         }
-        Some("video") => {
+        What::Videos => {
             let videos = FileFilter::new("Video", ["mp4", "m4v", "mov", "webm", "3gp", "mkv"]);
             let request = FilePickRequest::new(true, MAX_FILES).max_size(media::MAX_VIDEO_BYTES).filter(videos);
             (pick_files(request).await, Kind::File)
         }
-        Some("place") => {
-            dismiss_keyboard();
-            nav::push(Route::SendPlace(conversation.to_string()));
-            return;
-        }
-        Some("person") => {
-            dismiss_keyboard();
-            nav::push(Route::SendPerson(conversation.to_string()));
-            return;
-        }
-        Some("poll") => {
-            dismiss_keyboard();
-            nav::push(Route::NewPoll(conversation.to_string()));
-            return;
-        }
-        Some("later") => {
-            dismiss_keyboard();
-            nav::push(Route::Schedule(conversation.to_string(), None));
-            return;
-        }
-        _ => return,
     };
     if files.is_empty() {
         return;
@@ -364,12 +358,14 @@ async fn attach(conversation: SharedString, Composer { reply, error, is_group, i
     let all = chat::send_files(&conversation, files, kind, answered, once);
     let _ = reply.try_set(None);
     if !all {
-        let _ = error.try_set(Some(if video {
+        let _ = error.try_set(Some(if what == What::Videos && media::MAX_VIDEO_BYTES > media::MAX_BYTES {
             "Có video không gửi được: rỗng, hoặc lớn hơn 100 MB."
         } else {
             "Có file không gửi được: rỗng, hoặc lớn hơn 25 MB."
         }));
     }
+    // The last: this ends with the tray it was asked from.
+    let _ = tray.open.try_set(false);
 }
 
 async fn record(Composer { recording, error, .. }: Composer) {

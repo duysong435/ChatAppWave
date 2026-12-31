@@ -18,8 +18,8 @@ fn pictures_are_removed_and_unsent_files_stay() -> Result<(), String> {
     let media = folder.0.join("media");
     // A document that the server does not take: it is only here.
     open_lan(&mut app)?;
-    choose(&mut app, "File");
     app.press("role:button[Gửi ảnh, video hoặc file]")?;
+    app.press("role:button[File]")?;
     app.wait_until("the document is kept", SOON, |_| folder.files() == 1)?;
     app.back()?;
     let mut picture = vec![0xff, 0xd8, 0xff];

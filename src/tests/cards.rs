@@ -8,8 +8,8 @@ const TAKEN: (&str, u16, &str) = ("POST /rest/v1/rpc/send_message", 200, r#"{"id
 fn a_place_is_sent_after_the_user_saw_it() -> Result<(), String> {
     let (mut app, network) = against(&[LIST, FRIENDS, READ, HISTORY, TAKEN]);
     open_lan(&mut app)?;
-    choose(&mut app, "Vị trí");
-    app.press("Gửi ảnh, video hoặc file")?;
+    app.press("role:button[Gửi ảnh, video hoặc file]")?;
+    app.press("role:button[Vị trí]")?;
     app.wait_for("text:Đã tìm thấy vị trí của bạn")?;
     assert!(sent(&network, "send_message").is_empty(), "nothing is sent before they say so");
     app.press("role:button[Gửi vị trí này]")?;
@@ -37,8 +37,8 @@ fn a_place_shows_as_a_card_that_opens_the_map() -> Result<(), String> {
 fn a_friends_card_is_sent() -> Result<(), String> {
     let (mut app, network) = against(&[LIST, FRIENDS, READ, HISTORY, TAKEN]);
     open_lan(&mut app)?;
-    choose(&mut app, "Danh thiếp");
-    app.press("Gửi ảnh, video hoặc file")?;
+    app.press("role:button[Gửi ảnh, video hoặc file]")?;
+    app.press("role:button[Danh thiếp]")?;
     app.wait_for("text:Bạn bè")?;
     app.press("role:button[Lan]")?;
     app.settle();

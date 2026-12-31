@@ -86,8 +86,8 @@ fn a_poll_ends_at_its_time() -> Result<(), String> {
 fn a_quiz_is_made() -> Result<(), String> {
     let (mut app, network) = against(&[LIST, FRIENDS, READ, IN_GROUP, HISTORY]);
     open_group(&mut app)?;
-    choose(&mut app, "Bình chọn");
     app.press("role:button[Gửi ảnh, video hoặc file]")?;
+    app.press("role:button[Bình chọn]")?;
     app.type_text("text:Câu hỏi", "2 + 2?")?;
     app.press("role:button[Thêm lựa chọn]")?;
     app.type_text("text:Lựa chọn 1", "3")?;

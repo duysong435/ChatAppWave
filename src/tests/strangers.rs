@@ -41,13 +41,13 @@ fn a_strangers_message_waits_apart_until_it_is_accepted() -> Result<(), String> 
         ("POST /rest/v1/rpc/accept_chat", 204, ""),
     ]);
     app.wait_for("text:Lan")?;
-    assert!(!app.shows("text:Hoa Trần"), "a stranger is not among the chats");
+    assert!(app.screen().count("text:Hoa Trần")? == 0, "a stranger is not among the chats");
     app.wait_for("text:1 người chưa kết bạn · 2 tin chưa đọc")?;
     app.press(ENTRY)?;
     app.wait_for("text:Hoa Trần")?;
     app.press("Hoa Trần")?;
     app.wait_for("Hoa Trần chưa kết bạn với bạn. Chấp nhận để trả lời.")?;
-    assert!(!app.shows("text:Nhắn tin"), "no composer before accepting");
+    assert!(app.screen().count("text:Nhắn tin")? == 0, "no composer before accepting");
     app.press("role:button[Chấp nhận]")?;
     app.settle();
     assert_eq!(sent(&network, "accept_chat"), [serde_json::json!({ "p_conversation_id": "h1" })]);
@@ -130,7 +130,7 @@ fn who_takes_no_messages_from_strangers_is_not_written_to() -> Result<(), String
     app.wait_for("text:Hoa Trần")?;
     app.press("Hoa Trần")?;
     app.wait_for("Người này không nhận tin nhắn từ người lạ. Kết bạn để nhắn tiếp.")?;
-    assert!(!app.shows("text:Nhắn tin"));
+    assert!(app.screen().count("text:Nhắn tin")? == 0);
     app.press("Gọi thoại")?;
     app.wait_for("Người này không nhận cuộc gọi từ người lạ.")
 }

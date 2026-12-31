@@ -16,6 +16,7 @@ use std::{collections::HashMap, fs, path::PathBuf, time::SystemTime};
 use async_channel::Sender;
 use nsh_core::prelude::*;
 
+pub(crate) use video::on_thread;
 pub(crate) use player::{next_speed, played, speed, toggle};
 
 use crate::{

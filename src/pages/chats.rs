@@ -3,7 +3,7 @@
 use nsh_base::{alert_dialog, theme};
 use nsh_core::prelude::*;
 
-use super::{search, strangers};
+use super::{clear, search, strangers};
 use crate::{
     chat::{self, cards::in_line},
     hidden, icons, labels,
@@ -28,7 +28,7 @@ enum Filter {
 
 impl Filter {
     fn takes(&self, of: &Conversation) -> bool {
-        if of.request == Some(Request::Received) {
+        if of.request == Some(Request::Received) || of.is_cleared() {
             return false;
         }
         match self {
@@ -253,6 +253,9 @@ async fn manage(of: Conversation) -> Result<(), ApiError> {
         sheet = sheet.action("mute", if of.muted { "Bật thông báo" } else { "Tắt thông báo" });
     }
     sheet = sheet.action("archive", if of.archived { "Bỏ lưu trữ" } else { "Lưu trữ" });
+    if clear::can_clear(&of) {
+        sheet = sheet.destructive("clear", "Xóa cuộc trò chuyện");
+    }
     let answer = sheet.cancel("cancel", "Hủy").show().await.ok().and_then(|answer| answer.action);
     match answer.as_deref() {
         Some("pin") => chat::mark(&of.id, !of.pinned, false).await,
@@ -269,6 +272,7 @@ async fn manage(of: Conversation) -> Result<(), ApiError> {
             Ok(())
         }
         Some("read") => chat::mark_read(&of.id, i64::MAX).await,
+        Some("clear") => clear::clear(of).await,
         Some("mute") => match if of.muted { Some(Some(0)) } else { quiet::ask().await } {
             Some(minutes) => quiet::set(Some(&of.id), minutes).await,
             None => Ok(()),
@@ -461,6 +465,9 @@ fn badge(
 
 /// The last message in one line, with who sent it where that is not clear.
 fn preview(conversation: &Conversation) -> String {
+    if let Some(words) = clear::preview(conversation) {
+        return words.to_owned();
+    }
     let Some(body) = &conversation.last_body else {
         return "Chưa có tin nhắn".to_owned();
     };

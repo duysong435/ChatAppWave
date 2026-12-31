@@ -14,7 +14,10 @@ use nsh_testing::{DialogAnswer, DragOptions, Headless, MemoryStorage, StubNetwor
 
 mod birthdays;
 mod cards;
+mod blocks;
+mod clear;
 mod export;
+mod gallery;
 mod google;
 mod group_log;
 mod hidden;
@@ -780,8 +783,8 @@ fn files_of_others_show_and_signing_out_removes_them() -> Result<(), String> {
 }
 
 fn pick(app: &mut Headless, what: &'static str) -> Result<(), String> {
-    choose(app, what);
-    app.press("role:button[Gửi ảnh, video hoặc file]")
+    app.press("role:button[Gửi ảnh, video hoặc file]")?;
+    app.press(&format!("role:button[{what}]"))
 }
 
 #[test]
@@ -824,7 +827,8 @@ fn a_picture_is_refused_and_given_up() -> Result<(), String> {
         LIST, FRIENDS, READ, HISTORY, ("POST /storage/v1/object/chat-media/*", 403, r#"{"error":"Unauthorized"}"#),
     ], Some(&folder));
     open_lan(&mut app)?;
-    pick(&mut app, "Ảnh")?;
+    pick(&mut app, "Ảnh a01.jpg")?;
+    app.press("role:button[Gửi 1]")?;
     app.wait_for("Chưa gửi được. Chạm để gửi lại.")?;
     app.long_press("Chưa gửi được. Chạm để gửi lại.")?;
     app.press("role:button[Xóa tin chưa gửi]")?;
@@ -1480,8 +1484,8 @@ fn a_poll_is_voted_on_and_ended() -> Result<(), String> {
 fn a_poll_is_asked_in_a_group() -> Result<(), String> {
     let mut app = start(true, &[LIST, FRIENDS, READ, IN_GROUP, HISTORY, ("POST /rest/v1/rpc/send_message", 503, "{}")]);
     open_group(&mut app)?;
-    choose(&mut app, "Bình chọn");
     app.press("role:button[Gửi ảnh, video hoặc file]")?;
+    app.press("role:button[Bình chọn]")?;
     app.type_text("text:Câu hỏi", "Ăn gì?")?;
     app.type_text("text:Lựa chọn 1", "Phở")?;
     app.press("role:button[Thêm lựa chọn]")?;
@@ -1716,8 +1720,8 @@ fn a_draft_becomes_a_message_for_later() -> Result<(), String> {
     ]);
     open_lan(&mut app)?;
     app.type_text("text:Nhắn tin", "Mai nhé")?;
-    choose(&mut app, "Hẹn giờ gửi");
     app.press("role:button[Gửi ảnh, video hoặc file]")?;
+    app.press("role:button[Hẹn giờ gửi]")?;
     app.wait_for("Mai nhé")?;
     app.press("role:button[Sáng mai 8:00]")?;
     app.press("role:button[Thêm giờ]")?;
@@ -1734,8 +1738,8 @@ fn too_many_messages_for_later_are_refused() -> Result<(), String> {
     let mut app = start(true, &[LIST, FRIENDS, READ, HISTORY, ("POST /rest/v1/rpc/my_scheduled", 200, "[]"), ("POST /rest/v1/rpc/schedule_message", 400, refused)]);
     open_lan(&mut app)?;
     app.type_text("text:Nhắn tin", "Mai nhé")?;
-    choose(&mut app, "Hẹn giờ gửi");
     app.press("role:button[Gửi ảnh, video hoặc file]")?;
+    app.press("role:button[Hẹn giờ gửi]")?;
     app.press("role:button[Sáng mai 8:00]")?;
     app.press("role:button[Gửi lúc 08:00, ngày mai]")?;
     app.wait_for("Bạn có quá nhiều tin đang hẹn giờ. Hủy bớt rồi thử lại.")?;

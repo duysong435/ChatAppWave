@@ -1,6 +1,7 @@
 //! The Supabase client: auth, database and realtime. Knows nothing of the UI.
 
 pub(crate) mod auth;
+pub(crate) mod clear;
 pub(crate) mod db;
 pub(crate) mod factors;
 pub(crate) mod hidden;

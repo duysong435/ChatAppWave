@@ -100,6 +100,8 @@ impl ApiError {
                 ("CW023", _) => "Bạn đã nhập sai quá nhiều lần. Chọn “Tôi không biết mật khẩu”.",
                 ("CW024", _) => "Bạn đã đăng quá nhiều bộ sticker. Gỡ bớt, hoặc thử lại vào ngày mai.",
                 ("CW025", _) => "Bạn có tối đa 100 bộ sticker. Bỏ bớt rồi tải lại.",
+                ("CW026", _) => "Không nhờ được người này. Bạn vẫn xóa được ở phía mình.",
+                ("CW027", _) => "Người này vừa từ chối. Thử lại sau một ngày.",
                 ("CW028", _) => "Bạn có tối đa 20 nhãn. Xóa bớt rồi tạo lại.",
                 ("CW029", _) => "Bạn đã nhập sai quá nhiều lần. Thử lại sau 10 phút.",
                 ("CW030", _) => "Bạn chưa đặt mã PIN cho trò chuyện ẩn.",

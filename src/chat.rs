@@ -3,8 +3,10 @@
 
 mod cache;
 pub(crate) mod cards;
+mod clear;
 mod drafts;
 mod expiry;
+mod gallery;
 mod later;
 mod thread;
 pub(crate) mod words;
@@ -23,7 +25,9 @@ use nsh_core::{
 };
 
 use cache::Unsent;
+pub(crate) use clear::{answer_ask, ask_restore, clear, withdraw_ask};
 pub(crate) use drafts::{draft, keep_draft};
+pub(crate) use gallery::send_chosen;
 pub(crate) use later::{cancel_scheduled, refresh_scheduled, schedule, scheduled};
 pub(crate) use thread::{Album, Delivery, Message};
 use thread::Thread;
@@ -97,6 +101,8 @@ struct Chats {
     /// Messages to send, in order. One worker takes them, so that leaving
     /// the page does not stop a message halfway.
     outbox: Option<Sender<(String, String)>>,
+    /// Conversations whose deleted messages are back, to be fetched.
+    back: Option<Sender<String>>,
 }
 
 fn chats() -> Signal<Chats> {
@@ -356,12 +362,15 @@ pub(crate) async fn refresh_conversations() -> Result<(), ApiError> {
         people::learn_pictures(list.iter().filter_map(|c| Some((c.peer_id.clone()?, c.peer_avatar.clone()))));
         let ids: Vec<String> = list.iter().map(|c| c.id.clone()).collect();
         batch(|| {
+            let before = chats().with_untracked(|chats| clear::of(chats.conversations.as_deref().unwrap_or_default()));
+            let now = clear::of(&list);
             // Out of a group: nothing of it stays, nor its pages.
             chats().update(|chats| {
                 chats.conversations = Some(list);
                 chats.threads.retain(|id, _| ids.contains(id));
                 chats.members.retain(|id, _| ids.contains(id));
             });
+            clear::follow(&before, &now);
             nav::keep_conversations(&ids);
             wallpaper::keep_conversations(&ids);
             sounds::keep_conversations(&ids);
@@ -1097,6 +1106,8 @@ pub(crate) fn run() {
     wallpaper::restore();
     restore();
     expiry::follow();
+    clear::run();
+    gallery::run();
     spawn(async move {
         while let Ok((conversation, id)) = queued.recv().await {
             deliver(&conversation, &id).await;

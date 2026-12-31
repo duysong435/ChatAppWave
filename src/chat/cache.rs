@@ -99,6 +99,16 @@ pub(super) fn drop_expired(now: f64) {
     }
 }
 
+/// Forgets the messages of a conversation up to `seq`.
+pub(super) fn drop_cleared(conversation: &str, seq: i64) {
+    let mut rows = thread(conversation);
+    let before = rows.len();
+    rows.retain(|row| row.seq > seq);
+    if rows.len() < before {
+        save_thread(conversation, &rows);
+    }
+}
+
 pub(super) fn unsent() -> Vec<Unsent> {
     load(UNSENT).unwrap_or_default()
 }
