@@ -185,7 +185,13 @@ fn line(
         media::want(&attachment);
     }
     let length = ui::clock(attachment.duration.unwrap_or(0.0));
-    let title = if voice { format!("Tin thoại {length}") } else { attachment.name.clone() };
+    let title = if voice {
+        format!("Tin thoại {length}")
+    } else if attachment.is_round() {
+        format!("Video tròn {length}")
+    } else {
+        attachment.name.clone()
+    };
     let icon = match &attachment {
         _ if voice => icons::MICROPHONE,
         file if file.is_video() => icons::VIDEO_CAMERA_FILL,

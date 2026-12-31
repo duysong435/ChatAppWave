@@ -18,6 +18,7 @@ mod blocks;
 mod clear;
 mod export;
 mod gallery;
+mod round;
 mod google;
 mod group_log;
 mod hidden;

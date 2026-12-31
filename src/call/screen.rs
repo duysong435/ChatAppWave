@@ -18,7 +18,7 @@ use crate::{
 
 const PAGE: &str = include_str!("page.html");
 /// The page's origin: `https`, or it gets no microphone. Nothing is there.
-const ORIGIN: &str = "https://call.chatwave.invalid/";
+pub(crate) const ORIGIN: &str = "https://call.chatwave.invalid/";
 /// How long two devices look for each other.
 const CONNECTING_MS: f64 = 40_000.0;
 const DARK: u32 = 0x000b_1f1d;

@@ -76,6 +76,7 @@ fn said(row: &Row) -> String {
         Some(file) => match file.kind {
             Kind::Image => "[Ảnh]".to_owned(),
             Kind::Voice => "[Tin thoại]".to_owned(),
+            Kind::File if file.is_round() => "[Video tròn]".to_owned(),
             Kind::File if file.is_video() => "[Video]".to_owned(),
             Kind::File => format!("[File: {}]", file.name),
         },

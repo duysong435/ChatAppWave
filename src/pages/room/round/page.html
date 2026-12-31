@@ -1,0 +1,137 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src blob: mediastream:">
+<style>
+  html, body { margin: 0; height: 100%; background: #0b1f1d; overflow: hidden }
+  canvas { position: absolute; left: 3%; top: 3%; width: 94%; height: 94%; border-radius: 50%; background: #16302d }
+  /* As in a mirror; the others see it as it is. */
+  canvas.front { transform: scaleX(-1) }
+  /* Only what the canvas draws is seen, but a hidden video may stop. */
+  video { position: absolute; width: 2px; height: 2px; opacity: 0.01 }
+  svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg) }
+  circle { fill: none; stroke: #2dd4bf; stroke-width: 1.6; stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: 1; opacity: 0 }
+  .on circle { opacity: 1; animation: close 60s linear forwards }
+  .over circle { animation-play-state: paused }
+  @keyframes close { to { stroke-dashoffset: 0 } }
+</style>
+</head>
+<body>
+<video autoplay playsinline muted></video>
+<canvas class="front" width="384" height="384"></canvas>
+<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="49" pathLength="1"/></svg>
+<script>
+"use strict";
+// Draws the camera on a square and records that, so that the camera may be
+// changed while it records.
+//   app -> page  "start", "stop", "flip"
+//   page -> app  {type: "ready"}, {type: "started", mime}, {type: "part", data},
+//                {type: "done"}, {type: "error", name}
+const tell = (message) => window.nsh.postMessage(JSON.stringify(message));
+const video = document.querySelector("video");
+const canvas = document.querySelector("canvas");
+const paint = canvas.getContext("2d", { alpha: false });
+let stream, recorder, front = true, over = false;
+
+// Every phone with Android plays the first.
+const TYPES = ["video/webm;codecs=vp8,opus", "video/webm", "video/mp4"];
+const camera = () => ({
+  facingMode: front ? "user" : "environment",
+  width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30 },
+});
+
+function draw() {
+  if (over) return;
+  const { videoWidth: width, videoHeight: height } = video;
+  if (width && height) {
+    const side = Math.min(width, height);
+    paint.drawImage(video, (width - side) / 2, (height - side) / 2, side, side, 0, 0, canvas.width, canvas.height);
+  }
+  requestAnimationFrame(draw);
+}
+
+async function open() {
+  stream = await navigator.mediaDevices.getUserMedia({
+    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    video: camera(),
+  });
+  video.srcObject = stream;
+  await video.play();
+  draw();
+  tell({ type: "ready" });
+}
+
+const base64 = (blob) => new Promise((resolve, reject) => {
+  const reader = new FileReader();
+  // The type before it may have commas too.
+  reader.onload = () => resolve(reader.result.slice(reader.result.lastIndexOf(",") + 1));
+  reader.onerror = () => reject(reader.error);
+  reader.readAsDataURL(blob);
+});
+
+function start() {
+  if (recorder) return;
+  const mimeType = TYPES.find((type) => MediaRecorder.isTypeSupported(type));
+  const [picture] = canvas.captureStream(30).getVideoTracks();
+  recorder = new MediaRecorder(new MediaStream([picture, ...stream.getAudioTracks()]), {
+    mimeType, videoBitsPerSecond: 1_000_000, audioBitsPerSecond: 64_000,
+  });
+  // In the order they came.
+  let parts = Promise.resolve();
+  recorder.ondataavailable = ({ data }) => {
+    if (!data.size) return;
+    parts = parts.then(() => base64(data)).then((data) => tell({ type: "part", data })).catch(fail);
+  };
+  recorder.onerror = ({ error }) => fail(error);
+  recorder.onstart = () => {
+    document.body.className = "on";
+    tell({ type: "started", mime: recorder.mimeType.split(";")[0] });
+  };
+  recorder.onstop = () => {
+    for (const track of stream.getTracks()) track.stop();
+    parts.then(() => tell({ type: "done" }));
+  };
+  recorder.start(500);
+}
+
+function stop() {
+  over = true;
+  document.body.classList.add("over");
+  if (recorder?.state !== "inactive") recorder?.stop();
+}
+
+async function flip() {
+  const [old] = stream.getVideoTracks();
+  // Many phones open one camera at a time.
+  old.stop();
+  stream.removeTrack(old);
+  front = !front;
+  let next;
+  try {
+    next = await navigator.mediaDevices.getUserMedia({ video: camera() });
+  } catch {
+    // It has no other one.
+    front = !front;
+    next = await navigator.mediaDevices.getUserMedia({ video: camera() });
+  }
+  const [track] = next.getVideoTracks();
+  if (over) return track.stop();
+  stream.addTrack(track);
+  video.srcObject = stream;
+  await video.play();
+  canvas.classList.toggle("front", front);
+}
+
+const fail = (error) => tell({ type: "error", name: error?.name ?? "Error" });
+// One thing at a time, in the order it came.
+let chain = open().catch(fail);
+const work = { start, stop, flip };
+window.addEventListener("message", ({ data }) => {
+  if (data === "stop") return stop();
+  if (Object.hasOwn(work, data)) chain = chain.then(work[data]).catch(fail);
+});
+</script>
+</body>
+</html>

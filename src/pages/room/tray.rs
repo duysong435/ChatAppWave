@@ -5,7 +5,10 @@
 use nsh_base::{button, theme};
 use nsh_core::{element::AnimatedNode, prelude::*};
 
-use super::compose::{Composer, What, attach};
+use super::{
+    compose::{Composer, What, attach},
+    round,
+};
 use crate::{
     chat,
     gallery::{self, Access, Item},
@@ -254,6 +257,15 @@ fn others(conversation: SharedString, state: Composer) -> impl IntoElement {
     let file = Box::new(move || drop(spawn(attach(for_file.clone(), state, What::File))));
     let saved = state.is_saved.get_untracked();
     let mut row = view().flex_row().gap_2().px_3().child(choice(icons::FILE_TEXT, "File", file));
+    if round::AVAILABLE {
+        let start = Box::new(move || {
+            batch(|| {
+                state.tray.open.set(false);
+                state.rounding.set(true);
+            });
+        });
+        row = row.child(choice(icons::USER_FOCUS_FILL, "Video tròn", start));
+    }
     if nearby::AVAILABLE {
         row = row.child(choice(icons::MAP_PIN_FILL, "Vị trí", page(Route::SendPlace)));
     }

@@ -49,6 +49,8 @@ pub(super) struct Composer {
     pub(super) is_saved: Memo<bool>,
     /// The id of the voice message being recorded.
     pub(super) recording: Signal<Option<String>>,
+    /// Whether a round video is being recorded.
+    pub(super) rounding: Signal<bool>,
     pub(super) tray: Tray,
 }
 

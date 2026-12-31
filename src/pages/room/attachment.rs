@@ -1,7 +1,7 @@
 //! What a bubble shows of a message's file, and what pressing it does.
 
 use nsh_base::{button, theme};
-use nsh_core::{color::rgba, prelude::*};
+use nsh_core::{color::rgba, element::VideoProgress, platform::Lifecycle, prelude::*};
 
 use super::{actions, counted, open_menu, words::STICKER};
 use crate::{
@@ -28,6 +28,7 @@ pub(super) fn content(
         Some(attachment) => match attachment.kind {
             Kind::Image if attachment.is_sticker() => sticker(attachment).into_element(),
             Kind::Image => picture(attachment).into_element(),
+            Kind::File if attachment.is_round() => round(attachment).into_element(),
             Kind::File if attachment.is_video() => video(attachment).into_element(),
             Kind::Voice => voice(&attachment, mine, look).into_element(),
             Kind::File => file(&attachment, mine, look).into_element(),
@@ -328,6 +329,115 @@ fn video(attachment: Attachment) -> impl IntoElement {
                 .bg(rgba(0x0000_0080))
                 .child(text(about).text_xs().text_color(white)),
         )
+}
+
+/// How wide a round video is.
+const CIRCLE: f32 = 200.0;
+
+/// Plays a round video where it is, or pauses it.
+pub(super) fn play_round(attachment: &Attachment) {
+    media::want_again(attachment);
+    media::want(attachment);
+    media::round::toggle(attachment.message_id());
+}
+
+fn round(attachment: Attachment) -> impl IntoElement {
+    let circle = px(CIRCLE);
+    let id = SharedString::from(attachment.message_id().to_owned());
+    media::want_seen(&attachment);
+    let of = attachment.clone();
+    let file = computed(move || media::file(&of));
+    {
+        let attachment = attachment.clone();
+        effect(move || {
+            if file.with(|file| matches!(file, File::Here(_))) {
+                spawn(media::make_poster(attachment.clone()));
+            }
+        });
+    }
+    let of = attachment.clone();
+    let poster = computed(move || media::poster(&of));
+    let now = {
+        let id = id.clone();
+        computed(move || media::round::playing(&id))
+    };
+    {
+        let id = id.clone();
+        cleanup(move || media::round::stop(&id));
+    }
+    // It is there to be looked at.
+    effect(move || {
+        if lifecycle() != Lifecycle::Active && now.get_untracked() == Some(false) {
+            media::round::pause();
+        }
+    });
+    let (at, broken) = (signal(0.0_f64), signal(false));
+    let shows = computed(move || now.get().is_some() && !broken.get() && file.with(|file| matches!(file, File::Here(_))));
+    let length = ui::clock(attachment.duration.unwrap_or(0.0));
+    let about = move || match file.get() {
+        _ if broken.get() => "Máy này không phát được".to_owned(),
+        File::Here(_) if shows.get() => format!("{} / {length}", ui::clock(at.get())),
+        File::Here(_) => length.clone(),
+        File::Failed => "Không tải được".to_owned(),
+        File::Loading if media::asked(&attachment) => format!("{length} · Đang tải…"),
+        File::Loading => format!("{length} · {}", bytes(attachment.size)),
+    };
+    let white = rgb(0x00ff_ffff);
+    view()
+        .size(circle)
+        .rounded(circle / 2.0)
+        .overflow_hidden()
+        .items_center()
+        .justify_center()
+        .bg(rgb(0x001f_2937))
+        .label("Video tròn")
+        .child(when(
+            move || poster.with(Option::is_some),
+            move || {
+                image(move || poster.get().unwrap_or_default())
+                    .absolute()
+                    .inset_0()
+                    .size(circle)
+                    .object_fit(ResizeMode::Cover)
+            },
+        ))
+        .child(when(
+            move || shows.get(),
+            move || {
+                let File::Here(path) = file.get_untracked() else {
+                    return view().into_element();
+                };
+                let ended = id.clone();
+                at.set(0.0);
+                nsh_core::prelude::video(path)
+                    .paused(move || now.get() == Some(true))
+                    .on_progress(move |played: &VideoProgress| at.set(f64::from(played.current_time)))
+                    .on_end(move || media::round::stop(&ended))
+                    .on_error(move |error: &str| {
+                        log::warn!("a round video does not play: {error}");
+                        broken.set(true);
+                    })
+                    .absolute()
+                    .inset_0()
+                    .size(circle)
+                    // The bubble takes the presses.
+                    .pointer_events(PointerEvents::None)
+                    .into_element()
+            },
+        ))
+        .child(when(
+            move || now.get() != Some(false) || !shows.get(),
+            move || {
+                view()
+                    .size(px(48.0))
+                    .rounded(px(24.0))
+                    .items_center()
+                    .justify_center()
+                    .bg(rgba(0x0000_0080))
+                    .child(ui::icon(icons::PLAY_FILL, 24.0).text_color(white))
+            },
+        ))
+        .child(over(about, white).absolute().bottom(px(12.0)))
 }
 
 fn line(label: impl IntoReactive<SharedString>, mine: Memo<bool>) -> Text {

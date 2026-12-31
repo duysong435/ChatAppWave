@@ -6,6 +6,7 @@ mod player;
 #[cfg_attr(target_os = "android", path = "media/recorder_android.rs")]
 #[cfg_attr(not(target_os = "android"), path = "media/recorder_none.rs")]
 pub(crate) mod recorder;
+pub(crate) mod round;
 #[cfg_attr(target_os = "android", path = "media/video_android.rs")]
 #[cfg_attr(not(target_os = "android"), path = "media/video_none.rs")]
 mod system;
@@ -261,8 +262,15 @@ pub(crate) fn discard(id: &str) {
     }
 }
 
+/// Pauses what is playing: something else is about to be heard or recorded.
+pub(crate) fn quiet() {
+    player::pause();
+    round::pause();
+}
+
 /// Everything goes: the user signed out.
 pub(crate) fn clear() {
+    round::reset();
     files().set(Files::default());
     if let Some(folder) = folder().filter(|folder| folder.exists())
         && let Err(error) = fs::remove_dir_all(folder)

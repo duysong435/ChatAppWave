@@ -12,7 +12,6 @@ use crate::{
     },
     icons, invite, preview,
     stickers::pictures,
-    supabase::db::Attachment,
     ui,
 };
 
@@ -26,7 +25,7 @@ pub(super) fn is_large(message: &Message) -> bool {
         && message.poll.is_none()
         && message.attachment.as_ref().map_or_else(
             || shown_sticker(message).is_some() || only_emoji(&message.body),
-            Attachment::is_sticker,
+            |file| file.is_sticker() || file.is_round(),
         )
 }
 

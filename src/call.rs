@@ -14,6 +14,9 @@ use std::{cell::Cell, time::Duration};
 use async_channel::Sender;
 use nsh_core::{platform::Lifecycle, prelude::*};
 
+// The tests have no web view besides that of a call.
+#[cfg_attr(test, allow(unused_imports))]
+pub(crate) use screen::ORIGIN;
 pub(crate) use screen::screen;
 
 use crate::{
@@ -83,6 +86,8 @@ struct State {
     /// Asks whether somebody is calling.
     check: Option<Sender<()>>,
     ends: Option<Sender<End>>,
+    /// The screen stays on without a call too.
+    awake: bool,
 }
 
 fn state() -> Signal<State> {
@@ -95,6 +100,11 @@ pub(crate) fn reset() {
 
 pub(crate) fn current() -> Option<Call> {
     state().with(|state| state.call.clone())
+}
+
+/// Keeps the screen on, or no longer, outside of a call.
+pub(crate) fn keep_awake(on: bool) {
+    state().update(|state| state.awake = on);
 }
 
 /// Whether there is a call, or one answered outside the app is about to show.
@@ -301,10 +311,13 @@ pub(crate) fn run() {
     });
     spawn(system::allow_media());
     let on = computed(|| current().is_some());
+    let awake = computed(move || on.get() || state().with(|state| state.awake));
+    effect(move || {
+        spawn(system::keep_awake(awake.get()));
+    });
     let was = Cell::new(false);
     effect(move || {
         let on = on.get();
-        spawn(system::keep_awake(on));
         if was.replace(on) && !on {
             spawn(system::end_audio());
         }

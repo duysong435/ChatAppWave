@@ -898,6 +898,27 @@ pub(crate) fn send_voice(conversation: &str, id: &str, seconds: f64, reply_to: O
     true
 }
 
+/// How wide a round video is recorded, in pixels.
+const ROUND_SIDE: f64 = 384.0;
+
+/// Sends the round video just recorded under `id`. Whether there is one.
+pub(crate) fn send_round(conversation: &str, id: &str, mime: &str, seconds: f64, reply_to: Option<String>) -> bool {
+    let size = media::size(id);
+    if size == 0 {
+        return false;
+    }
+    let name = format!("{}{}", crate::supabase::db::ROUND, if mime == "video/mp4" { "mp4" } else { "webm" });
+    let attachment = Attachment {
+        width: Some(ROUND_SIDE),
+        height: Some(ROUND_SIDE),
+        duration: Some(seconds),
+        ..media::describe(conversation, id, Kind::File, &name, mime, size)
+    };
+    let draft = Message::draft(session::user_id(), "", reply_to);
+    post(conversation, Message { id: id.to_owned(), attachment: Some(attachment), ..draft });
+    true
+}
+
 /// Gives up a message that was not sent.
 pub(crate) fn discard(conversation: &str, id: &str) {
     with_thread(conversation, |thread| thread.messages.retain(|m| m.id != id || m.seq.is_some()));

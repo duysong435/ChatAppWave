@@ -24,6 +24,8 @@ enum Ask {
     Toggle(String, String),
     /// Goes on at the speed chosen.
     Speed,
+    /// Pauses whichever is playing.
+    Pause,
 }
 
 #[derive(Clone, Default)]
@@ -45,7 +47,12 @@ pub(crate) fn played(id: &str) -> Option<Played> {
 
 /// Plays or pauses the voice message `id`, whose file is at `path`.
 pub(crate) fn toggle(id: &str, path: &str) {
+    super::round::pause();
     ask(Ask::Toggle(id.to_owned(), path.to_owned()));
+}
+
+pub(super) fn pause() {
+    ask(Ask::Pause);
 }
 
 /// How fast voice messages play (tracked where it is read).
@@ -104,6 +111,12 @@ pub(super) fn run() {
                 Some(Ask::Speed) => {
                     if let Some((_, player)) = &current {
                         player.set_settings(settings());
+                    }
+                    continue;
+                }
+                Some(Ask::Pause) => {
+                    if let Some((_, player)) = &current {
+                        player.pause();
                     }
                     continue;
                 }

@@ -7,6 +7,7 @@ mod packs;
 mod panel;
 mod picking;
 mod poll;
+mod round;
 mod tray;
 pub(super) mod words;
 
@@ -265,8 +266,8 @@ pub(crate) fn room(conversation: String) -> NavPage {
     };
     let papered = computed(move || paper.with(|paper| !paper.is_plain()));
     let tray = Tray::new();
-    let tray_in = id.clone();
-    let state = Composer { look, draft, reply, error, editing, is_group, is_saved, recording: signal(None), tray };
+    let (tray_in, round_in) = (id.clone(), id.clone());
+    let state = Composer { look, draft, reply, error, editing, is_group, is_saved, recording: signal(None), rounding: signal(false), tray };
     let shared = Shared { look, papered, is_group, error, reply, draft, editing, notice, menu, found, picked };
     // Who it is with, and what they do now; a press tells more.
     let status = {
@@ -387,8 +388,12 @@ pub(crate) fn room(conversation: String) -> NavPage {
                             .flex_row()
                             .items_center()
                             .justify_center()
-                            .child(ui::error_line(error))
-                            .child(ui::text_button("Thử lại", load.clone()))
+                            .pl_4()
+                            .pr_2()
+                            .py(px(4.0))
+                            // A long one takes a second line.
+                            .child(view().flex_shrink(1.0).child(ui::error_line(error)))
+                            .child(view().flex_shrink_0().child(ui::text_button("Thử lại", load.clone())))
                     },
                 ))
                 .child(when(
@@ -461,7 +466,8 @@ pub(crate) fn room(conversation: String) -> NavPage {
                         .child(view().style_when(move || picked.with(Option::is_some), |s| s.hidden()).child(below))
                         .child(when(move || picked.with(Option::is_some), move || picking::bar(of.clone(), shared)))
                 })
-                .child(when(move || tray.open.get(), move || tray::tray(tray_in.clone(), state))),
+                .child(when(move || tray.open.get(), move || tray::tray(tray_in.clone(), state)))
+                .child(when(move || state.rounding.get(), move || round::recorder(round_in.clone(), state))),
         )
 }
 
@@ -949,6 +955,7 @@ fn bubble(
                         nav::push(Route::Once(conversation.to_string(), id));
                     }
                 }
+                Some(Message { attachment: Some(file), .. }) if file.is_round() => attachment::play_round(&file),
                 Some(Message { attachment: Some(file), .. }) => attachment::press(&file, shared.error),
                 _ => {}
             }

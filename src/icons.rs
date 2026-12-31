@@ -81,6 +81,7 @@ pub(crate) const TIMER: &str = include_str!("icons/timer.svg");
 pub(crate) const TRASH: &str = include_str!("icons/trash.svg");
 pub(crate) const USER_CIRCLE: &str = include_str!("icons/user-circle.svg");
 pub(crate) const USER_CIRCLE_FILL: &str = include_str!("icons/user-circle-fill.svg");
+pub(crate) const USER_FOCUS_FILL: &str = include_str!("icons/user-focus-fill.svg");
 pub(crate) const USER_PLUS_FILL: &str = include_str!("icons/user-plus-fill.svg");
 pub(crate) const USERS: &str = include_str!("icons/users.svg");
 pub(crate) const USERS_FILL: &str = include_str!("icons/users-fill.svg");

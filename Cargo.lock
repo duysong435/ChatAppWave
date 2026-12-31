@@ -2568,6 +2568,7 @@ name = "nsh-app-chatwave"
 version = "0.1.0"
 dependencies = [
  "async-channel",
+ "base64 0.22.1",
  "chrono",
  "env_logger",
  "futures-util",

@@ -61,6 +61,9 @@ pub(crate) struct Attachment {
 
 /// The name of a picture that is a sticker, by which the server knows it too.
 pub(crate) const STICKER: &str = "wave-sticker.png";
+/// How the name of a round video begins, by which the server knows it too. An
+/// app from before them shows an ordinary video.
+pub(crate) const ROUND: &str = "wave-round.";
 
 impl Attachment {
     pub(crate) fn message_id(&self) -> &str {
@@ -74,6 +77,11 @@ impl Attachment {
     /// Whether it is a file the app plays: a video some app looked into.
     pub(crate) fn is_video(&self) -> bool {
         self.kind == Kind::File && self.mime.starts_with("video/") && self.width.is_some()
+    }
+
+    /// Whether it is a video that shows as a circle and plays in the chat.
+    pub(crate) fn is_round(&self) -> bool {
+        self.is_video() && self.name.starts_with(ROUND)
     }
 }
 
@@ -116,6 +124,7 @@ pub(crate) fn summary(body: &str, attachment: Option<&Attachment>, poll: Option<
         Some(Attachment { kind: Kind::Image, .. }) if body.is_empty() => "📷 Ảnh".to_owned(),
         Some(Attachment { kind: Kind::Image, .. }) => format!("📷 {body}"),
         Some(Attachment { kind: Kind::Voice, .. }) => "🎤 Tin thoại".to_owned(),
+        Some(video) if video.is_round() => "🎬 Video tròn".to_owned(),
         Some(video) if video.is_video() => "🎬 Video".to_owned(),
         Some(Attachment { kind: Kind::File, name, .. }) => format!("📎 {name}"),
     }
