@@ -106,6 +106,8 @@ impl ApiError {
                 ("CW029", _) => "Bạn đã nhập sai quá nhiều lần. Thử lại sau 10 phút.",
                 ("CW030", _) => "Bạn chưa đặt mã PIN cho trò chuyện ẩn.",
                 ("CW037", _) => "Nhóm đang bật chế độ chậm. Chờ một lát rồi gửi lại.",
+                ("CW041", _) => "Bạn gửi được tối đa 50 ảnh nhanh trong 24 giờ.",
+                ("CW040", _) => "Không còn bạn bè nào trong số đã chọn để gửi.",
                 ("CW036", _) => "Bạn có tối đa 30 khoảnh khắc trong 24 giờ.",
                 ("CW035", _) => "Bạn có tối đa 50 tin nhắn nhanh.",
                 ("CW034", _) => "Bạn đã xem ảnh này rồi.",

@@ -8,7 +8,7 @@ import java.util.Map;
 
 /**
  * Hears the calls and messages that the Edge Function {@code push} sends as data, also while the app is closed,
- * and friend requests while it is in front: otherwise Firebase shows those.
+ * the pictures friends send on the spot, and friend requests while it is in front: otherwise Firebase shows those.
  */
 public final class PushService extends FirebaseMessagingService {
     @Override
@@ -21,6 +21,8 @@ public final class PushService extends FirebaseMessagingService {
             Bundle shown = new Bundle();
             data.forEach(shown::putString);
             Messages.show(this, shown, null);
+        } else if (type.equals("snap")) {
+            Snaps.come(this, data, inFront());
         } else if (type.equals("friend_request") && message.getNotification() != null) {
             Requests.show(this, data.get(Requests.ASKER), message.getNotification());
         } else if (type.equals("call_over") && call != null) {

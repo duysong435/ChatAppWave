@@ -40,6 +40,7 @@ mod requests;
 mod days;
 mod safety;
 mod slow;
+mod snaps;
 mod sounds;
 mod sending;
 mod stars;

@@ -8,11 +8,14 @@ use qrcodegen::{QrCode, QrCodeEcc};
 use crate::{
     config, google,
     nav::{self, Route},
+    snaps,
 };
 
 const IN_APP: &str = "chatwave://join/";
 /// The function that leads from a browser on to the app.
 const ON_SERVER: &str = "/functions/v1/join?c=";
+/// What Wave's widget opens, with "/" and the id of what it shows.
+const SNAPS_IN_APP: &str = "chatwave://snaps";
 const PERSON_IN_APP: &str = "chatwave://user/";
 const PERSON_ON_SERVER: &str = "/functions/v1/join?u=";
 /// 16 bytes in base64url.
@@ -50,11 +53,16 @@ pub(crate) fn person_of(link: &str) -> Option<&str> {
     ((3..=20).contains(&name.len()) && name.bytes().all(fits)).then_some(name)
 }
 
-/// Whether it was a link to a group or a person, whose page opens then.
+/// Whether it was a link to a group, a person or the snaps, whose page opens then.
 pub(crate) fn open(link: &str) -> bool {
     let route = code_of(link)
         .map(|code| Route::Join(code.to_owned()))
-        .or_else(|| person_of(link).map(|name| Route::Person(name.to_owned())));
+        .or_else(|| person_of(link).map(|name| Route::Person(name.to_owned())))
+        .or_else(|| {
+            let id = link.strip_prefix(SNAPS_IN_APP)?.trim_start_matches('/');
+            snaps::ask_for(id);
+            Some(Route::Snaps)
+        });
     let leads = route.is_some();
     if let Some(route) = route {
         dismiss_keyboard();

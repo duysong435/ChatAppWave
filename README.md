@@ -21,7 +21,7 @@ Nội dung tin được mã hóa AES-256 khi lưu (cột `messages.sealed`); `me
 
 ## Thông báo đẩy (Android)
 
-Tin mới → trigger trong database → Edge Function `push` → Firebase Cloud Messaging → điện thoại. Khi app đang mở thì Realtime lo, không hiện thông báo.
+Tin mới (hay cuộc gọi, lời mời kết bạn, ảnh nhanh) → database → Edge Function `push` → Firebase Cloud Messaging → điện thoại. Khi app đang mở thì Realtime lo, không hiện thông báo.
 
 Lời mời kết bạn cũng có thông báo, kể cả khi app đang mở; bấm vào thì mở tab Bạn bè. Gửi, hủy rồi gửi lại nhiều lần thì người nhận chỉ được báo một lần trong 24 giờ. Tắt mọi thông báo thì lời mời cũng không báo; "Ẩn nội dung thông báo" giấu tên người mời. Trong cài đặt của Android, nó là một kênh riêng ("Lời mời kết bạn").
 
@@ -221,6 +221,12 @@ Các máy nối thẳng với nhau bằng WebRTC, chạy trong web view (`src/ca
 - Đầu trang có ảnh bìa, ảnh đại diện, tên, và lần hoạt động gần nhất của bạn bè. Dưới đó là các nút: Nhắn tin, Gọi, Gọi video với bạn bè; Nhắn tin cùng với Kết bạn, Đồng ý hay Hủy lời mời với người lạ; Bỏ chặn với người đã chặn. **Thêm** có biệt danh và thiết lập trò chuyện, báo cáo, xóa bạn, chặn. Trang của mình có Sửa hồ sơ và Mã QR.
 - **Giới thiệu** (tối đa 150 ký tự) và **ảnh bìa**: như tên và ảnh đại diện, mọi người đã đăng nhập đều xem được, kể cả người lạ. Ảnh bìa nằm ở `avatars/<người dùng>/<mã>`, là bucket công khai: ai có địa chỉ của ảnh thì mở được.
 - **Khoảnh khắc** (hàng khuôn mặt trên cùng của bảng tin): chữ trên nền màu, hoặc một ảnh kèm chữ (tối đa 500 ký tự), chỉ bạn bè thấy và mất sau 24 giờ (`private.moments`). Tối đa 30 cái trong 24 giờ. Vòng màu là có cái chưa xem. Mỗi cái hiện 6 giây rồi tự sang cái sau; chạm bên trái để lùi, bên phải để tiến. Người đăng biết ai đã xem; người xem không biết số lượt. Báo cáo được như bài đăng. Chưa có: video, chọn ai được xem, thả tim.
+- **Ảnh nhanh** (thẻ dưới hàng khoảnh khắc): chụp ngay trong app, hoặc chọn ảnh có sẵn, thêm tối đa 100 ký tự, gửi cho mọi bạn bè hoặc vài người. Khác khoảnh khắc: ảnh ở lại đến khi người gửi xóa (`private.snaps`), và ai được nhận thì chốt lúc gửi (`private.snap_people`): kết bạn sau không thấy ảnh cũ, hết là bạn thì không xem được nữa. Tối đa 50 ảnh trong 24 giờ.
+  - Trang xem: mỗi ảnh một trang, vuốt dọc để xem ảnh cũ hơn; nút ô vuông xem tất cả dạng lưới. Người nhận thả một trong 6 emoji (chạm lại để gỡ), hoặc trả lời: ảnh và câu trả lời vào cuộc trò chuyện riêng thành hai tin. Người gửi biết ai đã xem và thả gì; người nhận không biết ai khác cũng nhận. Báo cáo được như bài đăng. Số trên tab Bảng tin là số ảnh chưa xem.
+  - **Widget màn hình chính** (`SnapWidget.java`): ảnh mới nhất bạn bè gửi, tên và lời kèm; bấm để mở. Thêm bằng nút trong app, hoặc từ danh sách widget của máy. Ảnh mới đến qua thông báo đẩy nên widget đổi cả khi app đóng (`Snaps.java`); không có thông báo đẩy thì đổi khi mở app. Trong giờ yên lặng, widget vẫn đổi nhưng không có thông báo.
+  - Máy bật ẩn nội dung thông báo thì widget không hiện ảnh. Đăng xuất thì widget trống.
+  - Thông báo đẩy mang theo một địa chỉ của ảnh mở được mà không cần đăng nhập, hết hạn sau 24 giờ: ai có địa chỉ đó thì xem được ảnh trong thời gian ấy.
+  - Camera là một trang web trong app (`src/pages/snaps/page.html`), như video tròn; ảnh vuông, cạnh tối đa 1080 pixel. Chưa có: video, đèn flash, phóng to, lọc theo người, thông báo khi có người thả emoji.
 - Hai mục **Bài đăng** và **Ảnh**: mục Ảnh gom ảnh trong các bài đã tải, bấm "Xem ảnh cũ hơn" để tải thêm.
 - **Bài đăng**: chữ (tối đa 5000 ký tự) và tối đa 10 ảnh. Cho mọi bạn bè, hoặc chỉ mình xem. Sửa được chữ và người xem, không sửa được ảnh. Ảnh hiện trọn vẹn trong bài, theo đúng tỉ lệ; chỉ ảnh dài hoặc rộng quá 5 lần mới bị cắt bớt.
 - Bạn bè thích và bình luận được. Bình luận xóa được bởi người viết hoặc chủ bài; hiện 200 bình luận gần nhất. Hai người chặn nhau không thấy bình luận của nhau.

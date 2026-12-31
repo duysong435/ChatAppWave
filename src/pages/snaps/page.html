@@ -1,0 +1,90 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src blob: mediastream:">
+<style>
+  html, body { margin: 0; height: 100%; background: #16302d; overflow: hidden }
+  video { width: 100%; height: 100%; object-fit: cover; transition: opacity 0.15s }
+  /* As in a mirror; the picture is as others see it. */
+  video.front { transform: scaleX(-1) }
+</style>
+</head>
+<body>
+<video autoplay playsinline muted></video>
+<script>
+"use strict";
+// Shows the camera, and takes a square picture of what it shows.
+//   app -> page  "take", "flip"
+//   page -> app  {type: "ready"}, {type: "picture", data, side}, {type: "error", name}
+const tell = (message) => window.nsh.postMessage(JSON.stringify(message));
+const video = document.querySelector("video");
+const SIDE = 1080;
+let stream, front = false;
+
+const camera = () => navigator.mediaDevices.getUserMedia({
+  audio: false,
+  video: { facingMode: front ? "user" : "environment", width: { ideal: 1920 }, height: { ideal: 1080 } },
+});
+
+async function show(next) {
+  stream = next;
+  video.srcObject = stream;
+  video.classList.toggle("front", front);
+  await video.play();
+}
+
+async function open() {
+  await show(await camera());
+  tell({ type: "ready" });
+}
+
+async function flip() {
+  // Many phones open one camera at a time.
+  for (const track of stream.getTracks()) track.stop();
+  front = !front;
+  let next;
+  try {
+    next = await camera();
+  } catch {
+    // It has no other one.
+    front = !front;
+    next = await camera();
+  }
+  await show(next);
+  tell({ type: "ready" });
+}
+
+const base64 = (blob) => new Promise((resolve, reject) => {
+  const reader = new FileReader();
+  reader.onload = () => resolve(reader.result.slice(reader.result.lastIndexOf(",") + 1));
+  reader.onerror = () => reject(reader.error);
+  reader.readAsDataURL(blob);
+});
+
+async function take() {
+  const { videoWidth: width, videoHeight: height } = video;
+  const cut = Math.min(width, height);
+  if (!cut) throw new Error("no picture yet");
+  const side = Math.min(cut, SIDE);
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = side;
+  const paint = canvas.getContext("2d", { alpha: false });
+  paint.drawImage(video, (width - cut) / 2, (height - cut) / 2, cut, cut, 0, 0, side, side);
+  video.pause();
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.88));
+  if (!blob) throw new Error("no picture");
+  tell({ type: "picture", data: await base64(blob), side });
+}
+
+const fail = (error) => tell({ type: "error", name: error?.name ?? "Error" });
+// One thing at a time, in the order it came.
+let chain = open().catch(fail);
+const work = { take, flip };
+window.addEventListener("message", ({ data }) => {
+  if (Object.hasOwn(work, data)) chain = chain.then(work[data]).catch(fail);
+});
+</script>
+</body>
+</html>

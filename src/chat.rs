@@ -39,7 +39,7 @@ use crate::{
     look::Look,
     media, nav,
     nearby::Place,
-    people, preview, quiet, session,
+    people, preview, quiet, session, snaps,
     supabase::{
         ApiError,
         db::{self, Attachment, Conversation, Kind, Member, NewMessage, Poll, Row, Sender as SenderName},
@@ -925,6 +925,26 @@ pub(crate) fn send_round(conversation: &str, id: &str, mime: &str, seconds: f64,
     true
 }
 
+/// Answers a snap: its picture, then `words` that answer it, as what a message
+/// with a file says is shown nowhere.
+pub(crate) fn answer_snap(conversation: &str, snap: &Attachment, words: &str) {
+    open_thread(conversation);
+    let draft = Message::draft(session::user_id(), "", None);
+    media::duplicate(snap.message_id(), &draft.id);
+    let size = media::size(&draft.id);
+    // The picture may not be here yet, or no more.
+    let shown = (size > 0).then(|| draft.id.clone());
+    if size > 0 {
+        let attachment = Attachment {
+            width: snap.width,
+            height: snap.height,
+            ..media::describe(conversation, &draft.id, Kind::Image, "anh-nhanh.jpg", &snap.mime, size)
+        };
+        post(conversation, Message { attachment: Some(attachment), ..draft });
+    }
+    send(conversation, words, shown);
+}
+
 /// Gives up a message that was not sent.
 pub(crate) fn discard(conversation: &str, id: &str) {
     with_thread(conversation, |thread| thread.messages.retain(|m| m.id != id || m.seq.is_some()));
@@ -1230,6 +1250,7 @@ pub(crate) fn run() {
             };
             match event {
                 Event::Call(id) => call::told(&id),
+                Event::Snaps => refresh_snaps().await,
                 Event::Subscribed => {
                     call::check();
                     catch_up().await;
@@ -1316,11 +1337,18 @@ async fn catch_up() {
     until_reached(refresh_all).await;
     refresh_open_members().await;
     later::refresh_all().await;
+    refresh_snaps().await;
     let open: Vec<String> =
         chats().with_untracked(|chats| chats.threads.keys().cloned().collect());
     for conversation in open {
         until_reached(|| sync_thread(&conversation)).await;
         until_reached(|| sync_changed(&conversation)).await;
+    }
+}
+
+async fn refresh_snaps() {
+    if let Err(error) = snaps::refresh().await {
+        log::warn!("the snaps are not known: {error:?}");
     }
 }
 

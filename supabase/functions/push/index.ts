@@ -1,5 +1,5 @@
 // Notifies the devices of a new message's readers, of somebody who is called,
-// or of who gets a friend request, through Firebase Cloud Messaging. The database calls it (see the migration `push_notifications`),
+// of who gets a friend request, or of a picture a friend sent, through Firebase Cloud Messaging. The database calls it (see the migration `push_notifications`),
 // so it checks a secret of theirs, not a user's token. A device that shows
 // calls or messages by itself gets them as data, with a key to say here that a
 // call rings or was declined, or to answer the message: the app, and with it
@@ -28,8 +28,23 @@ interface CallTarget extends Target {
   rings: boolean;
 }
 
+interface SnapTarget {
+  token: string;
+  title: string;
+  body: string | null;
+  /** Its path in the bucket; none where notifications hide what they are of. */
+  picture: string | null;
+  /** In milliseconds since 1970. */
+  at: number;
+  hides: boolean;
+  /** Only the picture on the home screen changes. */
+  quiet: boolean;
+}
+
 type RequestTarget = Pick<Target, "token" | "title" | "body">;
 
+/** How long the address of a picture is good, in seconds: a phone may be off for a while. */
+const PICTURE_LASTS = 24 * 3600;
 /** How long a call rings, in seconds, less what the push may take. */
 const RINGS = 45;
 
@@ -148,6 +163,38 @@ async function tell(target: MessageTarget, token: string, message: string): Prom
   });
 }
 
+/** Shows a picture on one device: in the app's widget, and as a notification that the app makes. */
+function reveal(target: SnapTarget, token: string, snap: string, picture: string): Promise<Sent> {
+  return send(token, {
+    token: target.token,
+    data: {
+      type: "snap",
+      snap_id: snap,
+      title: target.title,
+      body: target.body ?? "",
+      at: String(target.at),
+      picture: target.picture ? picture : "",
+      quiet: target.quiet ? "1" : "",
+    },
+    android: { priority: "HIGH", ttl: `${PICTURE_LASTS}s` },
+  });
+}
+
+/** An address of a file that needs no sign-in, for a while; "" if there is none. */
+async function sign(path: string): Promise<string> {
+  const storage = `${Deno.env.get("SUPABASE_URL")}/storage/v1`;
+  const response = await fetch(`${storage}/object/sign/chat-media/${path}`, {
+    method: "POST",
+    headers: { apikey: serverKey, "Content-Type": "application/json" },
+    body: JSON.stringify({ expiresIn: PICTURE_LASTS }),
+  });
+  if (!response.ok) {
+    console.error("no address of a picture:", response.status);
+    return "";
+  }
+  return `${storage}${(await response.json()).signedURL}`;
+}
+
 /** Rings on one device, whose app shows the call. */
 async function ring(target: CallTarget, token: string, call: string): Promise<Sent> {
   return send(token, {
@@ -241,7 +288,7 @@ Deno.serve(async (request) => {
     return new Response("forbidden", { status: 403 });
   }
   try {
-    const { message_id, call_id, over, tokens, asker_id, user_id } = await request.json();
+    const { message_id, call_id, over, tokens, asker_id, user_id, snap_id } = await request.json();
     let devices: string[];
     let results: Sent[];
     if (over !== undefined) {
@@ -254,6 +301,13 @@ Deno.serve(async (request) => {
       devices = targets.map((t) => t.token);
       const token = await accessToken();
       results = await toAll(targets, (t) => introduce(t, token, asker_id));
+    } else if (snap_id !== undefined) {
+      const targets = await rpc<SnapTarget[]>("snap_push_targets", { p_snap_id: snap_id }) ?? [];
+      if (targets.length === 0) return Response.json({ sent: 0 });
+      devices = targets.map((t) => t.token);
+      const path = targets.find((t) => t.picture)?.picture;
+      const [token, picture] = await Promise.all([accessToken(), path ? sign(path) : ""]);
+      results = await toAll(targets, (t) => reveal(t, token, snap_id, picture));
     } else if (call_id !== undefined) {
       const targets = await rpc<CallTarget[]>("call_push_targets", { p_call_id: call_id }) ?? [];
       if (targets.length === 0) return Response.json({ sent: 0 });

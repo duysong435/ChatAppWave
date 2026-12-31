@@ -32,6 +32,7 @@ mod quick;
 mod quiet;
 mod report;
 mod session;
+mod snaps;
 mod stars;
 mod stickers;
 mod share;
@@ -115,6 +116,7 @@ fn SignedIn() -> impl IntoElement {
         push::run();
         call::run();
         share::run();
+        snaps::run();
         chat_head::follow();
     }
     // One of a chat that was hidden meanwhile shows nothing, and goes.
@@ -160,6 +162,9 @@ fn pages_stack() -> impl IntoElement {
                 Route::MemberTag(group, user) => pages::member_tag(group, user),
                 Route::Moments(user) => pages::moments(user),
                 Route::MomentViewers(id) => pages::viewers(id),
+                Route::Snaps => pages::snaps(),
+                Route::TakeSnap => pages::take_snap(),
+                Route::SnapViewers(id) => pages::snap_viewers(id),
                 Route::WriteMoment => pages::write_moment(),
                 Route::Kept => pages::kept(),
                 Route::Birthday => pages::birthday(),

@@ -5,9 +5,10 @@ use nsh_core::prelude::*;
 use super::{Place, list, prompt};
 use crate::{
     moments,
-    pages::{account::me, moments::faces},
+    pages::{account::me, moments::faces, snaps::entry},
     people,
     posts::{self, Of},
+    snaps,
     ui,
 };
 
@@ -27,11 +28,14 @@ pub(crate) fn feed() -> impl IntoElement {
             if let Err(problem) = moments::refresh().await {
                 log::warn!("the moments are not known: {problem:?}");
             }
+            if let Err(problem) = snaps::refresh().await {
+                log::warn!("the snaps are not known: {problem:?}");
+            }
             posts::refresh(&Of::Friends).await
         });
     };
     load();
     let empty = || "Chưa có bài đăng nào. Đăng bài đầu tiên, hoặc kết bạn để thấy bài của họ.";
-    let page = ui::grouped_tab(view().child(faces()).child(prompt()).child(list(Of::Friends, Place::Feed, loading, error, empty)));
+    let page = ui::grouped_tab(view().child(faces()).child(entry()).child(prompt()).child(list(Of::Friends, Place::Feed, loading, error, empty)));
     ui::pulled(page, loading, load)
 }

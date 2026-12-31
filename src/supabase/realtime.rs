@@ -32,6 +32,8 @@ pub(crate) enum Event {
     Typing { conversation: String, user: String },
     /// Something about this call changed; the server says what.
     Call(String),
+    /// Friends sent pictures, or the user's own changed.
+    Snaps,
     /// The connection is gone; another attempt follows.
     Lost,
 }
@@ -148,6 +150,7 @@ async fn listen(
                     Incoming::Changed => Event::Changed,
                     Incoming::Typing { conversation, user } => Event::Typing { conversation, user },
                     Incoming::Call(id) => Event::Call(id),
+                    Incoming::Snaps => Event::Snaps,
                     Incoming::PersonalDown => {
                         personal_down = true;
                         continue;
@@ -246,6 +249,7 @@ enum Incoming {
     Changed,
     Typing { conversation: String, user: String },
     Call(String),
+    Snaps,
     /// The user's own topic is not being heard.
     PersonalDown,
     Failed(String),
@@ -309,6 +313,7 @@ fn parse_personal(message: &Value, payload: &Value, ok: bool) -> Incoming {
         "broadcast" if payload["event"] == "call" => payload["payload"]["call_id"]
             .as_str()
             .map_or(Incoming::Other, |id| Incoming::Call(id.to_owned())),
+        "broadcast" if payload["event"] == "snap" => Incoming::Snaps,
         "phx_reply" if message["ref"] == "personal" && !ok => {
             log::warn!("realtime: own topic refused: {}", payload["response"]);
             Incoming::PersonalDown

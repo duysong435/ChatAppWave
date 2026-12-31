@@ -11,7 +11,7 @@ use nsh_core::{prelude::*, storage::Storage, time::unix_ms};
 
 use crate::{
     about, birthdays, call, chat, chat_head, gallery, google, hidden, labels, lock, moments, nav, people, posts, push, quick,
-    quiet, stars,
+    quiet, snaps, stars,
     supabase::{
         ApiError,
         auth::{self, Entry, Session},
@@ -246,6 +246,7 @@ fn clear(token: Option<String>) {
         labels::reset();
         birthdays::reset();
         moments::reset();
+        snaps::reset();
         quick::reset();
         stars::reset();
         hidden::reset();

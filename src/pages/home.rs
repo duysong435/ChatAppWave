@@ -12,7 +12,7 @@ use super::{account, chats, chats::listed, edit_button, feed, friends};
 use crate::{
     icons, labels,
     nav::{self, Route},
-    people,
+    people, snaps,
     supabase::strangers::Request,
     ui,
 };
@@ -68,7 +68,8 @@ impl Tab {
         let count = match self {
             Self::Chats => unread(),
             Self::Friends => i64::try_from(people::requests()).unwrap_or(i64::MAX),
-            Self::Feed | Self::Account => 0,
+            Self::Feed => i64::try_from(snaps::unseen()).unwrap_or(i64::MAX),
+            Self::Account => 0,
         };
         match count {
             ..=0 => None,

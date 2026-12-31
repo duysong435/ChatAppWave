@@ -72,6 +72,7 @@ public final class Sounds {
         tidy(context, MESSAGES);
         tidy(context, CALLS);
         Requests.channel(context);
+        Snaps.channel(context);
     }
 
     /**

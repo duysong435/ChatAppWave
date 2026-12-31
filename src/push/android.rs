@@ -168,7 +168,7 @@ fn manager<'a>(env: &mut JNIEnv<'a>) -> JniResult<JObject<'a>> {
     .l()
 }
 
-/// Those of messages, calls and friend requests, before the first one comes.
+/// Those of messages, calls, friend requests and snaps, before the first one comes.
 fn create_channels(env: &mut JNIEnv<'_>) -> JniResult<()> {
     let sounds = class(env, "com.chatwave.app.Sounds")?;
     let context = context();

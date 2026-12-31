@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The latest picture a friend sent: SnapWidget.java fills it in. Its corners are cut in the picture itself, as
+     Android before 12 cuts none. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/snap_empty">
+
+    <ImageView
+        android:id="@+id/snap_picture"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="fitCenter"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/snap_empty"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:gravity="center"
+        android:padding="12dp"
+        android:text="Ảnh bạn bè gửi sẽ hiện ở đây"
+        android:textColor="#FFFFFFFF"
+        android:textSize="14sp" />
+
+</FrameLayout>

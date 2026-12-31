@@ -107,6 +107,12 @@ pub(crate) enum Route {
     /// Who saw a moment of the user's, by its id.
     MomentViewers(String),
     WriteMoment,
+    /// The pictures friends send on the spot.
+    Snaps,
+    /// Taking one of them.
+    TakeSnap,
+    /// Who saw one of the user's, by its id.
+    SnapViewers(String),
     /// What files take on the device.
     Kept,
     /// Choosing the user's birthday.
@@ -151,6 +157,9 @@ impl Route {
             | Self::Moments(_)
             | Self::MomentViewers(_)
             | Self::WriteMoment
+            | Self::Snaps
+            | Self::TakeSnap
+            | Self::SnapViewers(_)
             | Self::Kept
             | Self::Birthday
             | Self::QuickMessages

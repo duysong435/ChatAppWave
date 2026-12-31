@@ -73,6 +73,7 @@ pub(crate) const QR_CODE_FILL: &str = include_str!("icons/qr-code-fill.svg");
 pub(crate) const SMILEY: &str = include_str!("icons/smiley.svg");
 pub(crate) const SPEAKER_HIGH_FILL: &str = include_str!("icons/speaker-high-fill.svg");
 pub(crate) const STOREFRONT: &str = include_str!("icons/storefront.svg");
+pub(crate) const SQUARES_FOUR: &str = include_str!("icons/squares-four.svg");
 pub(crate) const STAR_FILL: &str = include_str!("icons/star-fill.svg");
 pub(crate) const STOP_FILL: &str = include_str!("icons/stop-fill.svg");
 pub(crate) const TAG_FILL: &str = include_str!("icons/tag-fill.svg");
