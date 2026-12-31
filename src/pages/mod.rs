@@ -56,7 +56,7 @@ pub(crate) use auth::auth;
 pub(crate) use birthday::birthday;
 pub(crate) use cards::{send_person, send_place};
 use chats::chats;
-pub(crate) use details::details;
+pub(crate) use details::{details, members};
 pub(crate) use devices::devices;
 pub(crate) use edit_picture::edit_picture;
 pub(crate) use files::files;

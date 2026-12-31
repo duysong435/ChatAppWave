@@ -104,6 +104,8 @@ pub(crate) enum Route {
     MemberTag(String, String),
     /// What was done in a group.
     GroupLog(String),
+    /// Everybody in this group.
+    Members(String),
     /// The moments of a person, by id.
     Moments(String),
     /// Who saw a moment of the user's, by its id.
@@ -217,7 +219,7 @@ impl Route {
             Self::Picture(_, Origin { conversation: id, .. }) => id.as_ref(),
             Self::EditPicture(_, goes) => goes.conversation(),
             Self::PickFriends(id) | Self::Sounds(id) | Self::Labels(id) | Self::Label(_, id) => id.as_ref(),
-            Self::Room(id) | Self::GroupLog(id) | Self::Pins(id) | Self::SendPlace(id) | Self::SendPerson(id) | Self::HideFirst(id) | Self::Details(id) | Self::Invite(id) | Self::Readers(id, _) | Self::Voters(id, _) | Self::MemberTag(id, _) | Self::Once(id, _) | Self::Reacted(id, _) | Self::Search(id) | Self::NewPoll(id) | Self::Look(id) | Self::Wallpaper(id) => Some(id),
+            Self::Room(id) | Self::GroupLog(id) | Self::Members(id) | Self::Pins(id) | Self::SendPlace(id) | Self::SendPerson(id) | Self::HideFirst(id) | Self::Details(id) | Self::Invite(id) | Self::Readers(id, _) | Self::Voters(id, _) | Self::MemberTag(id, _) | Self::Once(id, _) | Self::Reacted(id, _) | Self::Search(id) | Self::NewPoll(id) | Self::Look(id) | Self::Wallpaper(id) => Some(id),
             Self::Files(id, _) | Self::Forward(id, _) | Self::Schedule(id, _) => Some(id),
         }
     }

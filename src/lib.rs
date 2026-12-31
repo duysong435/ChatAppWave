@@ -161,6 +161,7 @@ fn pages_stack() -> impl IntoElement {
                 Route::SendPerson(conversation) => pages::send_person(conversation),
                 Route::Starred => pages::starred(),
                 Route::GroupLog(id) => pages::group_log(id),
+                Route::Members(id) => pages::members(id),
                 Route::MemberTag(group, user) => pages::member_tag(group, user),
                 Route::Moments(user) => pages::moments(user),
                 Route::MomentViewers(id) => pages::viewers(id),

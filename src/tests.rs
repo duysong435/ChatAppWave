@@ -27,6 +27,7 @@ mod invites;
 mod kept;
 mod labels;
 mod lock;
+mod members;
 mod moments;
 mod nearby;
 mod phone;
@@ -311,6 +312,8 @@ fn the_owner_sees_members_and_can_remove_them() -> Result<(), String> {
     app.wait_for("Khỏe không?")?;
     app.press("role:button[Chi tiết]")?;
     app.wait_for("text:Thành viên (2)")?;
+    assert!(!app.shows("Lan"), "they are on a page of their own");
+    app.press("role:button[Thành viên (2)]")?;
     app.wait_for("text:trưởng nhóm · @toi")?;
     assert_eq!(app.screen().count("role:button[Quản lý]")?, 1);
     Ok(())
@@ -336,10 +339,14 @@ fn a_member_sees_the_group_but_cannot_change_it() -> Result<(), String> {
     app.press("role:button[Chi tiết]")?;
     app.wait_for("Đi biển tháng 7")?;
     app.wait_for("text:Thành viên (2)")?;
-    for hidden in ["Lưu", "Quản lý", "Thêm người", "Giải tán nhóm", "Chọn ảnh nhóm", "Nhắn tin"] {
+    for hidden in ["Lưu", "Link mời", "Quản lý", "Thêm người", "Giải tán nhóm", "Chọn ảnh nhóm", "Nhắn tin"] {
         assert!(!app.shows(hidden), "{hidden}");
     }
-    app.wait_for("role:button[Rời nhóm]")
+    app.wait_for("role:button[Rời nhóm]")?;
+    app.press("role:button[Thành viên (2)]")?;
+    app.wait_for("text:trưởng nhóm · @toi")?;
+    assert_eq!(app.screen().count("role:button[Thêm người]")? + app.screen().count("role:button[Quản lý]")?, 0);
+    Ok(())
 }
 
 #[test]
@@ -355,10 +362,12 @@ fn an_admin_manages_only_ordinary_members() -> Result<(), String> {
     open_group(&mut app)?;
     app.wait_for("text:Nhắn tin")?;
     app.press("role:button[Chi tiết]")?;
+    app.wait_for("Lưu")?;
+    assert!(!app.shows("Giải tán nhóm") && !app.shows("Thành viên được phép"));
+    app.press("role:button[Thành viên (4)]")?;
     app.wait_for("text:phó nhóm · @hoa")?;
     app.wait_for("text:trưởng nhóm · @lan")?;
     assert_eq!(app.screen().count("role:button[Quản lý]")?, 1);
-    assert!(app.shows("Lưu") && !app.shows("Giải tán nhóm") && !app.shows("Thành viên được phép"));
     Ok(())
 }
 
@@ -375,9 +384,11 @@ fn the_owner_changes_the_rules_and_a_refusal_is_explained() -> Result<(), String
     open_group(&mut app)?;
     app.press("role:button[Chi tiết]")?;
     app.wait_for("Thành viên được phép")?;
+    app.press("role:button[Thành viên (2)]")?;
     choose(&mut app, "Chọn làm phó nhóm");
     app.press("role:button[Quản lý]")?;
     app.wait_for("Chỉ trưởng nhóm làm được việc này.")?;
+    app.back()?;
     app.press("role:switch[Thêm người]")?;
     app.wait_for("Trưởng nhóm chưa cho thành viên làm việc này.")
 }
@@ -389,7 +400,8 @@ fn the_owner_lets_one_member_edit_the_group() -> Result<(), String> {
     let mut app = launch_against(Os::Android, signed_in(), network.clone(), None);
     open_group(&mut app)?;
     app.press("role:button[Chi tiết]")?;
-    app.wait_for("Muốn khác cho một người, bấm Quản lý cạnh tên người đó.")?;
+    app.wait_for("Muốn khác cho một người, mở Thành viên rồi bấm Quản lý cạnh tên người đó.")?;
+    app.press("role:button[Thành viên (2)]")?;
     choose(&mut app, "Cho sửa nhóm");
     app.press("role:button[Quản lý]")?;
     app.settle();
@@ -425,12 +437,16 @@ fn a_members_own_rights_come_before_the_rules() -> Result<(), String> {
     ]);
     open_group(&mut app)?;
     app.press("role:button[Chi tiết]")?;
+    app.wait_for("Lưu")?;
+    assert!(!app.shows("Link mời"));
+    app.press("role:button[Thành viên (3)]")?;
     app.wait_for("text:bạn · @toi")?;
     app.wait_for("text:Không được thêm người · Được sửa nhóm")?;
     // As the rules say: nothing to tell.
     app.wait_for("text:@minh")?;
     assert!(!app.shows("text:Được thêm người") && !app.shows("text:Không được sửa nhóm"));
-    assert!(app.shows("Lưu") && !app.shows("role:button[Thêm người]") && !app.shows("Quản lý"));
+    assert_eq!(app.screen().count("role:button[Thêm người]")?, 0);
+    assert!(!app.shows("Quản lý"));
     Ok(())
 }
 
@@ -1807,6 +1823,7 @@ fn members_go_by_their_nicknames() -> Result<(), String> {
     open_group(&mut app)?;
     app.wait_for("text:Bé Lan")?;
     app.press("role:button[Chi tiết]")?;
+    app.press("role:button[Thành viên (2)]")?;
     app.wait_for("text:Bé Lan")
 }
 

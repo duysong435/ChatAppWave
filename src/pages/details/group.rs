@@ -1,20 +1,20 @@
 //! A group: its picture, name and description, its people and its rules.
 
-use nsh_base::{alert_dialog, theme};
+use nsh_base::{button, theme};
 use nsh_core::{
     geometry::DevicePixels,
     picker::{PickRequest, PickedFile},
     prelude::*,
 };
 
-use super::Status;
+use super::{Status, members::count};
 use crate::{
-    chat,
+    chat, icons,
     nav::{self, Route},
-    people, session,
+    session,
     supabase::{
         ApiError,
-        db::{self, Conversation, Member, Rights, Rules},
+        db::{self, Conversation, Rules},
         storage::{self, Bucket},
     },
     ui,
@@ -22,10 +22,7 @@ use crate::{
 
 /// The longer side of a group's picture.
 const PICTURE_SIZE: i32 = 512;
-/// Where the names of the members start: after a picture.
-const NAME_LEFT: f32 = ui::FACE + 12.0;
 
-/// `settings` come before the people, who may be many.
 pub(super) fn group(conversation: Conversation, settings: View, status: Status) -> View {
     let Status { busy, error } = status;
     let id = SharedString::from(conversation.id.clone());
@@ -40,45 +37,19 @@ pub(super) fn group(conversation: Conversation, settings: View, status: Status) 
         let id = id.clone();
         ui::attempt(busy, error, async move { chat::refresh_members(&id).await });
     }
-    let add = {
-        let id = id.clone();
-        move || nav::push(Route::PickFriends(Some(id.to_string())))
-    };
     let leave = {
         let id = id.clone();
         move || remove(id.clone(), session::user_id(), "Rời nhóm này?", "Rời nhóm", status)
     };
-    let invite = id.clone();
     let leads = computed(move || of.with(|of| of.as_ref().is_some_and(Conversation::leads)));
-    let (count, list, row, rules, end) = (id.clone(), id.clone(), id.clone(), id.clone(), id.clone());
+    let (people, rules, end) = (id.clone(), id.clone(), id.clone());
     let (slow, log) = (id.clone(), id.clone());
     view()
         .gap_3()
         .child(ui::error_line(error))
         .child(ui::card().p_4().child(about(id, &conversation, of, status)))
+        .child(ways(people, can_add))
         .child(settings)
-        .child(ui::section(move || format!("Thành viên ({})", chat::members(&count).len())))
-        .child(ui::card().px_4().py_2().child(each(
-            move || {
-                let mut members = chat::members(&list);
-                members.sort_by_key(|member| (!member.is_owner, !member.is_admin));
-                members
-            },
-            |member: &Member| {
-                (member.profile.id.clone(), member.is_owner, member.is_admin, member.rights, member.tag.clone())
-            },
-            move |member, _| member_row(row.clone(), member.get_untracked(), of, status),
-        ))
-        .child(when(can_add, move || {
-            let id = invite.clone();
-            view()
-                .flex_row()
-                .justify_center()
-                .gap_3()
-                .py_1()
-                .child(ui::text_button("Thêm người", add.clone()))
-                .child(ui::text_button("Link mời", move || nav::push(Route::Invite(id.to_string()))))
-        })))
         .child(when(is_owner, move || rule_switches(rules.clone(), of, status)))
         .child(when(leads, move || slow_mode(slow.clone(), status)))
         .child(view().items_center().child(ui::text_button("Nhật ký nhóm", move || {
@@ -89,6 +60,34 @@ pub(super) fn group(conversation: Conversation, settings: View, status: Status) 
             let id = end.clone();
             ui::danger_button("Giải tán nhóm", move || !busy.get(), move || dissolve(id.clone(), of, status))
         }))
+}
+
+/// To everybody in the group, and to the link that lets others in.
+fn ways(id: SharedString, can_add: Memo<bool>) -> View {
+    let (all, shown, invite) = (id.clone(), id.clone(), id);
+    ui::card()
+        .px_4()
+        .py_1()
+        .child(way(icons::USERS, move || format!("Thành viên ({})", count(&shown)), move || {
+            nav::push(Route::Members(all.to_string()));
+        }))
+        .child(when(can_add, move || {
+            let id = invite.clone();
+            way(icons::LINK_SIMPLE, || "Link mời".to_owned(), move || nav::push(Route::Invite(id.to_string())))
+        }))
+}
+
+fn way(icon: &'static str, label: impl Fn() -> String + 'static, on_press: impl Fn() + 'static) -> impl IntoElement {
+    button()
+        .on_press(on_press)
+        .flex_row()
+        .items_center()
+        .gap_3()
+        .py_3()
+        .active(|s| s.opacity(0.6))
+        .child(ui::icon(icon, 22.0).text_color(move || theme().muted_foreground))
+        .child(text(label).flex_1().text_size(px(16.0)).text_color(move || theme().card_foreground))
+        .child(ui::icon(icons::CARET_RIGHT, 16.0).text_color(move || theme().muted_foreground))
 }
 
 /// The picture, name and description, to change for those who may.
@@ -240,7 +239,7 @@ fn rule_switches(id: SharedString, of: Memo<Option<Conversation>>, status: Statu
             .child(rule("Nhắn tin", |rules| rules.members_write, |rules, on| rules.members_write = on))
             .child(rule("Sửa thông tin, ghim tin", |rules| rules.members_edit, |rules, on| rules.members_edit = on)),
     )
-    .child(ui::hint("Muốn khác cho một người, bấm Quản lý cạnh tên người đó."))
+    .child(ui::hint("Muốn khác cho một người, mở Thành viên rồi bấm Quản lý cạnh tên người đó."))
 }
 
 /// Each choice, in seconds: the database knows no others.
@@ -277,114 +276,8 @@ fn slow_mode(id: SharedString, status: Status) -> impl IntoElement {
         .child(ui::hint("Mỗi thành viên phải chờ chừng ấy giữa hai tin. Trưởng nhóm và phó nhóm không phải chờ."))
 }
 
-/// What an ordinary member may do unlike the others; empty: nothing.
-fn exceptions(rights: Rights, rules: Rules) -> String {
-    let (add, edit) = (rights.add(rules), rights.edit(rules));
-    let mut told = Vec::new();
-    if add != rules.members_add {
-        told.push(if add { "Được thêm người" } else { "Không được thêm người" });
-    }
-    if edit != rules.members_edit {
-        told.push(if edit { "Được sửa nhóm" } else { "Không được sửa nhóm" });
-    }
-    told.join(" · ")
-}
-
-fn member_row(
-    group: SharedString,
-    member: Member,
-    of: Memo<Option<Conversation>>,
-    status: Status,
-) -> impl IntoElement {
-    let me = member.profile.id == session::user_id();
-    let note = match (member.is_owner, member.is_admin, me) {
-        (true, ..) => Some("trưởng nhóm"),
-        (_, true, _) => Some("phó nhóm"),
-        (.., true) => Some("bạn"),
-        _ => None,
-    };
-    let row = ui::person_row(&member.profile, note);
-    let ordinary = !member.is_owner && !member.is_admin;
-    let (rights, tag) = (member.rights, member.tag.clone());
-    let told = computed(move || {
-        let rules = of.with(|of| of.as_ref().map(|of| of.rules));
-        let apart = rules.filter(|_| ordinary).map(|rules| exceptions(rights, rules));
-        let told = [tag.clone(), apart.filter(|apart| !apart.is_empty())];
-        told.into_iter().flatten().collect::<Vec<_>>().join(" · ")
-    });
-    let row = row.child(when(
-        move || {
-            let (owner, admin) = of.with(|of| of.as_ref().map_or((false, false), |of| (of.is_owner, of.is_admin)));
-            !me && (owner || admin && ordinary)
-        },
-        move || {
-            let (group, member) = (group.clone(), member.clone());
-            ui::pill_button("Quản lý", false, move || {
-                // What the owner decides by; others do not set rights.
-                let rules = of.with_untracked(|of| of.as_ref().filter(|of| of.is_owner).map(|of| of.rules));
-                spawn(manage(group.clone(), member.clone(), rules, status));
-            })
-        },
-    ));
-    // Under the row: beside the button there is no room for it.
-    view().child(row).child(when(
-        move || told.with(|told| !told.is_empty()),
-        move || ui::hint(move || told.get()).mt(px(-8.0)).pl(px(NAME_LEFT)).pb_2(),
-    ))
-}
-
-/// What the user can do about a member; the group's rules when they own it.
-async fn manage(group: SharedString, member: Member, rules: Option<Rules>, status: Status) {
-    let Status { busy, error } = status;
-    let user = member.profile.id;
-    let name = untracked(|| people::nickname(&user)).unwrap_or(member.profile.display_name);
-    let admin = member.is_admin;
-    let mut menu = alert_dialog().title(name.clone()).action_sheet();
-    let may = rules.map(|rules| (member.rights.add(rules), member.rights.edit(rules)));
-    if let Some((add, edit)) = may {
-        if !admin {
-            menu = menu
-                .action("add", if add { "Không cho thêm người" } else { "Cho thêm người" })
-                .action("edit", if edit { "Không cho sửa nhóm" } else { "Cho sửa nhóm" });
-        }
-        menu = menu
-            .action("admin", if admin { "Thôi làm phó nhóm" } else { "Chọn làm phó nhóm" })
-            .action("transfer", "Chuyển quyền trưởng nhóm");
-    }
-    menu = menu.action("tag", if member.tag.is_some() { "Sửa nhãn" } else { "Đặt nhãn" });
-    let Ok(answer) = menu.destructive("remove", "Xóa khỏi nhóm").cancel("cancel", "Hủy").show().await else {
-        return;
-    };
-    let set = |rights: Rights| {
-        let (group, user) = (group.clone(), user.clone());
-        ui::attempt(busy, error, async move {
-            db::set_member_rights(&session::token().await?, &group, &user, rights).await?;
-            chat::refresh_members(&group).await
-        });
-    };
-    match answer.action.as_deref() {
-        Some("add") => set(Rights { may_add: may.map(|(add, _)| !add), may_edit: None }),
-        Some("edit") => set(Rights { may_add: None, may_edit: may.map(|(_, edit)| !edit) }),
-        Some("admin") => ui::attempt(busy, error, async move {
-            db::set_group_admin(&session::token().await?, &group, &user, !admin).await?;
-            chat::refresh_members(&group).await
-        }),
-        Some("transfer") => ui::attempt(busy, error, async move {
-            if !ui::confirm(&format!("Chuyển quyền trưởng nhóm cho {name}? Bạn sẽ là phó nhóm."), "Chuyển").await {
-                return Ok(());
-            }
-            db::transfer_group(&session::token().await?, &group, &user).await?;
-            chat::refresh_members(&group).await?;
-            chat::refresh_conversations().await
-        }),
-        Some("tag") => nav::push(Route::MemberTag(group.to_string(), user)),
-        Some("remove") => remove(group, user, "Xóa người này khỏi nhóm?", "Xóa", status),
-        _ => {}
-    }
-}
-
 /// Takes a member out, or the user themselves; asks first.
-fn remove(
+pub(super) fn remove(
     group: SharedString,
     user_id: String,
     question: &'static str,

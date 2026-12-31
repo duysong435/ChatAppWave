@@ -1,6 +1,7 @@
 //! About a conversation: a group, or the other person.
 
 mod group;
+mod members;
 
 use nsh_base::{alert_dialog, button, theme};
 use nsh_core::{element::NavPage, prelude::*};
@@ -15,6 +16,8 @@ use crate::{
     supabase::db::{self, Conversation, FilesOfKind, Kind, Relation},
     ui, wallpaper,
 };
+
+pub(crate) use members::members;
 
 #[derive(Clone, Copy)]
 struct Status {

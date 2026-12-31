@@ -67,6 +67,7 @@ fn the_owner_slows_the_group_and_tags_a_member() -> Result<(), String> {
     app.press("role:button[30 giây]")?;
     app.wait_until("it is slow", SOON, |_| !sent(&network, "set_slow_mode").is_empty())?;
     assert_eq!(sent(&network, "set_slow_mode")[0], serde_json::json!({ "p_conversation_id": "g1", "p_seconds": 30 }));
+    app.press("role:button[Thành viên (2)]")?;
     choose(&mut app, "Đặt nhãn");
     app.press("role:button[Quản lý]")?;
     app.type_text("text:Ví dụ: Kế toán", "Thủ quỹ")?;
