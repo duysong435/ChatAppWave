@@ -3,3 +3,12 @@ target/
 .env
 supabase/.branches/
 supabase/.temp/
+
+# Never to be published: keys, signing, and pictures of real people's screens.
+.env.*
+!.env.example
+*service-account*.json
+*-firebase-adminsdk-*.json
+*.jks
+*.keystore
+/Screenshot_*

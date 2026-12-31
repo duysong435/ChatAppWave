@@ -2,7 +2,7 @@
 
 App chat cho Android viết bằng Rust trên Native Shell (NSH) 0.11.0, server là Supabase. Tên cũ là ChatWave: tên crate, `com.chatwave.app` và `chatwave://` vẫn giữ, đừng đổi.
 
-`README.md` mô tả từng tính năng, giới hạn và quy tắc sản phẩm. Đọc phần liên quan ở đó trước khi sửa một tính năng. File này chỉ ghi những gì cần để sửa code đúng cách.
+`guide/README.md` mô tả từng tính năng, giới hạn và quy tắc sản phẩm. Đọc phần liên quan ở đó trước khi sửa một tính năng. File này chỉ ghi những gì cần để sửa code đúng cách.
 
 ## Nền tảng
 
@@ -80,7 +80,7 @@ Mọi quyền và giới hạn do database giữ (RLS và RPC). Ẩn một nút 
 
 ## Khi làm xong
 
-- Tính năng hoặc quy tắc thay đổi thì cập nhật `README.md`.
+- Tính năng hoặc quy tắc thay đổi thì cập nhật `guide/README.md`. `README.md` (tiếng Việt) và `README.en.md` (tiếng Anh) chỉ giới thiệu dự án: sửa khi bảng tính năng hoặc cách chạy thay đổi, và sửa cả hai.
 - Chỉ commit, push khi người dùng yêu cầu. Commit theo dạng `feat: …`, `fix: …`.
 - Không đưa vào git: `.env`, khóa service account của Firebase, bản sao `message_key`, mật khẩu tài khoản thử.
 - Có thể có phiên AI khác cùng sửa thư mục này: xem `git status` trước, không đụng thay đổi không phải của mình.
