@@ -80,9 +80,13 @@ fn state() -> Signal<State> {
 
 /// Takes up the lock of an earlier run: the app starts locked.
 pub(crate) fn restore() {
-    // One that cannot be read opens with no PIN, only by signing in again.
-    let saved = Storage::get_item(KEY).map(|text| serde_json::from_str::<Saved>(&text).unwrap_or_default());
+    let saved = kept();
     state().set(State { locked: saved.is_some(), saved, left: None });
+}
+
+fn kept() -> Option<Saved> {
+    // One that cannot be read opens with no PIN, only by signing in again.
+    Storage::get_item(KEY).map(|text| serde_json::from_str(&text).unwrap_or_default())
 }
 
 pub(crate) fn reset() {
@@ -111,8 +115,18 @@ pub(crate) fn device_can() -> bool {
     platform::available()
 }
 
-/// Locks after the app was out of sight, while its owner lives.
+/// Locks after the app was out of sight, while its owner lives. Each copy of the
+/// app opens by itself, but they count the wrong PINs together.
 pub(crate) fn run() {
+    Storage::on_change(|change| {
+        if change.key().is_some_and(|key| key != KEY) {
+            return;
+        }
+        match kept() {
+            Some(saved) => state().update(|state| state.saved = Some(saved)),
+            None => state().set(State::default()),
+        }
+    });
     effect(|| {
         let now = lifecycle();
         untracked(|| follow(now, unix_ms()));

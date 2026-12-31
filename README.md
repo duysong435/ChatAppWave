@@ -37,6 +37,15 @@ Lời mời kết bạn cũng có thông báo, kể cả khi app đang mở; b�
 - Android 15 trở lên có thể tắt tiếng thông báo của một app trong 5 giây sau thông báo trước, kể cả cuộc gọi. Vì vậy cuộc gọi đến ngay sau một tin được báo lại một lần khi hết 5 giây (`Ringing.java`). Trong khoảng 1 phút sau tin nhắn, hệ thống có thể cho chuông kêu nhỏ hơn; người dùng tắt được ở Cài đặt → Thông báo của máy.
 - App đang mở thì tin mới không kêu; cuộc gọi đến kêu bằng chuông đã chọn, theo âm lượng chuông và chế độ im lặng của máy.
 
+**Bong bóng chat** (Android 11 trở lên): cuộc trò chuyện có tin mới nổi thành bong bóng trên các app khác; chạm để đọc và trả lời ngay ở đó.
+
+- Người dùng chọn trong cài đặt của Android (Tài khoản → Bong bóng chat mở trang đó): mọi cuộc trò chuyện, chỉ những cuộc đã chọn, hoặc tắt. Mặc định của Android là "đã chọn": chọn bằng nút bong bóng ở góc thông báo.
+- Bong bóng chỉ xuất hiện khi có tin mới. Mở cuộc trò chuyện đó trong app thì bong bóng đóng, vì app xóa thông báo của nó; tin sau lại hiện.
+- Không gọi được trong bong bóng: nút "Mở trong Wave" dẫn sang app. Bật "Ẩn nội dung thông báo" thì không có bong bóng; trò chuyện ẩn cũng vậy, và ẩn một trò chuyện thì bong bóng đang có của nó biến mất. Có khóa ứng dụng thì bong bóng hỏi mã PIN riêng.
+- Bong bóng là bản thứ hai của app chạy trong cùng tiến trình (`ChatHeadActivity.java`, `src/chat_head.rs`), chỉ có một cuộc trò chuyện. Hai bản chung `Storage`, không chung state: chúng theo dõi nhau qua `Storage::on_change` (phiên, khóa, bản nháp), và thay phiên nhau refresh token. Mỗi bản tự gửi tin của mình; bong bóng đóng khi chưa gửi xong thì app gửi nốt.
+- Android chỉ cho bong bóng với thông báo gắn với một cuộc trò chuyện mà nó biết (shortcut), nên nhấn giữ icon Wave cũng thấy các cuộc trò chuyện gần đây. Đăng xuất hoặc bật "Ẩn nội dung thông báo" thì xóa hết.
+- Lựa chọn bong bóng của một cuộc trò chuyện gắn với kênh thông báo: đổi âm tin nhắn thì Android quên những cuộc đã chọn.
+
 Cài cho một project Supabase mới:
 
 1. Edge Function secrets: `FIREBASE_SERVICE_ACCOUNT` (nội dung file khóa service account) và `PUSH_HOOK_SECRET` (chuỗi ngẫu nhiên dài).
@@ -260,6 +269,7 @@ Khóa một tài khoản: dashboard → Authentication → Users → Ban user. G
 | `src/google.rs`, `src/google/` | Đăng nhập bằng Google: mở trình duyệt, nhận link quay về |
 | `src/supabase/factors.rs`, `src/pages/two_step.rs`, `src/pages/enter_code.rs`, `src/pages/proof.rs` | Xác minh hai bước; xác nhận lại đó là chủ tài khoản |
 | `src/push.rs`, `src/push/android.rs` | Đăng ký thiết bị, mở phòng từ thông báo |
+| `src/chat_head.rs`, `src/chat_head/`, `android/java/…/ChatHead*.java` | Bong bóng chat |
 | `src/sounds.rs`, `src/sounds/`, `android/make-sounds.mjs` | Âm thanh tin nhắn và cuộc gọi: lựa chọn, tạo file âm |
 | `supabase/functions/push/` | Gửi thông báo qua Firebase |
 | `android/java/` | Khi app đóng: nhận tin đẩy, đổ chuông, thông báo trả lời được |

@@ -20,6 +20,7 @@ use std::{
 use async_channel::Sender;
 use nsh_core::{
     picker::{PickedFile, PickedStatus},
+    platform::Lifecycle,
     prelude::*,
     time::unix_ms,
 };
@@ -34,7 +35,7 @@ use thread::Thread;
 use words::{EVERYONE, Piece};
 
 use crate::{
-    call, hidden, labels,
+    call, chat_head, hidden, labels,
     look::Look,
     media, nav,
     nearby::Place,
@@ -120,6 +121,9 @@ pub(crate) fn reset() {
     media::clear();
     own::reset();
     shelf::reset();
+    if !chat_head::here() {
+        chat_head::reset();
+    }
 }
 
 // --- Reading ----------------------------------------------------------------
@@ -369,6 +373,7 @@ pub(crate) async fn refresh_conversations() -> Result<(), ApiError> {
     let list = db::conversations(&token).await?;
     if session::signed_in() {
         people::learn_pictures(list.iter().filter_map(|c| Some((c.peer_id.clone()?, c.peer_avatar.clone()))));
+        chat_head::learn(&list);
         let ids: Vec<String> = list.iter().map(|c| c.id.clone()).collect();
         batch(|| {
             let before = chats().with_untracked(|chats| clear::of(chats.conversations.as_deref().unwrap_or_default()));
@@ -1043,8 +1048,17 @@ fn restore() {
     if let Some(list) = cache::list() {
         chats().update(|chats| chats.conversations = Some(list));
     }
-    for unsent in cache::unsent() {
+    resume(cache::unsent());
+}
+
+/// Shows messages that were not sent, and queues those that may be yet.
+fn resume(unsent: Vec<Unsent>) {
+    for unsent in unsent {
         open_thread(&unsent.conversation);
+        // It was sent, and whoever sent it stopped before hearing so.
+        if with_thread(&unsent.conversation, |thread| thread.messages.iter().any(|m| m.id == unsent.id)) {
+            continue;
+        }
         let message = Message {
             id: unsent.id.clone(),
             created_at: unsent.created_at,
@@ -1065,6 +1079,31 @@ fn restore() {
             enqueue(&unsent.conversation, unsent.id);
         }
     }
+}
+
+/// The app sends what bubbles that are gone left: whenever it is in front, and
+/// when one stops, which is after the app opened in its place.
+fn follow_bubbles() {
+    let take = || {
+        untracked(|| {
+            cache::take_from_bubbles(|unsent| {
+                resume(unsent);
+                save_unsent();
+            });
+        });
+    };
+    let stops = chat_head::stops();
+    spawn(async move {
+        while stops.recv().await.is_ok() {
+            take();
+        }
+    });
+    let active = computed(|| lifecycle() == Lifecycle::Active);
+    effect(move || {
+        if active.get() {
+            take();
+        }
+    });
 }
 
 fn learn_names(rows: &[Row]) {
@@ -1120,17 +1159,24 @@ fn receive(row: Row) -> bool {
 
 /// The messages whose files are nowhere but on this device.
 pub(crate) fn unsent_files() -> Vec<String> {
-    cache::unsent().into_iter().map(|unsent| unsent.id).collect()
+    cache::all_unsent().into_iter().map(|unsent| unsent.id).collect()
 }
 
 /// Sends queued messages and follows the server while its owner lives.
 pub(crate) fn run() {
     let (outbox, queued) = async_channel::unbounded::<(String, String)>();
     chats().update(|chats| chats.outbox = Some(outbox));
-    media::run(&unsent_files());
+    let whole = !chat_head::here();
+    if whole {
+        media::trim(&unsent_files());
+    }
+    media::run();
     drafts::run();
     wallpaper::restore();
     restore();
+    if whole {
+        follow_bubbles();
+    }
     expiry::follow();
     clear::run();
     gallery::run();
@@ -1169,7 +1215,7 @@ pub(crate) fn run() {
     spawn(async move {
         // The list shows without waiting for the socket.
         let _ = refresh_all().await;
-        if let Err(error) = delete_lost_files().await {
+        if whole && let Err(error) = delete_lost_files().await {
             log::warn!("files without a message stay: {error:?}");
         }
         let mut pending = VecDeque::new();
@@ -1301,7 +1347,7 @@ async fn refresh_open_members() {
 async fn delete_lost_files() -> Result<(), ApiError> {
     let token = session::token().await?;
     let mut lost = db::lost_files(&token).await?;
-    let unsent: Vec<String> = cache::unsent().into_iter().filter_map(|m| Some(m.attachment?.path)).collect();
+    let unsent: Vec<String> = cache::all_unsent().into_iter().filter_map(|m| Some(m.attachment?.path)).collect();
     lost.retain(|path| !unsent.contains(path));
     if lost.is_empty() {
         return Ok(());

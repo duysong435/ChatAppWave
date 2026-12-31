@@ -5,6 +5,7 @@ mod appearance;
 mod birthdays;
 mod call;
 mod chat;
+mod chat_head;
 mod config;
 mod contacts;
 mod devices;
@@ -52,34 +53,53 @@ fn native(registry: &mut Registry) {
     registry.assets(assets!());
 }
 
-/// The root: the sign-in page, or the signed-in app.
+/// The root: the app, or one conversation of it in a bubble.
 #[component]
 pub fn App() -> impl IntoElement {
-    appearance::restore();
-    session::restore();
-    lock::restore();
-    session::run_farewells();
-    invite::run();
     let content = || {
-        let body = if config::configured() {
-            when(session::signed_in, || signed_in().flex_1())
-                .otherwise(pages::auth)
-                .into_element()
-        } else {
-            not_configured().into_element()
-        };
+        let known = signal(None::<Option<String>>);
+        match chat_head::asked() {
+            Some(asked) => drop(spawn(async move { known.set(Some(asked.await)) })),
+            None => known.set(Some(None)),
+        }
         view()
             .flex_1()
             .bg(move || theme().background)
             .text_color(move || theme().foreground)
-            .child(body)
+            .child(when(move || known.with(Option::is_some), move || copy(known.get_untracked().flatten())))
     };
     app_window().id("main").content(content)
 }
 
-/// Owns the token refresh and the connection: both end at sign-out.
+/// One of the copies of the app that may run: that of the bubble of this
+/// conversation, or the app itself.
+fn copy(conversation: Option<String>) -> View {
+    chat_head::be(conversation);
+    appearance::restore();
+    session::restore();
+    lock::restore();
+    if !chat_head::here() {
+        session::run_farewells();
+        invite::run();
+    }
+    let body = if !config::configured() {
+        not_configured().into_element()
+    } else if chat_head::here() {
+        // One that was left open as the user signed out.
+        let signed_out = || view().p_6().child(ui::hint("Mở Wave để đăng nhập."));
+        when(session::signed_in, || signed_in().flex_1()).otherwise(signed_out).into_element()
+    } else {
+        when(session::signed_in, || signed_in().flex_1()).otherwise(pages::auth).into_element()
+    };
+    view().flex_1().child(body)
+}
+
+/// Owns the token refresh and the connection: both end at sign-out. A bubble
+/// leaves to the app what the device needs only once.
 #[component]
 fn SignedIn() -> impl IntoElement {
+    let whole = !chat_head::here();
+    session::follow();
     session::keep_fresh();
     chat::run();
     people::follow();
@@ -88,18 +108,34 @@ fn SignedIn() -> impl IntoElement {
     preview::run();
     stickers::pictures::run();
     gallery::run();
-    push::run();
     devices::run();
-    call::run();
-    share::run();
     lock::run();
+    call::prepare();
+    if whole {
+        push::run();
+        call::run();
+        share::run();
+        chat_head::follow();
+    }
+    // One of a chat that was hidden meanwhile shows nothing, and goes.
+    let is_hidden = computed(|| chat_head::of().is_some_and(|id| hidden::has(&id)));
+    effect(move || {
+        if is_hidden.get() {
+            chat_head::end();
+        }
+    });
     // Covered is not enough: a screen reader would still read the pages.
-    let pages = view().flex_1().style_when(lock::locked, |s| s.invisible()).child(pages_stack());
-    view().flex_1().child(pages).child(pages::lock_screen()).child(call::screen())
+    let covered = move || lock::locked() || is_hidden.get();
+    let pages = view().flex_1().style_when(covered, |s| s.invisible()).child(pages_stack());
+    view().flex_1().child(pages).child(pages::lock_screen()).child(whole.then(call::screen))
 }
 
 fn pages_stack() -> impl IntoElement {
-    nav_stack().flex_1().child(pages::home()).child(each(
+    let first = match chat_head::of() {
+        Some(conversation) => pages::room(conversation),
+        None => pages::home(),
+    };
+    nav_stack().flex_1().child(first).child(each(
         nav::routes,
         Route::key,
         |route, depth| {

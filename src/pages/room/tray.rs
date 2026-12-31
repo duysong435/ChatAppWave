@@ -176,7 +176,7 @@ pub(super) fn tray(conversation: SharedString, state: Composer) -> impl IntoElem
     // Android's back button, but not from under another page.
     let room = Route::Room(conversation.to_string());
     on_back_press(move || {
-        let here = untracked(nav::routes).last() == Some(&room);
+        let here = nav::is_on_top(&room);
         if here {
             if up.get_untracked() { change() } else { tray.open.set(false) }
         }

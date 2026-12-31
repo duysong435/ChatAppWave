@@ -17,7 +17,7 @@ public final class PushService extends FirebaseMessagingService {
         String type = data.get("type");
         String call = data.get("call_id");
         if (type == null) return;
-        if (type.equals("message") && !inFront()) {
+        if (type.equals("message") && !seen(data.get(Messages.CONVERSATION))) {
             Bundle shown = new Bundle();
             data.forEach(shown::putString);
             Messages.show(this, shown, null);
@@ -25,12 +25,23 @@ public final class PushService extends FirebaseMessagingService {
             Requests.show(this, data.get(Requests.ASKER), message.getNotification());
         } else if (type.equals("call_over") && call != null) {
             Ringing.over(this, call);
-        } else if (type.equals("call") && call != null && !inFront()) {
+        } else if (type.equals("call") && call != null && !rings()) {
             // The one who calls hears whether it rings.
             if (Ringing.start(this, data)) {
                 Server.tell(call, data.get(Ringing.USER), data.get(Ringing.KEY), data.get(Ringing.URL), false);
             }
         }
+    }
+
+    /** Whether the user sees a message come by itself. An open bubble shows those of its own conversation. */
+    private static boolean seen(String conversation) {
+        String head = ChatHead.shown();
+        return head == null ? inFront() : head.equals(conversation);
+    }
+
+    /** Whether the app rings by itself. A bubble does not, but the app may be behind it. */
+    private static boolean rings() {
+        return ChatHead.shown() == null ? inFront() : ChatHead.appSeen();
     }
 
     /** The app, when the user looks at it, shows and rings by itself. */

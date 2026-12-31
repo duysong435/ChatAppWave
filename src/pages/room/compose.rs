@@ -225,7 +225,7 @@ fn write_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
                 // Android's back button closes it first, but not from under a page.
                 let room = Route::Room(conversation.to_string());
                 on_back_press(move || {
-                    let here = untracked(nav::routes).last() == Some(&room);
+                    let here = nav::is_on_top(&room);
                     if here {
                         emoji.set(false);
                     }

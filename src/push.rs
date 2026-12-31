@@ -28,7 +28,7 @@ use std::time::Duration;
 use nsh_core::{notifications::NotificationPermission, prelude::*, storage::Storage};
 
 use crate::{
-    call, chat,
+    call, chat, chat_head,
     nav::{self, Route},
     session,
     supabase::{ApiError, db},
@@ -68,8 +68,12 @@ pub(crate) fn hides() -> bool {
 pub(crate) fn set_hides(on: bool) {
     if !on {
         Storage::remove_item(HIDES);
-    } else if Storage::set_item(HIDES, "1").is_err() {
-        log::error!("push: the setting could not be kept");
+    } else {
+        if Storage::set_item(HIDES, "1").is_err() {
+            log::error!("push: the setting could not be kept");
+        }
+        // The system knows the conversations by name.
+        chat_head::reset();
     }
     global::<Hides>().set(Hides(Some(on)));
 }
@@ -157,8 +161,12 @@ pub(crate) async fn open(pressed: Pressed) {
 }
 
 /// The user sees a conversation, a call that rings or the request of this
-/// person: its notification goes.
+/// person: its notification goes, and with it the bubble. An open bubble has no
+/// notification that shows.
 pub(crate) fn dismiss(id: &str) {
+    if chat_head::here() {
+        return;
+    }
     platform::dismiss(id);
 }
 

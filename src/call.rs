@@ -20,7 +20,7 @@ pub(crate) use screen::ORIGIN;
 pub(crate) use screen::screen;
 
 use crate::{
-    push, session,
+    chat_head, push, session,
     supabase::{ApiError, db, db::GroupCall},
 };
 
@@ -107,6 +107,16 @@ pub(crate) fn keep_awake(on: bool) {
     state().update(|state| state.awake = on);
 }
 
+/// Gets the window ready for a page with a camera, that of a call or of a round
+/// video. A bubble has a window of its own, and may run without the app.
+pub(crate) fn prepare() {
+    spawn(system::allow_media());
+    let awake = computed(|| current().is_some() || state().with(|state| state.awake));
+    effect(move || {
+        spawn(system::keep_awake(awake.get()));
+    });
+}
+
 /// Whether there is a call, or one answered outside the app is about to show.
 pub(crate) fn busy() -> bool {
     state().with(|state| state.call.is_some() || state.answers.is_some())
@@ -120,8 +130,12 @@ fn set_phase(id: &str, phase: Phase) {
     });
 }
 
-/// Calls the other person of a chat of two.
+/// Calls the other person of a chat of two. A bubble has no place for a call: it
+/// leads to the app.
 pub(crate) fn start(conversation: &str, name: &str, peer: Option<String>, video: bool) {
+    if chat_head::here() {
+        return chat_head::open_app(conversation);
+    }
     if state().with_untracked(|state| state.call.is_some()) {
         return;
     }
@@ -309,12 +323,7 @@ pub(crate) fn run() {
             }
         }
     });
-    spawn(system::allow_media());
     let on = computed(|| current().is_some());
-    let awake = computed(move || on.get() || state().with(|state| state.awake));
-    effect(move || {
-        spawn(system::keep_awake(awake.get()));
-    });
     let was = Cell::new(false);
     effect(move || {
         let on = on.get();

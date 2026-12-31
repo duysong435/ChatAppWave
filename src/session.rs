@@ -1,13 +1,17 @@
 //! Who is signed in. Only [`keep_fresh`] refreshes tokens: a refresh token
-//! works once, so two refreshes at the same time would end the session.
+//! works once, so two refreshes at the same time would end the session. The
+//! bubbles have the session too ([`follow`]), and refresh it in turn.
 
-use std::time::Duration;
+use std::{
+    sync::atomic::{AtomicBool, Ordering},
+    time::Duration,
+};
 
 use nsh_core::{prelude::*, storage::Storage, time::unix_ms};
 
 use crate::{
-    about, birthdays, call, chat, gallery, google, hidden, labels, lock, moments, nav, people, posts, push, quick, quiet,
-    stars,
+    about, birthdays, call, chat, chat_head, gallery, google, hidden, labels, lock, moments, nav, people, posts, push, quick,
+    quiet, stars,
     supabase::{
         ApiError,
         auth::{self, Entry, Session},
@@ -41,8 +45,37 @@ fn state() -> Signal<State> {
 
 /// Takes up the session saved by an earlier run.
 pub(crate) fn restore() {
-    let saved = Storage::get_item(KEY).and_then(|text| serde_json::from_str(&text).ok());
-    state().set(State(saved));
+    state().set(State(saved()));
+}
+
+/// The session as the device has it: what this copy of the app or another saved.
+fn saved() -> Option<Session> {
+    Storage::get_item(KEY).and_then(|text| serde_json::from_str(&text).ok())
+}
+
+/// Whether the device still has a session: another copy of the app may have
+/// ended it a moment ago.
+pub(crate) fn kept() -> bool {
+    Storage::get_item(KEY).is_some()
+}
+
+/// Takes over what other copies of the app do with the session, while its owner
+/// lives.
+pub(crate) fn follow() {
+    Storage::on_change(|change| {
+        if change.key().is_some_and(|key| key != KEY) {
+            return;
+        }
+        match saved() {
+            Some(session) if session.user_id == untracked(user_id) => state().set(State(Some(session))),
+            // What was kept is not this account's any more, and not a bubble's to remove.
+            _ if chat_head::here() => {
+                state().set(State(None));
+                chat_head::end();
+            }
+            _ => clear(None),
+        }
+    });
 }
 
 pub(crate) fn signed_in() -> bool {
@@ -218,6 +251,9 @@ fn clear(token: Option<String>) {
         hidden::reset();
         gallery::reset();
     });
+    if chat_head::here() {
+        chat_head::end();
+    }
 }
 
 fn say_goodbye(farewell: Farewell) {
@@ -237,6 +273,24 @@ fn save(session: &Session) {
     }
 }
 
+/// Whether a copy of the app refreshes the tokens now.
+static REFRESHING: AtomicBool = AtomicBool::new(false);
+
+/// The turn to refresh them, until dropped.
+struct Turn;
+
+impl Turn {
+    fn take() -> Option<Self> {
+        (!REFRESHING.swap(true, Ordering::AcqRel)).then_some(Self)
+    }
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        REFRESHING.store(false, Ordering::Release);
+    }
+}
+
 /// Replaces the tokens before they end, as long as its owner lives.
 pub(crate) fn keep_fresh() {
     spawn(async move {
@@ -246,6 +300,19 @@ pub(crate) fn keep_fresh() {
                 return;
             };
             if session.expires_at_ms - MARGIN_MS <= unix_ms() {
+                let Some(_turn) = Turn::take() else {
+                    timer(Duration::from_millis(200)).await;
+                    continue;
+                };
+                // Another copy of the app may just have done it.
+                match saved() {
+                    Some(newer) if newer.user_id == session.user_id && newer.expires_at_ms > session.expires_at_ms => {
+                        state().set(State(Some(newer)));
+                        continue;
+                    }
+                    None if chat_head::here() => return,
+                    _ => {}
+                }
                 let result = auth::refresh(&session.refresh_token).await;
                 // Replaced meanwhile, by entering the password again.
                 if state().with_untracked(|state| state.0.as_ref() != Some(&session)) {

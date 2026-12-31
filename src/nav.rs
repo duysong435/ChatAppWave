@@ -1,9 +1,10 @@
-//! The pages open over the tabs, bottom to top.
+//! The pages open over the tabs, bottom to top; in a bubble, over its
+//! conversation.
 
 use nsh_core::prelude::*;
 
 use crate::{
-    hidden,
+    chat_head, hidden,
     stickers::Pack,
     supabase::db::{Attachment, Kind},
 };
@@ -180,6 +181,16 @@ pub(crate) fn routes() -> Vec<Route> {
     state().with(|routes| routes.0.clone())
 }
 
+/// Whether this is the page under all others: the conversation of a bubble.
+fn is_first(route: &Route) -> bool {
+    matches!(route, Route::Room(id) if chat_head::of().as_ref() == Some(id))
+}
+
+/// Whether no page covers this one (not tracked).
+pub(crate) fn is_on_top(route: &Route) -> bool {
+    state().with_untracked(|routes| routes.0.last().map_or_else(|| is_first(route), |top| top == route))
+}
+
 /// A page of a hidden conversation is behind its PIN.
 fn behind_pin(route: Route) -> Route {
     match route.conversation().filter(|of| untracked(|| hidden::shut(of))) {
@@ -190,6 +201,9 @@ fn behind_pin(route: Route) -> Route {
 
 /// Opens a page; a second tap opens nothing more.
 pub(crate) fn push(route: Route) {
+    if is_first(&route) {
+        return truncate(0);
+    }
     let route = behind_pin(route);
     state().update(|routes| {
         if !routes.0.iter().any(|open| open.key() == route.key()) {
@@ -210,6 +224,9 @@ pub(crate) fn open_room(conversation: &str) {
 
 /// Shows `route` directly over the tabs.
 pub(crate) fn replace_all(route: Route) {
+    if is_first(&route) {
+        return truncate(0);
+    }
     let route = behind_pin(route);
     state().update(|routes| routes.0 = vec![route]);
 }
@@ -241,6 +258,9 @@ pub(crate) fn pop() {
 
 /// Closes this page, if it is open.
 pub(crate) fn close(route: &Route) {
+    if is_first(route) {
+        return chat_head::end();
+    }
     if state().with_untracked(|routes| routes.0.contains(route)) {
         state().update(|routes| routes.0.retain(|open| open != route));
     }
@@ -253,6 +273,9 @@ pub(crate) fn truncate(depth: usize) {
 
 /// Closes the pages of conversations the user is no longer in.
 pub(crate) fn keep_conversations(ids: &[String]) {
+    if chat_head::of().is_some_and(|id| !ids.contains(&id)) {
+        chat_head::end();
+    }
     leave(|id| !ids.iter().any(|kept| kept == id));
 }
 

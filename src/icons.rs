@@ -6,6 +6,7 @@
 pub(crate) const ADDRESS_BOOK_FILL: &str = include_str!("icons/address-book-fill.svg");
 pub(crate) const ALARM: &str = include_str!("icons/alarm.svg");
 pub(crate) const ARROW_BEND_UP_RIGHT: &str = include_str!("icons/arrow-bend-up-right.svg");
+pub(crate) const ARROW_SQUARE_OUT: &str = include_str!("icons/arrow-square-out.svg");
 pub(crate) const BELL_FILL: &str = include_str!("icons/bell-fill.svg");
 pub(crate) const BELL_SLASH: &str = include_str!("icons/bell-slash.svg");
 pub(crate) const BOOKMARK_SIMPLE_FILL: &str = include_str!("icons/bookmark-simple-fill.svg");
@@ -18,6 +19,7 @@ pub(crate) const CHAT_CIRCLE: &str = include_str!("icons/chat-circle.svg");
 pub(crate) const CHAT_CIRCLE_DOTS: &str = include_str!("icons/chat-circle-dots.svg");
 pub(crate) const CHAT_CIRCLE_DOTS_FILL: &str = include_str!("icons/chat-circle-dots-fill.svg");
 pub(crate) const CHAT_CIRCLE_FILL: &str = include_str!("icons/chat-circle-fill.svg");
+pub(crate) const CHATS_CIRCLE_FILL: &str = include_str!("icons/chats-circle-fill.svg");
 pub(crate) const CHECK: &str = include_str!("icons/check.svg");
 pub(crate) const CHECK_CIRCLE_FILL: &str = include_str!("icons/check-circle-fill.svg");
 pub(crate) const CHECKS: &str = include_str!("icons/checks.svg");

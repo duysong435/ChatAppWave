@@ -16,7 +16,7 @@ use nsh_core::{
 };
 
 use crate::{
-    appearance, chat, icons, lock,
+    appearance, chat, chat_head, icons, lock,
     nav::{self, Route},
     people, quiet, session,
     sounds::{self as chosen_sounds, Kind},
@@ -130,7 +130,7 @@ pub(super) fn account() -> impl IntoElement {
                         || nav::push(Route::Devices),
                     )),
             )
-            .child(ui::card().child(notifications(error)).child(chosen_sounds::AVAILABLE.then(|| {
+            .child(ui::card().child(notifications(error)).child(bubbles()).child(chosen_sounds::AVAILABLE.then(|| {
                 ui::setting(
                     icons::SPEAKER_HIGH_FILL,
                     ui::tile::ORANGE,
@@ -215,6 +215,25 @@ fn notifications(error: Signal<Option<&'static str>>) -> impl IntoElement {
                     }
                 });
             })
+        },
+    )
+}
+
+/// Which conversations float over other apps; the system's settings have the
+/// choice. Nothing where the phone has no bubbles.
+fn bubbles() -> impl IntoElement {
+    let setting = signal(chat_head::setting());
+    // Again when the user comes back from there.
+    effect(move || {
+        if lifecycle() == Lifecycle::Active {
+            setting.set(chat_head::setting());
+        }
+    });
+    let note = move || setting.get().map(|setting| setting.label().to_owned()).unwrap_or_default();
+    when(
+        move || setting.with(Option::is_some),
+        move || {
+            ui::setting(icons::CHATS_CIRCLE_FILL, ui::tile::GREEN, "Bong bóng chat", note, chat_head::open_settings)
         },
     )
 }

@@ -27,7 +27,7 @@ use super::{clear, strangers};
 use crate::{
     call,
     chat::{self, Album, Delivery, Message},
-    icons, labels,
+    chat_head, icons, labels,
     look::Look,
     nav::{self, Route},
     people::{self, Change},
@@ -68,6 +68,10 @@ struct Shared {
 }
 
 pub(crate) fn room(conversation: String) -> NavPage {
+    // Calls are the app's, which a bubble leads to instead.
+    let floats = chat_head::here();
+    // What a bubble is about has no page before it.
+    let is_first = chat_head::of().as_ref() == Some(&conversation);
     let id: SharedString = conversation.into();
     let draft = signal(untracked(|| chat::draft(&id)));
     let editing = signal(None::<Editing>);
@@ -252,7 +256,8 @@ pub(crate) fn room(conversation: String) -> NavPage {
     let can_call_group = {
         let id = id.clone();
         computed(move || {
-            chat::conversation(&id).is_some_and(|c| c.is_group && c.member_count > 1 && c.can_write())
+            !floats
+                && chat::conversation(&id).is_some_and(|c| c.is_group && c.member_count > 1 && c.can_write())
                 && call::ongoing(&id).is_none()
         })
     };
@@ -300,7 +305,14 @@ pub(crate) fn room(conversation: String) -> NavPage {
             view()
                 .flex_row()
                 .items_center()
-                .child(when(move || peer.get().is_some() && !blocked.get(), move || {
+                .child(floats.then(|| {
+                    let id = id.clone();
+                    ui::icon_button(icons::ARROW_SQUARE_OUT, "Mở trong Wave", move || {
+                        dismiss_keyboard();
+                        chat_head::open_app(&id);
+                    })
+                }))
+                .child(when(move || !floats && peer.get().is_some() && !blocked.get(), move || {
                     view()
                         .flex_row()
                         .gap_1()
@@ -363,7 +375,7 @@ pub(crate) fn room(conversation: String) -> NavPage {
             s.bg(look.get().page()).text_color(theme().foreground).tint_color(look.get().strong())
         })
         .title(title)
-        .header(ui::header_of(heading(), true).bg(move || look.get().page()).child(details()))
+        .header(ui::header_of(heading(), !is_first).bg(move || look.get().page()).child(details()))
         .header_title(heading())
         .header_right(details())
         .child(

@@ -297,10 +297,8 @@ pub(crate) async fn open(attachment: &Attachment) -> Result<(), ApiError> {
     Ok(())
 }
 
-/// Fetches files and plays voice messages while its owner lives. `unsent`
-/// are the messages whose files are nowhere else.
-pub(crate) fn run(unsent: &[String]) {
-    trim(unsent);
+/// Fetches files and plays voice messages while its owner lives.
+pub(crate) fn run() {
     let (sender, wanted) = async_channel::unbounded::<Attachment>();
     files().update(|files| files.wanted = Some(sender));
     for _ in 0..FETCHERS {
@@ -336,7 +334,8 @@ async fn fetch_one(attachment: &Attachment) {
 }
 
 /// Removes the oldest files over the limit, and what a stop left halfway.
-fn trim(unsent: &[String]) {
+/// `unsent` are the messages whose files are nowhere else.
+pub(crate) fn trim(unsent: &[String]) {
     let Some(entries) = folder().and_then(|folder| fs::read_dir(folder).ok()) else {
         return;
     };

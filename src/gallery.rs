@@ -16,7 +16,10 @@ use std::{collections::HashMap, fs, path::PathBuf, rc::Rc};
 use async_channel::Sender;
 use nsh_core::{platform::Lifecycle, prelude::*};
 
-use crate::media::{self, on_thread};
+use crate::{
+    chat_head,
+    media::{self, on_thread},
+};
 
 /// Small pictures made at the same time.
 const MAKERS: usize = 3;
@@ -155,8 +158,11 @@ pub(crate) async fn copy(item: Item, to: PathBuf) -> Option<Copied> {
 /// Makes the small pictures while its owner lives, and follows what the user
 /// does in other apps.
 pub(crate) fn run() {
-    // What an earlier run left may be of pictures that are gone.
-    remove_files();
+    // What an earlier run left may be of pictures that are gone. Another copy of
+    // the app may show them now.
+    if chat_head::is_alone() {
+        remove_files();
+    }
     let (sender, wanted) = async_channel::unbounded();
     gallery().set(Gallery { wanted: Some(sender), ..Gallery::default() });
     for _ in 0..MAKERS {

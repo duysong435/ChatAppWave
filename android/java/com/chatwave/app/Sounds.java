@@ -167,6 +167,9 @@ public final class Sounds {
         }
         NotificationManager manager = manager(context);
         for (NotificationChannel other : manager.getNotificationChannels()) {
+            // The system's own, with what the user set for one conversation, such as its bubble.
+            String parent = parent(other);
+            if (parent != null && parent.startsWith(kind + "_") && used.containsKey(parent.substring(kind.length() + 1))) continue;
             // The plain name is that of a version that had one sound.
             boolean old = other.getId().equals(kind)
                     || other.getId().startsWith(kind + "_") && !used.containsKey(other.getId().substring(kind.length() + 1));
@@ -196,6 +199,7 @@ public final class Sounds {
         NotificationChannel before = null;
         String all = kind + "_" + kept(context).getString(kind, FIRST);
         for (NotificationChannel other : manager.getNotificationChannels()) {
+            if (parent(other) != null) continue;
             boolean same = other.getId().equals(kind) || other.getId().startsWith(kind + "_");
             if (same && (before == null || other.getId().equals(all))) before = other;
         }
@@ -210,6 +214,11 @@ public final class Sounds {
         }
         share(context, sound);
         manager.createNotificationChannel(channel);
+    }
+
+    /** The channel this one was made from for a single conversation; null for others. */
+    private static String parent(NotificationChannel channel) {
+        return Build.VERSION.SDK_INT >= 30 && channel.getConversationId() != null ? channel.getParentChannelId() : null;
     }
 
     /** What the system's settings call a channel; without a label: the one of all conversations. */

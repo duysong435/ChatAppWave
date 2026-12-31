@@ -5,6 +5,7 @@
 use nsh_core::{platform::Lifecycle, prelude::*, storage::Storage, time::unix_ms};
 
 use crate::{
+    chat_head,
     nav::{self, Route},
     session,
     supabase::{
@@ -116,6 +117,10 @@ fn change(with: impl FnOnce(&mut Hidden)) {
     with(&mut known);
     if let Ok(text) = serde_json::to_string(&known) {
         let _ = Storage::set_item(KEY, &text);
+    }
+    // The system has them by name, and may show them over other apps.
+    for chat in known.chats.iter().filter(|chat| !before.chats.contains(chat)) {
+        chat_head::hide(chat);
     }
     if known != before {
         state().update(|state| state.known = known);

@@ -39,9 +39,7 @@ final class Messages {
         if (id == null || conversation == null) return;
 
         int number = conversation.hashCode();
-        Intent app = context.getPackageManager().getLaunchIntentForPackage(context.getPackageName())
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                .putExtra(CONVERSATION, conversation);
+        Intent app = ChatHead.app(context, conversation);
         int flags = PendingIntent.FLAG_UPDATE_CURRENT;
         String body = unsent == null ? message.getString(BODY) : "Chưa gửi được: " + unsent;
         Bundle extras = new Bundle();
@@ -68,6 +66,7 @@ final class Messages {
             builder.addAction(new Notification.Action.Builder(null, "Đã đọc", PendingIntent.getBroadcast(
                             context, number, to(context, READ, message), flags | PendingIntent.FLAG_IMMUTABLE))
                     .build());
+            ChatHead.dress(context, builder, conversation, message.getString(TITLE), body);
         }
         // One per conversation, as the server names those that Firebase shows.
         manager(context).notify(conversation, 0, builder.build());
@@ -76,7 +75,7 @@ final class Messages {
 
     /**
      * Takes away the notification of a message that was answered, not that of a
-     * newer one in its place. Waits a moment: not for the main thread.
+     * newer one in its place. A bubble stays, without it. Waits a moment: not for the main thread.
      */
     static void dismiss(Context context, String conversation, String message) {
         Notification answered = shown(context, conversation, message);
@@ -85,6 +84,10 @@ final class Messages {
         // until its app has posted it again.
         answered.flags &= ~KEPT_BY_REPLY;
         answered.flags |= Notification.FLAG_ONLY_ALERT_ONCE;
+        if (ChatHead.isBubble(answered)) {
+            manager(context).notify(conversation, 0, ChatHead.onlyBubble(context, answered));
+            return;
+        }
         manager(context).notify(conversation, 0, answered);
         SystemClock.sleep(300);
         if (shown(context, conversation, message) != null) manager(context).cancel(conversation, 0);

@@ -2,7 +2,7 @@
 
 use std::{collections::HashMap, time::Duration};
 
-use nsh_core::prelude::*;
+use nsh_core::{prelude::*, storage::Storage};
 
 use super::cache;
 
@@ -39,6 +39,12 @@ pub(super) fn reset() {
 /// Loads the drafts, and saves them a moment after each change.
 pub(super) fn run() {
     state().set(Drafts(cache::drafts()));
+    // Written in a bubble, or in the app by a bubble's side.
+    Storage::on_change(|change| {
+        if change.key() == Some(cache::DRAFTS) {
+            state().set(Drafts(cache::drafts()));
+        }
+    });
     let first = signal(true);
     effect(move || {
         let drafts = state().get();
