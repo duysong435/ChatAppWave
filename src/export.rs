@@ -1,4 +1,5 @@
-//! A conversation as a file of plain text, in the device's downloads.
+//! What the user takes out of the app: a conversation as a file of plain text, in
+//! the device's downloads, and a picture among the device's own.
 
 #[cfg_attr(target_os = "android", path = "export/android.rs")]
 #[cfg_attr(not(target_os = "android"), path = "export/none.rs")]
@@ -44,7 +45,17 @@ pub(crate) async fn save(conversation: &str, so_far: Signal<usize>) -> Result<Op
         text.push('\n');
     }
     let name = file_name(&title, &now.format("%Y-%m-%d %H.%M").to_string());
-    Ok(system::save(name.clone(), text.into_bytes()).await.then_some(name))
+    Ok(system::save(name.clone(), "text/plain", text.into_bytes()).await.then_some(name))
+}
+
+/// Puts a picture into the device's gallery. Whether it is there.
+pub(crate) async fn picture(bytes: Vec<u8>) -> bool {
+    let Ok(format) = image::guess_format(&bytes) else {
+        return false;
+    };
+    let ending = format.extensions_str().first().copied().unwrap_or("jpg");
+    let name = format!("Wave {}.{ending}", Local::now().format("%Y-%m-%d %H.%M.%S"));
+    system::save(name, format.to_mime_type(), bytes).await
 }
 
 fn line(conversation: &str, row: &Row) -> String {

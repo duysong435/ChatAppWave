@@ -9,7 +9,7 @@ use crate::{
     icons,
     look::Look,
     media::{self, File},
-    nav::{self, Route},
+    nav::{self, Origin, Route},
     supabase::db::{Attachment, Kind},
     ui::{self, ink},
 };
@@ -37,7 +37,7 @@ pub(super) fn content(
 }
 
 /// Shows the picture, plays the voice, opens the file.
-pub(in crate::pages) fn press(attachment: &Attachment, error: Signal<Option<&'static str>>) {
+pub(in crate::pages) fn press(attachment: &Attachment, from: &Origin, error: Signal<Option<&'static str>>) {
     if attachment.is_video() {
         nav::push(Route::Video(attachment.clone()));
         return;
@@ -57,7 +57,7 @@ pub(in crate::pages) fn press(attachment: &Attachment, error: Signal<Option<&'st
             });
         }
         (_, File::Failed) => media::want(attachment),
-        (Kind::Image, _) => nav::push(Route::Picture(attachment.clone())),
+        (Kind::Image, _) => nav::push(Route::Picture(attachment.clone(), from.clone())),
         (Kind::Voice, File::Here(path)) => media::toggle(attachment.message_id(), &path),
         (Kind::Voice, File::Loading) => {}
     }
@@ -221,7 +221,10 @@ fn tile(
         .label("Ảnh")
         .on_press(move || match message.get_untracked() {
             Some(message) if message.delivery == Delivery::Failed => chat::retry(&conversation, &message.id),
-            Some(message) => message.attachment.iter().for_each(|file| press(file, error)),
+            Some(message) => {
+                let from = Origin::message(&conversation, &message.sender_id, &message.created_at);
+                message.attachment.iter().for_each(|file| press(file, &from, error));
+            }
             None => {}
         })
         .on_long_press(move || {

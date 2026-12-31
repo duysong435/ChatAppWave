@@ -29,7 +29,7 @@ use crate::{
     chat::{self, Album, Delivery, Message},
     chat_head, icons, labels,
     look::Look,
-    nav::{self, Route},
+    nav::{self, Origin, Route},
     people::{self, Change},
     push, session, stars,
     supabase::{
@@ -43,7 +43,7 @@ use crate::{
 /// The reactions the server takes.
 /// How far a message is dragged to be answered.
 const ANSWER: f32 = 56.0;
-const REACTIONS: [&str; 6] = ["👍", "❤️", "😂", "😮", "😢", "😡"];
+pub(in crate::pages) const REACTIONS: [&str; 6] = ["👍", "❤️", "😂", "😮", "😢", "😡"];
 
 /// What the cells of a room share with its page.
 #[derive(Clone, Copy)]
@@ -484,7 +484,7 @@ pub(crate) fn room(conversation: String) -> NavPage {
 }
 
 /// Whether there is a composer to write a reply in (tracked).
-fn can_write(conversation: &str) -> bool {
+pub(super) fn can_write(conversation: &str) -> bool {
     chat::conversation(conversation).is_none_or(|c| {
         c.can_write() && c.peer_id.as_deref().and_then(people::relation) != Some(Relation::Blocked)
     })
@@ -968,7 +968,10 @@ fn bubble(
                     }
                 }
                 Some(Message { attachment: Some(file), .. }) if file.is_round() => attachment::play_round(&file),
-                Some(Message { attachment: Some(file), .. }) => attachment::press(&file, shared.error),
+                Some(Message { attachment: Some(file), sender_id, created_at, .. }) => {
+                    let from = Origin::message(&conversation, &sender_id, &created_at);
+                    attachment::press(&file, &from, shared.error);
+                }
                 _ => {}
             }
         })

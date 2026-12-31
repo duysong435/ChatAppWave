@@ -1,6 +1,7 @@
 //! The files of messages: kept on the device under their message's id, both
 //! those to be sent and those fetched. Signing out removes them.
 
+pub(crate) mod edit;
 pub(crate) mod kept;
 mod player;
 #[cfg_attr(target_os = "android", path = "media/recorder_android.rs")]

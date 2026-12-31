@@ -938,6 +938,19 @@ pub(crate) fn moment(timestamp: &str) -> String {
     day(timestamp).map(|day| format!("{day}, {}", hour(timestamp))).unwrap_or_default()
 }
 
+/// How long ago a server time was, on its day; the time itself later on.
+pub(crate) fn ago(timestamp: &str) -> String {
+    let Ok(at) = DateTime::parse_from_rfc3339(timestamp) else {
+        return String::new();
+    };
+    match (chrono::Utc::now() - at.to_utc()).num_minutes() {
+        ..1 => "Vừa xong".to_owned(),
+        minutes @ 1..60 => format!("{minutes} phút trước"),
+        minutes @ 60..1440 => format!("{} giờ trước", minutes / 60),
+        _ => moment(timestamp),
+    }
+}
+
 pub(crate) fn hour(timestamp: &str) -> String {
     DateTime::parse_from_rfc3339(timestamp)
         .map(|at| at.with_timezone(&Local).format("%H:%M").to_string())

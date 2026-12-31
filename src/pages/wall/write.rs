@@ -11,7 +11,7 @@ use nsh_core::{
 };
 
 use crate::{
-    icons, media, nav, posts, session,
+    icons, media, nav::{self, Origin}, posts, session,
     supabase::posts::{Audience, Picture},
     ui,
 };
@@ -165,6 +165,7 @@ fn previews(pictures: Signal<Vec<Picture>>, busy: Signal<bool>) -> impl IntoElem
         move |picture, _| {
             let picture = picture.get_untracked();
             let file = picture.file(&session::user_id());
+            let from = Origin { conversation: None, user: session::user_id(), name: super::name_of(&session::user_id()), at: String::new() };
             // All of it shows, as it will in the post.
             view()
                 .h(px(PREVIEW))
@@ -172,7 +173,7 @@ fn previews(pictures: Signal<Vec<Picture>>, busy: Signal<bool>) -> impl IntoElem
                 .rounded(px(12.0))
                 .overflow_hidden()
                 .flex_row()
-                .child(super::tile(file))
+                .child(super::tile(file, from))
                 .child(
                     button()
                         .on_press(move || {

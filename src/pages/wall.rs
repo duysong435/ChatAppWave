@@ -22,7 +22,7 @@ use crate::{
     chat::words::{Piece, address, pieces},
     icons,
     media::{self, File},
-    nav::{self, Route},
+    nav::{self, Origin, Route},
     people,
     posts::{self, Of},
     report, session,
@@ -188,7 +188,7 @@ fn pictures(of: Of, loading: Signal<bool>, error: Problem) -> impl IntoElement {
     };
     let all = computed(move || {
         let ids = wall.get().map(|wall| wall.ids).unwrap_or_default();
-        ids.iter().filter_map(|id| posts::post(id)).flat_map(|post| files(&post)).collect::<Vec<_>>()
+        ids.iter().filter_map(|id| posts::post(id)).flat_map(|post| files(&post).into_iter().map(move |file| (file, origin(&post)))).collect::<Vec<_>>()
     });
     let older = move || {
         let of = of.clone();
@@ -205,8 +205,8 @@ fn pictures(of: Of, loading: Signal<bool>, error: Problem) -> impl IntoElement {
             },
         ))
         .child(dynamic(move || {
-            let row = |line: &[db::Attachment]| {
-                let tiles = line.iter().map(|picture| tile(picture.clone()).h(px(SQUARE)).into_element());
+            let row = |line: &[(db::Attachment, Origin)]| {
+                let tiles = line.iter().map(|(picture, from)| tile(picture.clone(), from.clone()).h(px(SQUARE)).into_element());
                 let gaps = (line.len()..COLUMNS).map(|_| view().flex_1().into_element());
                 view().flex_row().gap(px(GAP)).children(tiles.chain(gaps).collect::<Vec<_>>()).into_element()
             };
@@ -219,6 +219,15 @@ fn pictures(of: Of, loading: Signal<bool>, error: Problem) -> impl IntoElement {
             move || wall.with(|wall| wall.as_ref().is_some_and(|wall| wall.more)),
             move || view().items_center().child(ui::text_button("Xem ảnh cũ hơn", older.clone())),
         ))
+}
+
+fn origin(post: &Post) -> Origin {
+    Origin {
+        conversation: None,
+        user: post.author_id.clone(),
+        name: name_of(&post.author_id),
+        at: post.created_at.clone(),
+    }
 }
 
 fn files(post: &Post) -> Vec<db::Attachment> {
@@ -249,7 +258,7 @@ fn shown(id: String, error: Problem, place: Place) -> View {
         computed(move || posts::post(&id))
     };
     let words = computed(move || of.with(|of| of.as_ref().map(|of| of.body.clone()).unwrap_or_default()));
-    let pictures = computed(move || of.with(|of| of.as_ref().map(files).unwrap_or_default()));
+    let pictures = computed(move || of.with(|of| of.as_ref().map(|of| (files(of), origin(of)))));
     let open = {
         let id = id.clone();
         move || nav::push(Route::Post(id.clone()))
@@ -264,7 +273,10 @@ fn shown(id: String, error: Problem, place: Place) -> View {
     view()
         .child(top(of, error, place))
         .child(said)
-        .child(dynamic(move || grid(&pictures.get()).into_element()))
+        .child(dynamic(move || match pictures.get() {
+            Some((pictures, from)) => grid(&pictures, &from).into_element(),
+            None => view().into_element(),
+        }))
         .child(bottom(id, of, error, alone))
 }
 
@@ -433,7 +445,7 @@ fn linked(words: Memo<String>, most: Option<u32>, error: Problem) -> impl IntoEl
 
 /// The pictures of a post, as wide as the post, in lines. All of every picture
 /// shows: a line is as high as its pictures need side by side.
-fn grid(pictures: &[db::Attachment]) -> impl IntoElement {
+fn grid(pictures: &[db::Attachment], from_whom: &Origin) -> impl IntoElement {
     let ratios: Vec<f32> = pictures.iter().map(ratio).collect();
     let mut from = 0;
     let rows = lines(&ratios).into_iter().map(|count| {
@@ -441,7 +453,7 @@ fn grid(pictures: &[db::Attachment]) -> impl IntoElement {
         from = line.end;
         let tiles = line.clone().map(|at| {
             // Below 1 in all, shares would not fill the line.
-            tile(pictures[at].clone()).min_w(px(0.0)).flex_grow(ratios[at] * 100.0).into_element()
+            tile(pictures[at].clone(), from_whom.clone()).min_w(px(0.0)).flex_grow(ratios[at] * 100.0).into_element()
         });
         view()
             .w_full()
@@ -487,7 +499,7 @@ fn lines(ratios: &[f32]) -> Vec<usize> {
     lines.into_iter().map(|(count, _)| count).collect()
 }
 
-fn tile(picture: db::Attachment) -> View {
+fn tile(picture: db::Attachment, from: Origin) -> View {
     media::want(&picture);
     let of = picture.clone();
     let file = computed(move || media::file(&of));
@@ -502,7 +514,7 @@ fn tile(picture: db::Attachment) -> View {
             if file.with_untracked(|file| matches!(file, File::Failed)) {
                 media::want(&picture);
             } else {
-                nav::push(Route::Picture(picture.clone()));
+                nav::push(Route::Picture(picture.clone(), from.clone()));
             }
         })
         .child(

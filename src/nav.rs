@@ -4,7 +4,7 @@
 use nsh_core::prelude::*;
 
 use crate::{
-    chat_head, hidden,
+    chat, chat_head, hidden,
     stickers::Pack,
     supabase::db::{Attachment, Kind},
 };
@@ -54,8 +54,10 @@ pub(crate) enum Route {
     Schedule(String, Option<String>),
     /// Messages of this conversation, or of all.
     Search(String),
-    /// The picture of this message.
-    Picture(Attachment),
+    /// This picture, of a message or a post.
+    Picture(Attachment, Origin),
+    /// Changing a picture, to send it to this conversation if there is one.
+    EditPicture(Attachment, Option<String>),
     /// The video of this message.
     Video(Attachment),
     Room(String),
@@ -129,6 +131,25 @@ pub(crate) enum Route {
     Files(String, Kind),
 }
 
+/// Who a picture is from.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Origin {
+    /// The one of its message; a post has none.
+    pub(crate) conversation: Option<String>,
+    pub(crate) user: String,
+    pub(crate) name: String,
+    /// When it was sent, as the server says it.
+    pub(crate) at: String,
+}
+
+impl Origin {
+    /// Of a message of this conversation.
+    pub(crate) fn message(conversation: &str, user: &str, at: &str) -> Self {
+        let name = untracked(|| chat::who(conversation, user));
+        Self { conversation: Some(conversation.to_owned()), user: user.to_owned(), name, at: at.to_owned() }
+    }
+}
+
 impl Route {
     pub(crate) fn key(&self) -> String {
         format!("{self:?}")
@@ -170,8 +191,8 @@ impl Route {
             | Self::Wall(_)
             | Self::Post(_)
             | Self::WritePost(_)
-            | Self::Picture(_)
             | Self::Video(_) => None,
+            Self::Picture(_, Origin { conversation: id, .. }) | Self::EditPicture(_, id) => id.as_ref(),
             Self::PickFriends(id) | Self::Sounds(id) | Self::Labels(id) | Self::Label(_, id) => id.as_ref(),
             Self::Room(id) | Self::GroupLog(id) | Self::Pins(id) | Self::SendPlace(id) | Self::SendPerson(id) | Self::HideFirst(id) | Self::Details(id) | Self::Invite(id) | Self::Readers(id, _) | Self::Voters(id, _) | Self::MemberTag(id, _) | Self::Once(id, _) | Self::Reacted(id, _) | Self::Search(id) | Self::NewPoll(id) | Self::Look(id) | Self::Wallpaper(id) => Some(id),
             Self::Files(id, _) | Self::Forward(id, _) | Self::Schedule(id, _) => Some(id),
@@ -273,6 +294,12 @@ pub(crate) fn close(route: &Route) {
     if state().with_untracked(|routes| routes.0.contains(route)) {
         state().update(|routes| routes.0.retain(|open| open != route));
     }
+}
+
+/// Closes the page of a picture that is gone.
+pub(crate) fn leave_picture(picture: &Attachment) {
+    let shows = |route: &Route| matches!(route, Route::Picture(open, _) if open == picture);
+    state().update(|routes| routes.0.retain(|route| !shows(route)));
 }
 
 /// Leaves `depth` pages: the user went back natively.

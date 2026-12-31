@@ -32,6 +32,7 @@ mod nearby;
 mod phone;
 mod picking;
 mod once;
+mod picture;
 mod pins;
 mod polls;
 mod posts;

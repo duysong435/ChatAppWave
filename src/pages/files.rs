@@ -7,6 +7,7 @@ use super::room::attachment::{bytes, press};
 use crate::{
     chat, icons,
     media::{self, File},
+    nav::Origin,
     people, session,
     supabase::{
         ApiError,
@@ -106,7 +107,7 @@ fn shown(conversation: SharedString, found: Found) -> impl IntoElement {
         move |row, _| {
             let row = row.get_untracked();
             match row.attachment.clone() {
-                Some(file) if pictures => picture(file, error).into_element(),
+                Some(file) if pictures => picture(file, origin(&of, &row), error).into_element(),
                 Some(file) => line(&of, &row, file, error).into_element(),
                 None => view().into_element(),
             }
@@ -142,7 +143,21 @@ fn shown(conversation: SharedString, found: Found) -> impl IntoElement {
         ))
 }
 
-fn picture(attachment: Attachment, error: Signal<Option<&'static str>>) -> impl IntoElement {
+/// The name comes with the row: who left the group is known by nothing else.
+fn origin(conversation: &str, row: &Row) -> Origin {
+    Origin { name: sender(conversation, row), ..Origin::message(conversation, &row.sender_id, &row.created_at) }
+}
+
+fn sender(conversation: &str, row: &Row) -> String {
+    match &row.sender {
+        Some(sender) if row.sender_id != session::user_id() => {
+            untracked(|| people::nickname(&row.sender_id)).unwrap_or_else(|| sender.display_name.clone())
+        }
+        _ => untracked(|| chat::who(conversation, &row.sender_id)),
+    }
+}
+
+fn picture(attachment: Attachment, from: Origin, error: Signal<Option<&'static str>>) -> impl IntoElement {
     media::want(&attachment);
     let pressed = attachment.clone();
     let file = computed(move || media::file(&attachment));
@@ -152,7 +167,7 @@ fn picture(attachment: Attachment, error: Signal<Option<&'static str>>) -> impl 
         .items_center()
         .justify_center()
         .bg(move || theme().muted)
-        .on_press(move || press(&pressed, error))
+        .on_press(move || press(&pressed, &from, error))
         .child(
             view().label("Ảnh").child(
                 when(
@@ -197,20 +212,15 @@ fn line(
         file if file.is_video() => icons::VIDEO_CAMERA_FILL,
         _ => icons::FILE_TEXT,
     };
-    let sender = match &row.sender {
-        Some(sender) if row.sender_id != session::user_id() => {
-            untracked(|| people::nickname(&row.sender_id)).unwrap_or_else(|| sender.display_name.clone())
-        }
-        _ => untracked(|| chat::who(conversation, &row.sender_id)),
-    };
-    let about = format!("{sender} · {} · {}", ui::moment(&row.created_at), bytes(attachment.size));
+    let from = origin(conversation, row);
+    let about = format!("{} · {} · {}", from.name, ui::moment(&row.created_at), bytes(attachment.size));
     button()
         .flex_row()
         .items_center()
         .gap_3()
         .py_2()
         .active(|s| s.opacity(0.6))
-        .on_press(move || press(&attachment, error))
+        .on_press(move || press(&attachment, &from, error))
         .child(
             view()
                 .size(px(44.0))
