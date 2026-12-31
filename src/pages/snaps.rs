@@ -2,9 +2,11 @@
 //! or all in a grid.
 
 mod camera;
+mod leaving;
 mod take;
 mod viewers;
 
+pub(crate) use leaving::leaving_snaps;
 pub(crate) use take::take_snap;
 pub(crate) use viewers::snap_viewers;
 
@@ -17,7 +19,7 @@ use nsh_core::{
     prelude::*,
 };
 
-use super::wall::chat_with;
+use super::{room::EMOJI, wall::chat_with};
 use crate::{
     chat, icons,
     media::{self, File},
@@ -35,6 +37,8 @@ const UNDER: f32 = 84.0;
 /// What is under the pictures. Always as high, or they would move when it
 /// changes: what needs more room reaches over them.
 const BAR: f32 = 120.0;
+/// So wide that all of them fit on a narrow phone.
+const FACE: f32 = 40.0;
 const COLUMNS: u32 = 3;
 /// So much of the pile shows above the picture on top.
 const PEEK: f32 = 28.0;
@@ -119,11 +123,16 @@ fn small_pile(latest: &[Snap]) -> View {
     }))
 }
 
+/// How large a picture beside the conversations is. About half is seen.
+const TILE: f32 = 108.0;
+/// So much further out lies the one behind it.
+const BEHIND: f32 = 36.0;
 /// How far the pile beside the conversations can be drawn, until it is gone.
 const GONE: f32 = 120.0;
 
-/// Beside the conversations: a pile that looks out from the edge of the screen. A
-/// press opens it, and a drag to the edge puts it away.
+/// Beside the conversations: a pile that looks out from the edge of the screen, or
+/// a camera while no picture waits. A press opens what shows, and a drag to the edge
+/// puts it away.
 pub(super) fn beside_chats() -> impl IntoElement {
     // The server's events bring them too, but may be late.
     if !untracked(snaps::loaded) {
@@ -133,23 +142,33 @@ pub(super) fn beside_chats() -> impl IntoElement {
             }
         });
     }
-    let latest = computed(|| snaps::beside_chats(2).into_iter().map(as_sent).collect::<Vec<_>>());
+    let latest = computed(|| {
+        snaps::beside_chats(2).map(|latest| latest.into_iter().map(as_sent).collect::<Vec<_>>())
+    });
     let label = || match snaps::unseen() {
-        0 => "Xem ảnh nhanh".to_owned(),
+        0 => "Chụp cho bạn bè".to_owned(),
         new => format!("Xem ảnh nhanh, {new} ảnh mới"),
     };
-    let tile = |one: &Snap, askew: f32| {
+    let open = || nav::push(if untracked(snaps::unseen) == 0 { Route::TakeSnap } else { Route::Snaps });
+    let tile = |askew: f32| {
         view()
             .absolute()
-            .size(px(96.0))
-            .rounded(px(30.0))
+            .size(px(TILE))
+            .rounded(px(34.0))
             .shadow_md()
             .bg(move || theme().accent)
             .rotate(radians(askew.to_radians()))
-            .child(view().w_full().h_full().rounded(px(30.0)).overflow_hidden().child(picture(one).w_full().h_full()))
+    };
+    let of = move |one: &Snap, askew: f32| {
+        tile(askew).child(view().w_full().h_full().rounded(px(34.0)).overflow_hidden().child(picture(one).w_full().h_full()))
+    };
+    let camera = move || {
+        tile(-9.0).justify_center().pl(px(22.0)).child(
+            ui::icon(icons::CAMERA_FILL, 30.0).text_color(move || theme().primary),
+        )
     };
     when(
-        move || latest.with(|latest| !latest.is_empty()),
+        move || latest.with(Option::is_some),
         move || {
             let x = animated_value(0.0);
             let released = move |pan: &PanEvent| {
@@ -166,25 +185,26 @@ pub(super) fn beside_chats() -> impl IntoElement {
             };
             view()
                 .absolute()
-                .right(px(-34.0))
-                .bottom(px(30.0))
+                .right(px(-56.0))
+                .bottom(px(26.0))
                 .pan_activation(PanActivation::default().direction(PanDirection::Right))
                 .pan_values(Some(&x), None)
                 .on_pan_end(released)
                 .bind_translate_x(&x.interpolate(&[0.0, GONE], &[0.0, GONE]))
                 .child(
                     button()
-                        .on_press(|| nav::push(Route::Snaps))
+                        .on_press(open)
                         .accessibility_label(move || Some(SharedString::from(label())))
-                        .w(px(116.0))
-                        .h(px(104.0))
+                        .w(px(TILE + BEHIND))
+                        .h(px(TILE + 8.0))
                         .active(|s| s.scale(0.94))
                         .child(dynamic(move || {
-                            let latest = latest.get();
+                            let latest = latest.get().unwrap_or_default();
                             view()
                                 .size_full()
-                                .child(latest.get(1).map(|one| tile(one, -16.0).left(px(0.0)).top(px(8.0)).scale(0.86)))
-                                .child(latest.first().map(|one| tile(one, -9.0).left(px(20.0)).top(px(4.0))))
+                                .child(latest.get(1).map(|one| of(one, -20.0).left(px(0.0)).top(px(6.0)).scale(0.88)))
+                                .child(latest.first().map(|one| of(one, -9.0).left(px(BEHIND)).top(px(4.0))))
+                                .child(latest.is_empty().then(|| camera().left(px(BEHIND)).top(px(4.0))))
                         })),
                 )
         },
@@ -214,6 +234,7 @@ pub(crate) fn shown() -> NavPage {
     let held = top.held;
     let grid = signal(false);
     let owner = Owner::current();
+    let giving = Giving { busy, error, page: owner, choosing: signal(false), rising: signal(Vec::new()) };
     let load = move || {
         owner.run(|| {
             ui::attempt(loading, error, async {
@@ -258,6 +279,14 @@ pub(crate) fn shown() -> NavPage {
             });
         }
     });
+    // Also in the list of recent apps, which shows the page as it was left.
+    let guarded = computed(|| nav::routes().last() == Some(&Route::Snaps));
+    effect(move || {
+        // Opened from the widget, the page may be here before the window is.
+        lifecycle();
+        snaps::guard(guarded.get());
+    });
+    cleanup(|| snaps::guard(false));
     let ids = computed(snaps::ids);
     effect(move || {
         let ids = ids.get();
@@ -277,7 +306,11 @@ pub(crate) fn shown() -> NavPage {
             load();
         }
     });
-    cleanup(|| snaps::ask_for(""));
+    cleanup(|| {
+        snaps::ask_for("");
+        // Seen once. Until now the user can go back to one.
+        snaps::close();
+    });
     let actions = move || {
         view()
             .flex_row()
@@ -305,7 +338,28 @@ pub(crate) fn shown() -> NavPage {
             if grid.get() {
                 return all(top, grid, older).into_element();
             }
-            view().flex_1().child(pile(top)).child(bar(held, busy, error, owner)).into_element()
+            view()
+                .flex_1()
+                .child(
+                    view()
+                        .flex_1()
+                        .child(pile(top))
+                        .child(
+                            view().absolute().inset_0().pointer_events(PointerEvents::None).accessibility_elements_hidden(true).child(
+                                each(
+                                    move || giving.rising.get(),
+                                    |(number, _): &(u32, &'static str)| *number,
+                                    move |one, _| {
+                                        let (number, emoji) = one.get_untracked();
+                                        burst(number, emoji, giving.rising)
+                                    },
+                                ),
+                            ),
+                        )
+                        .child(when(move || giving.choosing.get(), move || choice(held, giving))),
+                )
+                .child(bar(held, giving))
+                .into_element()
         })),
     )
 }
@@ -574,7 +628,11 @@ fn sender(one: &Snap) -> impl IntoElement + use<> {
                 .font_weight(FontWeight::BOLD)
                 .text_color(move || theme().foreground),
         )
-        .child(ui::hint(ui::moment(&one.created_at)))
+        .child(ui::hint(if one.author_id == untracked(session::user_id) {
+            ui::moment(&one.created_at)
+        } else {
+            format!("{} · Xem một lần", ui::moment(&one.created_at))
+        }))
 }
 
 fn all(pile: Pile, grid: Signal<bool>, older: impl Fn() + 'static) -> impl IntoElement {
@@ -586,8 +644,24 @@ fn all(pile: Pile, grid: Signal<bool>, older: impl Fn() + 'static) -> impl IntoE
             };
             let mine = one.author_id == session::user_id();
             let name = if mine { "bạn".to_owned() } else { snaps::author(&one) };
+            // As large as here it would be seen already.
+            let covered = !mine && !one.seen;
+            let more = if covered { ", chưa xem" } else { "" };
+            let shown = if covered {
+                let (face, user) = (name.clone(), one.author_id.clone());
+                view()
+                    .w_full()
+                    .h_full()
+                    .items_center()
+                    .justify_center()
+                    .bg(move || theme().accent)
+                    .child(ui::small_avatar(move || face.clone(), move || Some(user.clone()), 48.0))
+                    .into_element()
+            } else {
+                picture(&one).w_full().h_full().into_element()
+            };
             button()
-                .accessibility_label(format!("Ảnh của {name}, {}", ui::moment(&one.created_at)))
+                .accessibility_label(format!("Ảnh của {name}, {}{more}", ui::moment(&one.created_at)))
                 .on_press(move || {
                     pile.go(at.index());
                     grid.set(false);
@@ -600,7 +674,7 @@ fn all(pile: Pile, grid: Signal<bool>, older: impl Fn() + 'static) -> impl IntoE
                 .border_color(move || if one.seen { theme().background } else { theme().primary })
                 .bg(move || theme().muted)
                 .active(|s| s.opacity(0.6))
-                .child(picture(&one).w_full().h_full())
+                .child(shown)
                 .into_element()
         })
     };
@@ -617,7 +691,8 @@ fn all(pile: Pile, grid: Signal<bool>, older: impl Fn() + 'static) -> impl IntoE
 }
 
 /// What can be done with the one that shows.
-fn bar(held: Signal<String>, busy: Signal<bool>, error: Problem, page: Owner) -> impl IntoElement {
+fn bar(held: Signal<String>, giving: Giving) -> impl IntoElement {
+    let Giving { busy, error, page, .. } = giving;
     let whose = computed(move || snaps::one(&held.get()).map(|one| (one.id, one.author_id)));
     view()
         // Moved, not made smaller: the pictures keep their size.
@@ -628,7 +703,7 @@ fn bar(held: Signal<String>, busy: Signal<bool>, error: Problem, page: Owner) ->
             view().px_4().child(error.get().map(|_| ui::error_line(error)))
         })).child(dynamic(move || match whose.get() {
             Some((id, author)) if author == session::user_id() => own(id, busy, error, page).into_element(),
-            Some((id, author)) => theirs(id, author, busy, error, page).into_element(),
+            Some((id, author)) => theirs(id, author, giving).into_element(),
             None => view().into_element(),
         }))))
 }
@@ -665,33 +740,183 @@ fn own(id: String, busy: Signal<bool>, error: Problem, page: Owner) -> impl Into
         }))
 }
 
-fn theirs(id: String, author: String, busy: Signal<bool>, error: Problem, page: Owner) -> impl IntoElement {
-    let words = signal(String::new());
-    let answered = signal(false);
-    let (of, asked) = (id.clone(), id.clone());
-    let given = computed(move || snaps::one(&of).and_then(|one| one.reaction));
-    let faces = REACTIONS.map(move |emoji| {
-        let id = asked.clone();
-        let chosen = computed(move || given.with(|given| given.as_deref() == Some(emoji)));
-        button()
-            .accessibility_label(move || {
-                Some(SharedString::from(format!("Thả {emoji}{}", if chosen.get() { ", đang chọn" } else { "" })))
-            })
-            .on_press(move || {
-                haptic(Haptic::Impact(HapticImpact::Light));
-                let id = id.clone();
-                page.run(|| {
-                    ui::attempt(busy, error, async move { snaps::react(&id, emoji).await });
-                });
-            })
-            .size(px(46.0))
-            .rounded(px(23.0))
-            .items_center()
-            .justify_center()
-            .bg(move || if chosen.get() { theme().accent } else { theme().background })
-            .active(|s| s.scale(1.25))
-            .child(text(emoji).text_size(px(26.0)))
+/// What an answer begins with when it goes without the picture.
+fn about(one: &Snap) -> String {
+    let at = chrono::DateTime::parse_from_rfc3339(&one.created_at)
+        .map(|at| at.with_timezone(&chrono::Local).format(" %H:%M, %d/%m").to_string())
+        .unwrap_or_default();
+    match one.body.as_str() {
+        "" => format!("Trả lời ảnh nhanh{at}:"),
+        words => format!("Trả lời ảnh nhanh{at} “{words}”:"),
+    }
+}
+
+/// Room for [`about`], whose words are at most as long as those of a snap.
+const ABOUT: usize = snaps::MAX_LENGTH as usize + 60;
+
+/// What a press on a reaction needs, wherever it is on the page.
+#[derive(Clone, Copy)]
+struct Giving {
+    busy: Signal<bool>,
+    error: Problem,
+    page: Owner,
+    /// All of them show, to choose from.
+    choosing: Signal<bool>,
+    /// Those that rise over the picture, each with a number of its own.
+    rising: Signal<Vec<(u32, &'static str)>>,
+}
+
+impl Giving {
+    fn give(self, id: &str, emoji: &'static str) {
+        haptic(Haptic::Impact(HapticImpact::Light));
+        self.choosing.set(false);
+        let takes_back = untracked(|| snaps::one(id)).is_some_and(|one| one.reaction.as_deref() == Some(emoji));
+        if !takes_back && !self.busy.get_untracked() && !reduce_motion() {
+            self.rising.update(|rising| {
+                let number = rising.last().map_or(0, |(last, _)| last + 1);
+                rising.push((number, emoji));
+            });
+        }
+        let id = id.to_owned();
+        self.page.run(|| {
+            ui::attempt(self.busy, self.error, async move { snaps::react(&id, emoji).await });
+        });
+    }
+}
+
+/// Gives a reaction, or takes it back: the one given is marked.
+fn give(emoji: &'static str, id: String, given: Memo<Option<String>>, giving: Giving) -> impl IntoElement {
+    let chosen = computed(move || given.with(|given| given.as_deref() == Some(emoji)));
+    button()
+        .accessibility_label(move || {
+            Some(SharedString::from(format!("Thả {emoji}{}", if chosen.get() { ", đang chọn" } else { "" })))
+        })
+        .on_press(move || giving.give(&id, emoji))
+        .size(px(FACE))
+        .rounded(px(FACE / 2.0))
+        .items_center()
+        .justify_center()
+        .bg(move || if chosen.get() { theme().accent } else { theme().background.opacity(0.0) })
+        .active(|s| s.scale(1.25))
+        .child(text(emoji).text_size(px(24.0)))
+}
+
+/// Every reaction there is, over the pile until one is chosen.
+fn choice(held: Signal<String>, giving: Giving) -> impl IntoElement {
+    // Android's back button closes it first.
+    on_back_press(move || {
+        let here = nav::is_on_top(&Route::Snaps);
+        if here {
+            giving.choosing.set(false);
+        }
+        here
     });
+    let id = held.get_untracked();
+    // It is about this one only.
+    effect(move || {
+        if held.get() != id {
+            giving.choosing.set(false);
+        }
+    });
+    let id = held.get_untracked();
+    let of = id.clone();
+    let given = computed(move || snaps::one(&of).and_then(|one| one.reaction));
+    let others = EMOJI.iter().filter(|emoji| !REACTIONS.contains(emoji));
+    view()
+        .absolute()
+        .inset_0()
+        .child(
+            view()
+                .absolute()
+                .inset_0()
+                .role(AccessibilityRole::Button)
+                .label("Đóng bảng icon")
+                .on_press(move || giving.choosing.set(false)),
+        )
+        .child(
+            view()
+                .absolute()
+                .left(px(EDGE))
+                .right(px(EDGE))
+                .bottom(px(8.0))
+                .h(px(230.0))
+                .rounded(px(24.0))
+                .bg(move || theme().card)
+                .shadow_lg()
+                .overflow_hidden()
+                .child(scroll().flex_1().child(
+                    view()
+                        .flex_row()
+                        .flex_wrap()
+                        .justify_center()
+                        .p_2()
+                        .children(others.map(|emoji| give(emoji, id.clone(), given, giving).into_element())),
+                )),
+        )
+}
+
+/// Where each of a burst starts, across the page, and when: both from 0 to 1.
+const BURST: [(f32, f32); 9] =
+    [(0.5, 0.0), (0.22, 0.06), (0.78, 0.1), (0.36, 0.16), (0.64, 0.2), (0.12, 0.26), (0.88, 0.3), (0.45, 0.34), (0.58, 0.4)];
+
+/// The reaction rises over the picture, many times, and fades.
+fn burst(number: u32, emoji: &'static str, rising: Signal<Vec<(u32, &'static str)>>) -> impl IntoElement {
+    let way = animated_value(0.0);
+    let end = way.timing(1.0, 1800.0, Easing::EaseOut);
+    spawn(async move {
+        end.await;
+        // The page may have been left meanwhile.
+        if let Some(mut left) = untracked(|| rising.try_get()) {
+            left.retain(|(one, _)| *one != number);
+            let _ = rising.try_set(left);
+        }
+    });
+    let (width, height) = untracked(|| (window().width.0, window().height.0));
+    view().absolute().inset_0().children(BURST.iter().enumerate().map(move |(at, (across, from))| {
+        #[allow(clippy::cast_precision_loss)]
+        let sway = if at % 2 == 0 { 22.0 } else { -22.0 };
+        let size = [44.0, 32.0, 38.0][at % 3];
+        let steps = [*from, from + (1.0 - from) * 0.5, 1.0];
+        view()
+            .absolute()
+            .bottom(px(0.0))
+            .left(px(width * across - size / 2.0))
+            .bind_translate_y(&way.interpolate(&steps, &[size, -height * 0.32, -height * 0.55]))
+            .bind_translate_x(&way.interpolate(&steps, &[0.0, sway, -sway]))
+            .bind_opacity(&way.interpolate(&[*from, from + 0.04, 0.75, 1.0], &[0.0, 1.0, 1.0, 0.0]))
+            .child(text(emoji).text_size(px(size)))
+            .into_element()
+    }))
+}
+
+fn theirs(id: String, author: String, giving: Giving) -> impl IntoElement {
+    let Giving { busy, error, page, .. } = giving;
+    let words = signal(String::new());
+    let wordless = computed(move || words.with(|words| words.trim().is_empty()));
+    let answered = signal(false);
+    let of = id.clone();
+    let given = computed(move || snaps::one(&of).and_then(|one| one.reaction));
+    let faces = REACTIONS.map(|emoji| give(emoji, id.clone(), given, giving));
+    // One of the others is in the place of the way to them.
+    let other = computed(move || given.get().filter(|given| !REACTIONS.contains(&given.as_str())));
+    let others = button()
+        .accessibility_label(move || {
+            Some(SharedString::from(match other.get() {
+                Some(emoji) => format!("Icon khác, đang chọn {emoji}"),
+                None => "Icon khác".to_owned(),
+            }))
+        })
+        .on_press(move || giving.choosing.update(|choosing| *choosing = !*choosing))
+        .size(px(FACE))
+        .rounded(px(FACE / 2.0))
+        .items_center()
+        .justify_center()
+        .bg(move || if other.with(Option::is_some) { theme().accent } else { theme().background })
+        .active(|s| s.opacity(0.6))
+        .child(dynamic(move || match other.get() {
+            Some(emoji) => text(emoji).text_size(px(24.0)).into_element(),
+            None => ui::icon(icons::PLUS, 22.0).text_color(move || theme().muted_foreground).into_element(),
+        }));
     let send = {
         let (id, author) = (id.clone(), author.clone());
         move || {
@@ -704,7 +929,7 @@ fn theirs(id: String, author: String, busy: Signal<bool>, error: Problem, page: 
             ui::attempt(busy, error, async move {
                 let conversation = chat_with(&author).await?;
                 if let Some(one) = untracked(|| snaps::one(&id)) {
-                    chat::answer_snap(&conversation, &one.file(), &said);
+                    chat::answer_snap(&conversation, &one.file(), &about(&one), &said);
                     words.set(String::new());
                     answered.set(true);
                 }
@@ -712,6 +937,7 @@ fn theirs(id: String, author: String, busy: Signal<bool>, error: Problem, page: 
             });
         }
     };
+    let friend = author.clone();
     let more = move || {
         let (id, author) = (id.clone(), author.clone());
         page.run(|| {
@@ -741,16 +967,29 @@ fn theirs(id: String, author: String, busy: Signal<bool>, error: Problem, page: 
                 .items_center()
                 .justify_center()
                 .children(faces)
+                .child(others)
                 .child(ui::icon_button(icons::DOTS_THREE, "Tùy chọn ảnh", more)),
         )
         .child(view().px_3().pt_1().child(
             ui::bar()
                 .child(view().flex_1().child(
                     ui::bar_field("Trả lời bằng tin nhắn…", words)
-                        .max_length(u32::try_from(chat::MAX_LENGTH).unwrap_or(u32::MAX))
+                        .max_length(u32::try_from(chat::MAX_LENGTH - ABOUT).unwrap_or(u32::MAX))
                         .max_h(px(96.0)),
                 ))
-                .child(ui::round_button(icons::PAPER_PLANE_RIGHT_FILL, "Gửi trả lời", send)),
+                .child(dynamic(move || {
+                    let (send, friend) = (send.clone(), friend.clone());
+                    // A picture for a picture, until there are words.
+                    if wordless.get() {
+                        ui::round_button(icons::CAMERA_FILL, "Chụp đáp lại", move || {
+                            snaps::start_with(snaps::Start::Answer(friend.clone()));
+                            nav::show(Route::TakeSnap);
+                        })
+                        .into_element()
+                    } else {
+                        ui::round_button(icons::PAPER_PLANE_RIGHT_FILL, "Gửi trả lời", send).into_element()
+                    }
+                })),
         ))
 }
 

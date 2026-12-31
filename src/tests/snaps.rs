@@ -17,7 +17,7 @@ const STORED: (&str, u16, &str) = ("POST /storage/v1/object/chat-media/*", 200, 
 const PICTURE: (&str, u16, &str) = ("GET /storage/v1/object/*", 200, "picture");
 const TAKEN: (&str, u16, &str) = ("POST /rest/v1/rpc/send_message", 503, "{}");
 const SHOOT: &str = "role:button[Chụp]";
-const SEND: &str = "role:button[Gửi]";
+const SEND: &str = "role:button[Gửi cho mọi bạn bè]";
 
 fn with_folder(folder: &Folder, routes: &[(&str, u16, &str)]) -> (Headless, Arc<StubNetwork>) {
     let common = [LIST, FRIENDS, ME, READ, HISTORY, NO_POSTS, NO_MOMENTS, STORED, PICTURE];
@@ -60,8 +60,155 @@ fn a_picture_is_taken_and_sent_to_all_friends() -> Result<(), String> {
     assert_eq!((&asked["p_body"], &asked["p_width"], &asked["p_height"]), (&"Xin chào".into(), &4.into(), &4.into()));
     assert!(asked["p_to"].is_null(), "all friends");
     app.wait_for("role:button[Chụp ảnh nhanh]")?;
+    app.wait_for_gone("role:button[Hoàn tác]", SOON)?;
     assert_eq!(folder.files(), 1, "it shows from the device");
     Ok(())
+}
+
+#[test]
+fn a_picture_is_taken_back_before_anybody_can_see_it() -> Result<(), String> {
+    let folder = Folder::new();
+    let (mut app, network) = with_folder(&folder, &[
+        ("POST /rest/v1/rpc/list_snaps", 200, "[]"),
+        ("POST /rest/v1/rpc/create_snap", 204, ""),
+        ("DELETE /storage/v1/object/chat-media", 200, "[]"),
+    ]);
+    open_camera(&mut app)?;
+    shoot(&mut app)?;
+    app.type_text("text:Thêm vài lời…", "Nhầm rồi")?;
+    app.press(SEND)?;
+    // The page does not wait for the server.
+    app.wait_for("text:Gửi cho mọi bạn bè")?;
+    app.press("role:button[Hoàn tác]")?;
+    // As it was, to be changed or dropped.
+    app.wait_for("text:Nhầm rồi")?;
+    app.wait_for(SEND)?;
+    let deleted = |network: &StubNetwork| network.requests().iter().filter(|asked| asked.method == "DELETE").count();
+    app.wait_until("what was uploaded is deleted", SOON, |_| deleted(&network) == 1)?;
+    assert!(sent(&network, "create_snap").is_empty(), "the server was told of it");
+    app.back()?;
+    app.wait_for(SHOOT)?;
+    assert_eq!(folder.files(), 0);
+    Ok(())
+}
+
+#[test]
+fn a_picture_that_was_under_way_goes_when_the_app_starts_again() -> Result<(), String> {
+    let folder = Folder::new();
+    let id = "00000000-0000-4000-8000-000000000031";
+    std::fs::create_dir_all(folder.0.join("media")).unwrap();
+    std::fs::write(folder.0.join("media").join(id), "picture").unwrap();
+    let kept = format!(r#"[{{"picture":{{"id":"{id}","width":4,"height":4}},"body":"Xin chào","to":["u2"]}}]"#);
+    let storage = MemoryStorage::new([
+        ("session".to_owned(), SESSION.to_owned()),
+        ("snaps:leaving".to_owned(), kept),
+    ]);
+    let routes = [LIST, FRIENDS, ME, READ, HISTORY, NO_POSTS, NO_MOMENTS, STORED,
+        ("POST /rest/v1/rpc/list_snaps", 200, "[]"), ("POST /rest/v1/rpc/create_snap", 204, "")];
+    let routes = routes.iter().map(|(route, status, body)| on_server(route, answer(*status, body)));
+    let network = Arc::new(StubNetwork::new(routes));
+    let mut app = launch_against(Os::Android, storage.clone(), network.clone(), Some(&folder));
+    app.wait_until("it is sent", SOON, |_| sent(&network, "create_snap").len() == 1)?;
+    let asked = &sent(&network, "create_snap")[0];
+    assert_eq!((&asked["p_id"], &asked["p_to"]), (&id.into(), &serde_json::json!(["u2"])));
+    app.wait_until("it is not kept any more", SOON, |_| !storage.entries().contains_key("snaps:leaving"))
+}
+
+#[test]
+fn who_gets_it_is_remembered_and_said() -> Result<(), String> {
+    let folder = Folder::new();
+    let (mut app, network) = with_folder(&folder, &[
+        ("POST /rest/v1/rpc/list_snaps", 200, "[]"),
+        ("POST /rest/v1/rpc/create_snap", 204, ""),
+    ]);
+    // The camera beside the conversations is one press away.
+    app.press("role:button[Chụp cho bạn bè]")?;
+    app.wait_for(SHOOT)?;
+    shoot(&mut app)?;
+    app.press("role:button[Lan]")?;
+    app.press("role:button[Gửi cho Lan]")?;
+    app.wait_until("it is sent", SOON, |_| sent(&network, "create_snap").len() == 1)?;
+    app.press("role:button[Chụp cho bạn bè]")?;
+    app.wait_for(SHOOT)?;
+    app.press(SHOOT)?;
+    app.wait_for("role:button[Gửi cho Lan]")
+}
+
+#[test]
+fn a_picture_is_answered_with_one_for_its_author_only() -> Result<(), String> {
+    let folder = Folder::new();
+    let all = format!("[{ONE}]");
+    let (mut app, network) = with_folder(&folder, &[
+        ("POST /rest/v1/rpc/list_snaps", 200, &all),
+        ("POST /rest/v1/rpc/see_snap", 204, ""),
+        ("POST /rest/v1/rpc/create_snap", 204, ""),
+    ]);
+    app.wait_for("Lan")?;
+    app.open_with_url("chatwave://snaps")?;
+    app.press("role:button[Chụp đáp lại]")?;
+    app.wait_for(SHOOT)?;
+    app.press(SHOOT)?;
+    app.press("role:button[Gửi cho Lan]")?;
+    // Back at Lan's.
+    app.wait_for("text:Biển đây")?;
+    app.wait_until("it is sent", SOON, |_| sent(&network, "create_snap").len() == 1)?;
+    assert_eq!(sent(&network, "create_snap")[0]["p_to"], serde_json::json!(["u2"]));
+    // The next one is for all again.
+    app.press("role:button[Chụp ảnh nhanh]")?;
+    app.wait_for(SHOOT)?;
+    app.press(SHOOT)?;
+    app.wait_for(SEND)
+}
+
+#[test]
+fn a_choice_of_friends_that_are_none_any_more_does_not_become_all() -> Result<(), String> {
+    let folder = Folder::new();
+    let storage = MemoryStorage::new([
+        ("session".to_owned(), SESSION.to_owned()),
+        ("snaps:audience".to_owned(), r#"["u9"]"#.to_owned()),
+    ]);
+    let routes = [LIST, FRIENDS, ME, READ, HISTORY, NO_POSTS, NO_MOMENTS, STORED,
+        ("POST /rest/v1/rpc/list_snaps", 200, "[]"), ("POST /rest/v1/rpc/create_snap", 204, "")];
+    let routes = routes.iter().map(|(route, status, body)| on_server(route, answer(*status, body)));
+    let mut app = launch_against(Os::Android, storage, Arc::new(StubNetwork::new(routes)), Some(&folder));
+    app.press("role:button[Chụp cho bạn bè]")?;
+    app.wait_for(SHOOT)?;
+    app.press(SHOOT)?;
+    app.wait_for("role:button[Chọn người nhận]")?;
+    app.settle();
+    assert_eq!(app.screen().count(SEND)?, 0);
+    app.press("role:button[Mọi bạn bè]")?;
+    app.wait_for(SEND)
+}
+
+#[test]
+fn an_answer_stays_for_its_author_whom_the_list_of_friends_lacks() -> Result<(), String> {
+    let folder = Folder::new();
+    let all = format!("[{}]", ONE.replace(r#""u2""#, r#""u9""#).replace("Lan", "Hoa"));
+    let (mut app, network) = with_folder(&folder, &[
+        ("POST /rest/v1/rpc/list_snaps", 200, &all),
+        ("POST /rest/v1/rpc/see_snap", 204, ""),
+        ("POST /rest/v1/rpc/create_snap", 204, ""),
+    ]);
+    app.wait_for("Lan")?;
+    app.open_with_url("chatwave://snaps")?;
+    app.press("role:button[Chụp đáp lại]")?;
+    app.wait_for(SHOOT)?;
+    app.press(SHOOT)?;
+    app.press("role:button[Gửi cho Hoa]")?;
+    app.wait_until("it is sent", SOON, |_| sent(&network, "create_snap").len() == 1)?;
+    assert_eq!(sent(&network, "create_snap")[0]["p_to"], serde_json::json!(["u9"]));
+    Ok(())
+}
+
+#[test]
+fn friends_pictures_come_before_the_users_own() -> Result<(), String> {
+    let (mut app, _) = with_news(&format!("{},{ONE}", OWN.replace("T10:00", "T15:00")));
+    app.wait_for("Lan")?;
+    app.open_with_url("chatwave://snaps")?;
+    app.wait_for("text:Biển đây")?;
+    app.drag("text:Biển đây", point(px(-250.0), px(0.0)), DragOptions::default())?;
+    app.wait_for("text:2/3 người đã xem 🔥")
 }
 
 #[test]
@@ -75,13 +222,14 @@ fn a_picture_goes_to_the_friends_chosen_and_a_refusal_is_explained() -> Result<(
     shoot(&mut app)?;
     app.press("role:button[Lan]")?;
     app.wait_for("role:button[Lan, đang chọn]")?;
-    app.press(SEND)?;
+    app.press("role:button[Gửi cho Lan]")?;
     app.wait_for("Bạn gửi được tối đa 50 ảnh nhanh trong 24 giờ.")?;
     assert_eq!(sent(&network, "create_snap")[0]["p_to"], serde_json::json!(["u2"]));
     assert_eq!(folder.files(), 1, "to try again with");
-    // Back returns to the camera, and leaves nothing.
-    app.back()?;
-    app.wait_for(SHOOT)?;
+    app.press("role:button[Thử lại]")?;
+    app.wait_until("it is tried again", SOON, |_| sent(&network, "create_snap").len() == 2)?;
+    app.press("role:button[Bỏ ảnh này]")?;
+    app.wait_for_gone("role:button[Bỏ ảnh này]", SOON)?;
     assert_eq!(folder.files(), 0);
     Ok(())
 }
@@ -126,11 +274,71 @@ fn a_new_picture_is_seen_and_gets_a_reaction_and_an_answer() -> Result<(), Strin
     app.type_text("text:Trả lời bằng tin nhắn…", "Đẹp quá")?;
     app.press("role:button[Gửi trả lời]")?;
     app.wait_for("text:Đã gửi vào cuộc trò chuyện.")?;
-    app.wait_until("the picture goes first", SOON, |_| !sent(&network, "send_message").is_empty())?;
-    let first = &sent(&network, "send_message")[0];
-    assert_eq!((&first["p_attachment"]["kind"], &first["p_body"]), (&"image".into(), &"".into()));
+    app.wait_until("it is sent", SOON, |_| !sent(&network, "send_message").is_empty())?;
+    // The picture goes first, and the words answer it.
+    let answer = &sent(&network, "send_message")[0];
+    assert_eq!((&answer["p_attachment"]["kind"], &answer["p_attachment"]["width"]), (&"image".into(), &1080.0.into()));
     app.back()?;
     app.wait_for("role:tab[Bảng tin]")
+}
+
+#[test]
+fn an_answer_says_which_picture_it_is_about_when_that_is_not_here() -> Result<(), String> {
+    let folder = Folder::new();
+    let list = format!("[{ONE}]");
+    // The first route that fits answers.
+    let common = [LIST, FRIENDS, ME, READ, HISTORY, NO_POSTS, NO_MOMENTS, TAKEN];
+    let more = [
+        ("GET /storage/v1/object/*", 404, "{}"),
+        ("POST /rest/v1/rpc/list_snaps", 200, list.as_str()),
+        ("POST /rest/v1/rpc/see_snap", 204, ""),
+    ];
+    let routes = common.iter().chain(&more).map(|(route, status, body)| on_server(route, answer(*status, body)));
+    let network = Arc::new(StubNetwork::new(routes));
+    let mut app = launch_against(Os::Android, signed_in(), network.clone(), Some(&folder));
+    app.wait_for("Lan")?;
+    app.open_with_url("chatwave://snaps")?;
+    app.type_text("text:Trả lời bằng tin nhắn…", "Đẹp quá")?;
+    app.press("role:button[Gửi trả lời]")?;
+    app.wait_until("it is sent", SOON, |_| !sent(&network, "send_message").is_empty())?;
+    let answer = &sent(&network, "send_message")[0];
+    let words = answer["p_body"].as_str().unwrap();
+    assert!(words.starts_with("Trả lời ảnh nhanh") && words.ends_with("“Biển đây”:\nĐẹp quá"), "{words}");
+    assert!(answer["p_attachment"].is_null());
+    Ok(())
+}
+
+#[test]
+fn any_emoji_can_be_given_and_shows_as_the_one_chosen() -> Result<(), String> {
+    let folder = Folder::new();
+    let all = format!("[{ONE}]");
+    let (mut app, network) = with_folder(&folder, &[
+        ("POST /rest/v1/rpc/list_snaps", 200, &all),
+        ("POST /rest/v1/rpc/see_snap", 204, ""),
+        ("POST /rest/v1/rpc/react_to_snap", 204, ""),
+    ]);
+    let closed = |app: &mut Headless| {
+        app.wait_until("the choice is closed", SOON, |app| app.count("role:button[Thả 🎉]").is_ok_and(|count| count == 0))
+    };
+    app.wait_for("Lan")?;
+    app.open_with_url("chatwave://snaps")?;
+    // Back closes the choice, not the page.
+    app.press("role:button[Icon khác]")?;
+    app.wait_for("role:button[Thả 🎉]")?;
+    app.back()?;
+    closed(&mut app)?;
+    app.press("role:button[Icon khác]")?;
+    app.press("role:button[Thả 🎉]")?;
+    app.wait_for("role:button[Icon khác, đang chọn 🎉]")?;
+    closed(&mut app)?;
+    // The same one again takes it back.
+    app.press("role:button[Icon khác, đang chọn 🎉]")?;
+    app.press("role:button[Thả 🎉, đang chọn]")?;
+    app.wait_for("role:button[Icon khác]")?;
+    app.wait_until("both are told", SOON, |_| sent(&network, "react_to_snap").len() == 2)?;
+    let given = sent(&network, "react_to_snap");
+    assert_eq!((&given[0]["p_reaction"], &given[1]["p_reaction"]), (&"🎉".into(), &serde_json::Value::Null));
+    Ok(())
 }
 
 #[test]
@@ -362,15 +570,73 @@ fn friends_pictures_look_out_beside_the_conversations() -> Result<(), String> {
 }
 
 #[test]
-fn own_pictures_do_not_look_out_beside_the_conversations() -> Result<(), String> {
+fn a_camera_waits_beside_the_conversations_without_new_pictures() -> Result<(), String> {
     let (mut app, _) = with_news(OWN);
+    app.wait_for("Lan")?;
+    app.press("role:button[Chụp cho bạn bè]")?;
+    app.wait_for(SHOOT)?;
+    // Those that are there already are a press away.
+    app.press("role:button[Ảnh nhanh đã có]")?;
+    app.wait_for("text:2/3 người đã xem 🔥")?;
+    app.back()?;
+    app.back()?;
+    app.drag("role:button[Chụp cho bạn bè]", point(px(80.0), px(0.0)), DragOptions::default())?;
+    app.wait_for_gone("role:button[Chụp cho bạn bè]", SOON)
+}
+
+#[test]
+fn a_picture_is_gone_once_it_was_seen() -> Result<(), String> {
+    let folder = Folder::new();
+    let all = format!("[{NEWER},{ONE},{OWN}]");
+    let (mut app, network) = with_folder(&folder, &[
+        ("POST /rest/v1/rpc/list_snaps", 200, &all),
+        // The server does not learn it.
+        ("POST /rest/v1/rpc/see_snap", 503, "{}"),
+    ]);
+    app.wait_for("role:button[Xem ảnh nhanh, 2 ảnh mới]")?;
+    app.press("role:button[Xem ảnh nhanh, 2 ảnh mới]")?;
+    app.wait_for("text:Mới tinh")?;
+    app.wait_until("it is seen", SOON, |_| sent(&network, "see_snap").len() == 1)?;
+    // While the page is open one can go back to it.
+    app.drag("text:Mới tinh", point(px(-250.0), px(0.0)), DragOptions::default())?;
+    app.settle();
+    app.drag("label:Ảnh của Lan: Biển đây", point(px(250.0), px(0.0)), DragOptions::default())?;
+    app.settle();
+    app.wait_for("label:Ảnh của Minh: Mới tinh")?;
+    app.back()?;
+    app.wait_for_gone("text:Mới tinh", SOON)?;
+    let told = sent(&network, "see_snap").len();
+    // The list says that it is new, but the device knows better, and says so again.
+    app.open_with_url("chatwave://snaps")?;
+    app.wait_until("it is told again", SOON, |_| sent(&network, "see_snap").len() > told)?;
+    app.settle();
+    assert_eq!(app.screen().count("text:Mới tinh")?, 0);
+    let kept = std::fs::read_dir(folder.0.join("media")).unwrap().flatten();
+    assert!(!kept.map(|file| file.file_name()).any(|name| name == "00000000-0000-4000-8000-000000000024"), "its file is deleted");
+    Ok(())
+}
+
+#[test]
+fn one_seen_on_another_device_does_not_show() -> Result<(), String> {
+    let (mut app, _) = with_news(&format!("{},{OWN}", ONE.replace(r#""seen":false"#, r#""seen":true"#)));
     app.wait_for("Lan")?;
     app.open_with_url("chatwave://snaps")?;
     app.wait_for("text:2/3 người đã xem 🔥")?;
-    app.back()?;
     app.settle();
-    assert_eq!(app.screen().count("role:button[Xem ảnh nhanh]")?, 0);
+    assert_eq!(app.screen().count("text:Biển đây")?, 0);
     Ok(())
+}
+
+#[test]
+fn the_grid_covers_what_was_not_seen() -> Result<(), String> {
+    let (mut app, _) = with_news(&format!("{NEWER},{ONE}"));
+    app.wait_for("Lan")?;
+    app.open_with_url("chatwave://snaps")?;
+    app.wait_for("text:Mới tinh")?;
+    app.press("role:button[Xem tất cả]")?;
+    let lans = format!("role:button[Ảnh của Lan, {}, chưa xem]", crate::ui::moment("2026-12-28T11:00:00+00:00"));
+    app.press(&lans)?;
+    app.wait_for("label:Ảnh của Lan: Biển đây")
 }
 
 #[test]

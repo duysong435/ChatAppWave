@@ -926,23 +926,25 @@ pub(crate) fn send_round(conversation: &str, id: &str, mime: &str, seconds: f64,
 }
 
 /// Answers a snap: its picture, then `words` that answer it, as what a message
-/// with a file says is shown nowhere.
-pub(crate) fn answer_snap(conversation: &str, snap: &Attachment, words: &str) {
+/// with a file says is shown nowhere. `about` says which one it is instead, when
+/// its picture is not here.
+pub(crate) fn answer_snap(conversation: &str, snap: &Attachment, about: &str, words: &str) {
     open_thread(conversation);
     let draft = Message::draft(session::user_id(), "", None);
     media::duplicate(snap.message_id(), &draft.id);
     let size = media::size(&draft.id);
-    // The picture may not be here yet, or no more.
-    let shown = (size > 0).then(|| draft.id.clone());
-    if size > 0 {
-        let attachment = Attachment {
-            width: snap.width,
-            height: snap.height,
-            ..media::describe(conversation, &draft.id, Kind::Image, "anh-nhanh.jpg", &snap.mime, size)
-        };
-        post(conversation, Message { attachment: Some(attachment), ..draft });
+    if size == 0 {
+        send(conversation, &format!("{about}\n{words}"), None);
+        return;
     }
-    send(conversation, words, shown);
+    let shown = draft.id.clone();
+    let attachment = Attachment {
+        width: snap.width,
+        height: snap.height,
+        ..media::describe(conversation, &draft.id, Kind::Image, "anh-nhanh.jpg", &snap.mime, size)
+    };
+    post(conversation, Message { attachment: Some(attachment), ..draft });
+    send(conversation, words, Some(shown));
 }
 
 /// Gives up a message that was not sent.
@@ -1178,9 +1180,10 @@ fn receive(row: Row) -> bool {
 
 // --- Staying in step --------------------------------------------------------
 
-/// The messages whose files are nowhere but on this device.
+/// The messages and snaps whose files are nowhere but on this device.
 pub(crate) fn unsent_files() -> Vec<String> {
-    cache::all_unsent().into_iter().map(|unsent| unsent.id).collect()
+    let messages = cache::all_unsent().into_iter().map(|unsent| unsent.id);
+    messages.chain(snaps::leaving::unsent_files()).collect()
 }
 
 /// Sends queued messages and follows the server while its owner lives.

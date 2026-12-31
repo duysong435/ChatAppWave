@@ -20,6 +20,8 @@ use nsh_core::{
     prelude::*,
 };
 
+pub(super) use panel::EMOJI;
+
 use compose::{Composer, Editing, composer, stop_editing};
 use tray::Tray;
 

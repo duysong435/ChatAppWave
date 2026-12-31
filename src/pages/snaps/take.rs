@@ -19,9 +19,9 @@ use crate::{
     pages::friends::settings_button,
     people,
     permit::{self, Need},
-    session, snaps,
+    session,
+    snaps::{self, Start, leaving},
     supabase::{
-        ApiError,
         db::{Person, Relation},
         posts::Picture,
     },
@@ -56,9 +56,15 @@ pub(crate) fn take_snap() -> NavPage {
     let picture = signal(None::<Picture>);
     let words = signal(String::new());
     // Nobody chosen: all friends.
-    let chosen = signal(BTreeSet::<String>::new());
-    let (busy, error) = (signal(false), signal(None::<&'static str>));
+    let chosen = signal(snaps::last_audience());
+    // Those chosen are friends no more: that must not make it all friends.
+    let nobody = signal(false);
+    // It is for one friend, and the next one is not.
+    let answers = signal(false);
+    let error = signal(None::<&'static str>);
     let (ready, failed) = (signal(false), signal(false));
+    // The user was faster than the camera.
+    let early = signal(false);
     let page = element_ref();
     let held = Held::default();
     {
@@ -97,6 +103,37 @@ pub(crate) fn take_snap() -> NavPage {
             }
         });
     }
+    {
+        let held = held.clone();
+        effect(move || match snaps::take_start() {
+            Some(Start::Answer(friend)) => {
+                chosen.set(BTreeSet::from([friend]));
+                nobody.set(false);
+                answers.set(true);
+            }
+            Some(Start::Back(back)) => {
+                held.hold(&back.picture.id);
+                // One friend may have been for an answer.
+                answers.set(true);
+                chosen.set(back.to.into_iter().flatten().collect());
+                nobody.set(false);
+                words.set(back.body);
+                picture.set(Some(back.picture));
+            }
+            None => {}
+        });
+    }
+    // Of those chosen the last time. Who is answered may be too new a friend for the
+    // list, and the server knows.
+    effect(move || {
+        if people::loaded() && !answers.get() {
+            let friends: BTreeSet<_> = people::all(Relation::Friend).into_iter().map(|friend| friend.profile.id).collect();
+            if !chosen.with_untracked(|chosen| chosen.is_subset(&friends)) {
+                chosen.update(|chosen| chosen.retain(|id| friends.contains(id)));
+                nobody.set(chosen.with_untracked(BTreeSet::is_empty));
+            }
+        }
+    });
     let hear: Rc<dyn Fn(Said)> = {
         let keep = keep.clone();
         Rc::new(move |said| match said {
@@ -133,6 +170,7 @@ pub(crate) fn take_snap() -> NavPage {
     effect(move || {
         if !live.get() {
             ready.set(false);
+            early.set(false);
         }
     });
     // It may have been allowed in the system's settings meanwhile.
@@ -146,12 +184,23 @@ pub(crate) fn take_snap() -> NavPage {
         move |what: Ask| {
             if ready.get_untracked() {
                 camera::ask(page, &hear, what);
-            } else {
-                // Tries again, if it failed.
+            } else if failed.get_untracked() {
+                // Tries again.
                 failed.set(false);
+            } else if what == Ask::Take {
+                early.set(true);
             }
         }
     };
+    {
+        let ask = ask.clone();
+        effect(move || {
+            if ready.get() && early.get() {
+                early.set(false);
+                untracked(|| ask(Ask::Take));
+            }
+        });
+    }
     let choose = move || {
         let keep = keep.clone();
         spawn(async move {
@@ -165,12 +214,10 @@ pub(crate) fn take_snap() -> NavPage {
     let again = {
         let held = held.clone();
         move || {
-            if !busy.get_untracked() {
-                dismiss_keyboard();
-                picture.set(None);
-                failed.set(false);
-                held.drop_it();
-            }
+            dismiss_keyboard();
+            picture.set(None);
+            failed.set(false);
+            held.drop_it();
         }
     };
     {
@@ -184,22 +231,30 @@ pub(crate) fn take_snap() -> NavPage {
         });
     }
     let send = move || {
+        if nobody.get_untracked() {
+            return;
+        }
         dismiss_keyboard();
-        let held = held.clone();
-        ui::attempt(busy, error, async move {
-            let Some(shot) = picture.get_untracked() else {
-                return Ok(());
-            };
-            let to: Vec<String> = chosen.get_untracked().into_iter().collect();
-            let said = words.get_untracked();
-            snaps::publish(&shot, said.trim(), (!to.is_empty()).then_some(&*to)).await?;
-            // It is the server's now, and shows from here.
-            held.0.take();
-            snaps::ask_for(&shot.id);
-            nav::close(&Route::TakeSnap);
-            nav::show(Route::Snaps);
-            Ok::<(), ApiError>(())
-        });
+        // Its file is not this page's any more. Nor is there one for a second press.
+        let (Some(shot), Some(_)) = (picture.get_untracked(), held.0.take()) else {
+            return;
+        };
+        let to = chosen.get_untracked();
+        if !answers.get_untracked() {
+            snaps::keep_audience(&to);
+        }
+        let to: Vec<String> = to.into_iter().collect();
+        leaving::send(shot, words.get_untracked().trim(), (!to.is_empty()).then_some(to));
+        nav::close(&Route::TakeSnap);
+    };
+
+    // The last choice is kept, so it is said each time.
+    let to = move || {
+        if nobody.get() {
+            "Chọn người nhận".to_owned()
+        } else {
+            format!("Gửi cho {}", whom(&chosen.get().into_iter().collect::<Vec<_>>()))
+        }
     };
 
     let square = {
@@ -228,7 +283,12 @@ pub(crate) fn take_snap() -> NavPage {
                 }))
         }
     };
-    ui::titled_page("Ảnh nhanh mới").child(ui::scroll_body(
+    // Not over a picture, which would be lost.
+    let others = when(
+        move || picture.with(Option::is_none),
+        || ui::icon_button(icons::SQUARES_FOUR, "Ảnh nhanh đã có", || nav::show(Route::Snaps)),
+    );
+    ui::titled_page("Ảnh nhanh mới").header_right(others).child(ui::scroll_body(
         view()
             .child(square())
             .child(ui::error_line(error))
@@ -237,16 +297,19 @@ pub(crate) fn take_snap() -> NavPage {
             .child(dynamic(move || {
                 if picture.with(Option::is_none) {
                     let (shoot, flip) = (ask.clone(), ask.clone());
-                    return shutter(move || ready.get() || failed.get(), choose.clone(), move || shoot(Ask::Take), move || flip(Ask::Flip)).into_element();
+                    return view()
+                        .child(shutter(move || ready.get() || failed.get(), choose.clone(), move || shoot(Ask::Take), move || flip(Ask::Flip)))
+                        .child(ui::hint(to).text_center())
+                        .into_element();
                 }
                 let (again, send) = (again.clone(), send.clone());
                 view()
                     .gap_4()
                     .child(ui::field("Thêm vài lời…", words).max_length(snaps::MAX_LENGTH))
-                    .child(friends(chosen))
+                    .child(friends(chosen, nobody))
                     .child(ui::primary_button(
-                        move || if busy.get() { "Đang gửi…" } else { "Gửi" },
-                        move || !busy.get() && !(people::loaded() && people::all(Relation::Friend).is_empty()),
+                        to,
+                        move || !nobody.get() && !(people::loaded() && people::all(Relation::Friend).is_empty()),
                         send,
                     ))
                     .child(
@@ -255,7 +318,7 @@ pub(crate) fn take_snap() -> NavPage {
                             .justify_center()
                             .gap_4()
                             .child(ui::text_button("Chỉnh sửa", move || {
-                                if let Some(shot) = picture.get_untracked().filter(|_| !busy.get_untracked()) {
+                                if let Some(shot) = picture.get_untracked() {
                                     nav::push(Route::EditPicture(shot.file(&session::user_id()), Goes::Snap));
                                 }
                             }))
@@ -311,8 +374,22 @@ fn preview(shot: &Picture) -> impl IntoElement + use<> {
     .label("Ảnh sắp gửi")
 }
 
-/// All friends, or some of them.
-fn friends(chosen: Signal<BTreeSet<String>>) -> impl IntoElement {
+/// Who gets it, in words (tracked). Nobody chosen: all friends.
+pub(super) fn whom(chosen: &[String]) -> String {
+    match chosen {
+        [] => "mọi bạn bè".to_owned(),
+        [one] => people::all(Relation::Friend)
+            .into_iter()
+            .find(|friend| friend.profile.id == *one)
+            .map(|friend| people::nickname(one).unwrap_or(friend.profile.display_name))
+            .or_else(|| snaps::author_named(one))
+            .unwrap_or_else(|| "1 người".to_owned()),
+        some => format!("{} người", some.len()),
+    }
+}
+
+/// All friends, or some of them. `nobody`: until the user chooses.
+fn friends(chosen: Signal<BTreeSet<String>>, nobody: Signal<bool>) -> impl IntoElement {
     let list = || people::all(Relation::Friend);
     when(
         move || people::loaded() && list().is_empty(),
@@ -324,7 +401,8 @@ fn friends(chosen: Signal<BTreeSet<String>>) -> impl IntoElement {
                 view()
                     .flex_row()
                     .gap_2()
-                    .child(ui::chip("Mọi bạn bè", move || chosen.with(BTreeSet::is_empty), move || {
+                    .child(ui::chip("Mọi bạn bè", move || chosen.with(BTreeSet::is_empty) && !nobody.get(), move || {
+                        nobody.set(false);
                         chosen.set(BTreeSet::new());
                     }))
                     .child(each(
@@ -336,6 +414,7 @@ fn friends(chosen: Signal<BTreeSet<String>>) -> impl IntoElement {
                             let name = untracked(|| people::nickname(&id)).unwrap_or(profile.display_name);
                             let of = id.clone();
                             ui::chip(name, move || chosen.with(|chosen| chosen.contains(&of)), move || {
+                                nobody.set(false);
                                 chosen.update(|chosen| {
                                     if !chosen.remove(&id) {
                                         chosen.insert(id.clone());

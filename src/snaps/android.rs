@@ -1,4 +1,4 @@
-//! `SnapWidget` in `android/java`, through JNI.
+//! `SnapWidget` in `android/java`, and the window of the app, through JNI.
 
 use nsh::jni::{
     JNIEnv,
@@ -6,7 +6,13 @@ use nsh::jni::{
     objects::{JClass, JObject, JValue},
 };
 
+use nsh_core::prelude::*;
+
 use super::Shown;
+
+/// `WindowManager.LayoutParams.FLAG_SECURE`: no screenshots, no recording, and
+/// nothing in the list of recent apps.
+const SECURE: i32 = 0x2000;
 
 pub(super) fn can_add() -> bool {
     with_widget(|env, widget, context| {
@@ -46,6 +52,27 @@ pub(super) fn show(shown: &Shown) {
 pub(super) fn clear() {
     with_widget(|env, widget, context| {
         env.call_static_method(widget, "clear", "(Landroid/content/Context;)V", &[JValue::Object(context)]).map(drop)
+    });
+}
+
+pub(super) fn guard(on: bool) {
+    // The page that asks for it may be closing.
+    Owner::detached().run(|| {
+        spawn(async move {
+            let done = run_on_main_thread(move || {
+                nsh::with_env(|env| {
+                    let Some(activity) = nsh::presenting_activity(env)? else {
+                        return Ok(false);
+                    };
+                    let window = env.call_method(&activity, "getWindow", "()Landroid/view/Window;", &[])?.l()?;
+                    let method = if on { "addFlags" } else { "clearFlags" };
+                    env.call_method(&window, method, "(I)V", &[JValue::Int(SECURE)]).map(|_| true)
+                })
+            });
+            if !matches!(done.await, Ok(Ok(true))) {
+                log::warn!("snaps: the window did not take it: guarded {on}");
+            }
+        });
     });
 }
 

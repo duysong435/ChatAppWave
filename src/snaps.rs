@@ -1,6 +1,7 @@
 //! Snaps ("Ảnh nhanh"): pictures taken on the spot and sent to friends, whose
-//! home screens show the latest in Wave's widget. The list is not kept on the
-//! device, but for its pictures.
+//! home screens show the latest in Wave's widget. A friend sees one once: it is
+//! gone when the page that showed it closes. The list is not kept on the device,
+//! but for its pictures.
 
 #[cfg(all(target_os = "android", not(test)))]
 #[path = "snaps/android.rs"]
@@ -9,15 +10,18 @@ mod platform;
 #[path = "snaps/none.rs"]
 mod platform;
 
+pub(crate) mod leaving;
+
+use std::collections::BTreeSet;
+
 use chrono::DateTime;
-use nsh_core::prelude::*;
+use nsh_core::{prelude::*, storage::Storage};
 
 use crate::{
     media::{self, File},
     people, push, session,
     supabase::{
         ApiError,
-        posts::Picture,
         snaps::{self as server, PAGE, Snap, Viewer},
         storage::{self, Bucket},
     },
@@ -54,39 +58,131 @@ pub(crate) fn asked_is_unknown() -> bool {
 /// Where the one asked for is, once (tracked).
 pub(crate) fn take_asked() -> Option<usize> {
     let id = global::<Asked>().get().0?;
-    let at = state().with(|snaps| snaps.list.as_ref()?.iter().position(|one| one.id == id))?;
+    let at = state().with(|snaps| in_order(snaps).position(|one| one.id == id))?;
     ask_for("");
     Some(at)
+}
+
+/// What the page that takes one begins with, but for an empty one.
+#[derive(Clone)]
+pub(crate) enum Start {
+    /// For this friend only, who sent one.
+    Answer(String),
+    /// One that was taken back.
+    Back(leaving::Leaving),
+}
+
+#[derive(Clone, Default)]
+struct Starts(Option<Start>);
+
+/// To be followed by opening that page. One that is open already takes it too.
+pub(crate) fn start_with(start: Start) {
+    global::<Starts>().set(Starts(Some(start)));
+}
+
+/// Once (tracked).
+pub(crate) fn take_start() -> Option<Start> {
+    let start = global::<Starts>().get().0;
+    if start.is_some() {
+        global::<Starts>().set(Starts::default());
+    }
+    start
+}
+
+const AUDIENCE: &str = "snaps:audience";
+
+/// Who got the last one; nobody: all friends.
+pub(crate) fn last_audience() -> BTreeSet<String> {
+    Storage::get_item(AUDIENCE).and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
+}
+
+pub(crate) fn keep_audience(chosen: &BTreeSet<String>) {
+    let kept = serde_json::to_string(chosen).is_ok_and(|text| Storage::set_item(AUDIENCE, text).is_ok());
+    if !kept {
+        log::warn!("who gets the snaps could not be kept");
+    }
+}
+
+/// Keeps others from taking the screen while `on`, as what shows is seen once.
+pub(crate) fn guard(on: bool) {
+    platform::guard(on);
 }
 
 /// When the latest was sent of those the user put away from beside the
 /// conversations.
 #[derive(Clone, Default)]
-struct Away(Option<String>);
+struct Away(Option<Option<String>>);
 
 /// Until there is a newer one, or the app is started again.
 pub(crate) fn put_away() {
     let latest = untracked(|| from_friends(1)).pop().map(|one| one.created_at);
-    global::<Away>().set(Away(latest));
+    global::<Away>().set(Away(Some(latest)));
 }
 
 /// The latest of the user's friends, unless they were put away.
-pub(crate) fn beside_chats(most: usize) -> Vec<Snap> {
+pub(crate) fn beside_chats(most: usize) -> Option<Vec<Snap>> {
     let time = |at: &str| DateTime::parse_from_rfc3339(at).ok();
     let latest = from_friends(most);
-    let newer = global::<Away>().get().0.is_none_or(|away| latest.first().is_some_and(|one| time(&one.created_at) > time(&away)));
-    if newer { latest } else { Vec::new() }
+    let newest = latest.first().and_then(|one| time(&one.created_at));
+    let newer = global::<Away>().get().0.is_none_or(|away| newest > away.as_deref().and_then(time));
+    newer.then_some(latest)
 }
 
-/// The latest first.
+/// Those that wait for the user, the latest first.
 pub(crate) fn from_friends(most: usize) -> Vec<Snap> {
     let me = session::user_id();
-    state().with(|snaps| snaps.list.iter().flatten().filter(|one| one.author_id != me).take(most).cloned().collect())
+    let waits = |one: &&Snap| one.author_id != me && !one.seen;
+    state().with(|snaps| snaps.list.iter().flatten().filter(waits).take(most).cloned().collect())
+}
+
+/// Those that were seen and are no more. The server may not know it yet.
+#[derive(Clone, Default)]
+struct Gone(BTreeSet<String>);
+
+/// The page that showed them closed: those that were seen are gone.
+pub(crate) fn close() {
+    let me = untracked(session::user_id);
+    let over = |one: &Snap| one.seen && one.author_id != me;
+    let ids: Vec<_> = state().with_untracked(|snaps| {
+        snaps.list.iter().flatten().filter(|one| over(one)).map(|one| one.id.clone()).collect()
+    });
+    if ids.is_empty() {
+        return;
+    }
+    state().update(|snaps| {
+        if let Some(list) = &mut snaps.list {
+            list.retain(|one| !over(one));
+        }
+    });
+    ids.iter().for_each(|id| media::forget(id));
+    global::<Gone>().update(|gone| gone.0.extend(ids));
+}
+
+/// Leaves out what the user is done with. What is still in the list is on the
+/// page that is open.
+fn without_gone(fetched: Vec<Snap>) -> Vec<Snap> {
+    let me = untracked(session::user_id);
+    let (known, gone) = (untracked(ids), global::<Gone>().get_untracked().0);
+    let (over, rest): (Vec<_>, Vec<_>) = fetched.into_iter().partition(|one| {
+        one.author_id != me && (gone.contains(&one.id) || (one.seen && !known.contains(&one.id)))
+    });
+    for one in over {
+        if !one.seen {
+            // It was not told the first time.
+            tell_seen(one.id.clone());
+        }
+        media::forget(&one.id);
+    }
+    rest
 }
 
 pub(crate) fn reset() {
     ask_for("");
+    global::<Starts>().set(Starts::default());
+    Storage::remove_item(AUDIENCE);
+    leaving::reset();
     global::<Away>().set(Away::default());
+    global::<Gone>().set(Gone::default());
     state().set(Snaps::default());
     platform::clear();
 }
@@ -99,12 +195,23 @@ pub(crate) fn count() -> usize {
     state().with(|snaps| snaps.list.as_ref().map_or(0, Vec::len))
 }
 
+/// As the page shows them: those of friends, then the user's own.
+fn in_order(snaps: &Snaps) -> impl Iterator<Item = &Snap> {
+    let me = session::user_id();
+    let is_mine = move |one: &&Snap| one.author_id == me;
+    let list = snaps.list.iter().flatten();
+    list.clone().filter({
+        let is_mine = is_mine.clone();
+        move |one| !is_mine(one)
+    }).chain(list.filter(is_mine))
+}
+
 pub(crate) fn ids() -> Vec<String> {
-    state().with(|snaps| snaps.list.iter().flatten().map(|one| one.id.clone()).collect())
+    state().with(|snaps| in_order(snaps).map(|one| one.id.clone()).collect())
 }
 
 pub(crate) fn at(index: usize) -> Option<Snap> {
-    state().with(|snaps| snaps.list.as_ref()?.get(index).cloned())
+    state().with(|snaps| in_order(snaps).nth(index).cloned())
 }
 
 pub(crate) fn one(id: &str) -> Option<Snap> {
@@ -121,15 +228,24 @@ pub(crate) fn author(one: &Snap) -> String {
     people::nickname(&one.author_id).unwrap_or_else(|| one.author_name.clone())
 }
 
+/// The name of who sent one of those that are loaded (tracked).
+pub(crate) fn author_named(user: &str) -> Option<String> {
+    let one = state().with(|snaps| snaps.list.iter().flatten().find(|one| one.author_id == user).cloned())?;
+    Some(author(&one))
+}
+
 /// Fetches the latest. The older ones that were loaded stay.
 pub(crate) async fn refresh() -> Result<(), ApiError> {
-    let mut latest = server::list(&session::token().await?, None).await?;
+    let fetched = server::list(&session::token().await?, None).await?;
     if !session::signed_in() {
         return Ok(());
     }
-    learn_faces(&latest);
+    learn_faces(&fetched);
+    let last = fetched.last().filter(|_| fetched.len() >= PAGE).cloned();
+    let found: BTreeSet<_> = fetched.iter().map(|one| one.id.clone()).collect();
+    let mut latest = without_gone(fetched);
     let me = untracked(session::user_id);
-    if let Some(one) = latest.iter().find(|one| one.author_id != me) {
+    if let Some(one) = latest.iter().find(|one| one.author_id != me && !one.seen) {
         media::want_again(&one.file());
     }
     state().update(|snaps| {
@@ -138,12 +254,12 @@ pub(crate) async fn refresh() -> Result<(), ApiError> {
             latest.iter_mut().filter(|new| new.id == one.id).for_each(|new| new.seen = true);
         }
         let time = |one: &Snap| DateTime::parse_from_rfc3339(&one.created_at).ok();
-        match latest.last().filter(|_| latest.len() >= PAGE) {
+        match last {
             Some(last) => {
-                let end = time(last);
+                let end = time(&last);
                 let old = snaps.list.take().unwrap_or_default();
                 // Otherwise some between them may be missing.
-                let joined = old.first().is_some_and(|first| latest.iter().any(|one| one.id == first.id));
+                let joined = old.first().is_some_and(|first| found.contains(&first.id));
                 snaps.more |= !joined;
                 latest.extend(old.into_iter().filter(|one| joined && time(one) < end));
             }
@@ -161,10 +277,12 @@ pub(crate) async fn load_older() -> Result<(), ApiError> {
     };
     let older = server::list(&session::token().await?, Some(&last)).await?;
     learn_faces(&older);
+    let more = older.len() >= PAGE;
+    let older = without_gone(older);
     state().update(|snaps| {
         // Not after another load, or signing out.
         if let Some(list) = snaps.list.as_mut().filter(|list| list.last().is_some_and(|one| one.id == last.id)) {
-            snaps.more = older.len() >= PAGE;
+            snaps.more = more;
             list.extend(older);
         }
     });
@@ -199,7 +317,10 @@ pub(crate) fn see(id: &str) {
     }
     change(id, |one| one.seen = true);
     push::dismiss(id);
-    let id = id.to_owned();
+    tell_seen(id.to_owned());
+}
+
+fn tell_seen(id: String) {
     // The page may close before the answer is here.
     Owner::detached().run(|| {
         spawn(async move {
@@ -225,18 +346,6 @@ pub(crate) async fn react(id: &str, reaction: &str) -> Result<(), ApiError> {
         change(id, |one| one.reaction = before);
     }
     told
-}
-
-/// Sends the picture kept under its id. After a failure the same call goes on:
-/// what the server has already stays.
-pub(crate) async fn publish(picture: &Picture, body: &str, to: Option<&[String]>) -> Result<(), ApiError> {
-    media::upload(&session::token().await?, &picture.file(&session::user_id())).await?;
-    server::create(&session::token().await?, picture, body, to).await?;
-    // It is there: that the list could not be loaded is no reason to try again.
-    if let Err(error) = refresh().await {
-        log::warn!("the snaps are not up to date: {error:?}");
-    }
-    Ok(())
 }
 
 pub(crate) async fn viewers(id: &str) -> Result<Vec<Viewer>, ApiError> {
@@ -281,13 +390,12 @@ pub(crate) fn add_widget() {
     platform::add();
 }
 
-/// Keeps the widget at the latest that a friend sent, while its owner lives:
-/// what a push brought may be deleted meanwhile, or never have come.
+/// Sends what is left from before, and keeps the widget at the latest from a friend
+/// that the user has not seen, while its owner lives: what a push brought may be
+/// deleted meanwhile, or never have come.
 pub(crate) fn run() {
-    let latest = computed(|| {
-        let me = session::user_id();
-        state().with(|snaps| Some(snaps.list.as_ref()?.iter().find(|one| one.author_id != me).cloned()))
-    });
+    leaving::resume();
+    let latest = computed(|| loaded().then(|| from_friends(1).pop()));
     effect(move || {
         // Not known yet.
         let Some(latest) = latest.get() else {

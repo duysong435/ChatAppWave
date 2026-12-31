@@ -130,7 +130,7 @@ fn SignedIn() -> impl IntoElement {
     });
     // Covered is not enough: a screen reader would still read the pages.
     let covered = move || lock::locked() || is_hidden.get();
-    let pages = view().flex_1().style_when(covered, |s| s.invisible()).child(pages_stack());
+    let pages = view().flex_1().style_when(covered, |s| s.invisible()).child(pages_stack()).child(whole.then(pages::leaving_snaps));
     view().flex_1().child(pages).child(pages::lock_screen()).child(whole.then(call::screen))
 }
 

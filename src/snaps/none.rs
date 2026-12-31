@@ -14,3 +14,7 @@ pub(super) fn show(shown: &Shown) {
 }
 
 pub(super) fn clear() {}
+
+pub(super) fn guard(on: bool) {
+    log::debug!("the screen is not guarded: {on}");
+}

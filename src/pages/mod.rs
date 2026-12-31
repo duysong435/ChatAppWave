@@ -86,7 +86,7 @@ pub(crate) use room::room;
 pub(crate) use schedule::schedule;
 pub(crate) use search::search;
 pub(crate) use security::security;
-pub(crate) use snaps::{shown as snaps, snap_viewers, take_snap};
+pub(crate) use snaps::{leaving_snaps, shown as snaps, snap_viewers, take_snap};
 pub(crate) use starred::starred;
 pub(crate) use sticker_store::{sticker_pack, sticker_store};
 pub(crate) use strangers::strangers;

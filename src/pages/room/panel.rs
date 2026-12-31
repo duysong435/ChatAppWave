@@ -32,7 +32,7 @@ pub(super) enum Tab {
 }
 
 /// Also what a message can be given: the server knows them.
-pub(super) const EMOJI: [&str; 48] = [
+pub(in crate::pages) const EMOJI: [&str; 48] = [
     "😀", "😂", "🤣", "😊", "😍", "🥰", "😘", "😎", "🤩", "🥳", "😇", "🤔", "🙄", "😴", "😋", "😜", "😢", "😭", "😤",
     "😡", "😱", "🥶", "🤒", "🤗", "👍", "👎", "👏", "🙏", "💪", "👌", "✌️", "🤝", "❤️", "💔", "🔥", "🎉", "🎂", "🌹",
     "⭐", "💯", "✅", "❌", "☕", "🍻", "🍜", "⚽", "🚗", "🏖️",
