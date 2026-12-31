@@ -18,6 +18,7 @@ struct Job {
     reply_to: Option<String>,
     once: bool,
     words: String,
+    silent: bool,
     done: Sender<bool>,
 }
 
@@ -25,16 +26,18 @@ struct Job {
 struct Queue(Option<Sender<Job>>);
 
 /// Sends each as a message, pictures first and as an album, and `words` after them;
-/// the first answers `reply_to`. Says in the end whether all could be taken.
+/// the first answers `reply_to`, and none notifies anybody if `silent`. Says in the end
+/// whether all could be taken.
 pub(crate) fn send_chosen(
     conversation: &str,
     items: Vec<Item>,
     reply_to: Option<String>,
     once: bool,
     words: String,
+    silent: bool,
 ) -> Receiver<bool> {
     let (done, all) = async_channel::bounded(1);
-    let job = Job { conversation: conversation.to_owned(), items, reply_to, once, words, done };
+    let job = Job { conversation: conversation.to_owned(), items, reply_to, once, words, silent, done };
     if let Some(queue) = global::<Queue>().with_untracked(|queue| queue.0.clone()) {
         let _ = queue.try_send(job);
     }
@@ -52,7 +55,7 @@ pub(super) fn run() {
     });
 }
 
-async fn send(Job { conversation, items, mut reply_to, once, words, .. }: Job) -> bool {
+async fn send(Job { conversation, items, mut reply_to, once, words, silent, .. }: Job) -> bool {
     let (videos, pictures): (Vec<_>, Vec<_>) = items.into_iter().partition(Item::is_video);
     let album = (pictures.len() > 1).then(|| uuid::Uuid::new_v4().to_string());
     let mut all = true;
@@ -81,9 +84,10 @@ async fn send(Job { conversation, items, mut reply_to, once, words, .. }: Job) -
         attachment.height = copied.sides.map(|(_, height)| height);
         media::want(&attachment);
         let album = album.clone().filter(|_| !item.is_video());
-        post(&conversation, Message { attachment: Some(attachment), reply_to: reply_to.take(), album, once, ..draft });
+        let (attachment, reply_to) = (Some(attachment), reply_to.take());
+        post(&conversation, Message { attachment, reply_to, album, once, silent, ..draft });
     }
     // Still an answer, if nothing before them could be sent.
-    super::send(&conversation, &words, reply_to);
+    super::send_text(&conversation, &words, reply_to, silent);
     all
 }

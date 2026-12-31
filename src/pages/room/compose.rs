@@ -127,25 +127,13 @@ fn write_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
                 });
                 return;
             }
-            if tray.any() {
-                // In slow mode the words would come too early.
-                let slow = untracked(|| chat::slow_seconds(&conversation)) > 0;
-                let words = if slow { String::new() } else { draft.get_untracked() };
-                tray.send(&conversation, words, state);
-                if slow {
-                    return;
-                }
-            } else {
-                chat::send(&conversation, &draft.get_untracked(), reply.get_untracked());
-            }
-            draft.set(String::new());
-            reply.set(None);
+            send_written(&conversation, state, false);
         }
     };
     let (quiet_to, cell) = (conversation.clone(), Owner::current());
     let quietly = move || {
         // Nobody is told of the user's own notes anyway.
-        if editing.with_untracked(Option::is_some) || state.is_saved.get_untracked() || !written.get_untracked() {
+        if editing.with_untracked(Option::is_some) || state.is_saved.get_untracked() {
             return;
         }
         let conversation = quiet_to.clone();
@@ -260,17 +248,32 @@ fn write_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
         ))
 }
 
-/// Offers to send what is written without a notification for the others.
-async fn send_quietly(conversation: SharedString, Composer { draft, reply, .. }: Composer) {
-    let (body, answered) = (draft.get_untracked(), reply.get_untracked());
+/// Sends what is chosen and what is written.
+fn send_written(conversation: &str, state: Composer, silent: bool) {
+    let Composer { draft, reply, tray, .. } = state;
+    if untracked(|| tray.any()) {
+        // The words would come before the wait of slow mode is over.
+        let slowed = untracked(|| chat::is_slowed(conversation));
+        let words = if slowed { String::new() } else { draft.get_untracked() };
+        tray.send(conversation, words, silent, state);
+        if slowed {
+            return;
+        }
+    } else {
+        chat::send_text(conversation, &draft.get_untracked(), reply.get_untracked(), silent);
+    }
+    draft.set(String::new());
+    reply.set(None);
+}
+
+/// Offers to send what is chosen and written without a notification for the others.
+async fn send_quietly(conversation: SharedString, state: Composer) {
     let menu = alert_dialog().title("Gửi tin này").action_sheet().action("quietly", "Gửi không thông báo");
     let Ok(answer) = menu.cancel("cancel", "Hủy").show().await else {
         return;
     };
     if answer.action.as_deref() == Some("quietly") {
-        chat::send_quietly(&conversation, &body, answered);
-        let _ = draft.try_set(String::new());
-        let _ = reply.try_set(None);
+        send_written(&conversation, state, true);
     }
 }
 

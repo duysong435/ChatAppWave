@@ -1,5 +1,7 @@
 //! Pictures for the tests: `a01.jpg` to `a11.jpg` and a video of 12 seconds. The
-//! user lets the app see them, unless the file `gallery-answer` says "no" or "some".
+//! user lets the app see them, unless the file `gallery-answer` says "no" or "some";
+//! "kept": they let it see some in an earlier run, and refuse if asked again.
+//! No small picture can be made while there is a file `gallery-broken`.
 
 use std::{fs, path::Path};
 
@@ -9,17 +11,20 @@ use super::{Access, Copied, Item};
 
 pub(super) const AVAILABLE: bool = true;
 
+fn said() -> Option<String> {
+    data_dir().and_then(|dir| fs::read_to_string(dir.join("gallery-answer")).ok())
+}
+
 pub(super) async fn ask() -> Access {
-    let said = data_dir().and_then(|dir| fs::read_to_string(dir.join("gallery-answer")).ok());
-    match said.as_deref() {
-        Some("no") => Access::Refused,
+    match said().as_deref() {
+        Some("no" | "kept") => Access::Refused,
         Some("some") => Access::Picked,
         _ => Access::All,
     }
 }
 
 pub(super) fn allowed(before: Access) -> Access {
-    before
+    if said().as_deref() == Some("kept") { Access::Picked } else { before }
 }
 
 pub(super) fn list() -> Option<Vec<Item>> {
@@ -35,7 +40,8 @@ pub(super) fn list() -> Option<Vec<Item>> {
 }
 
 pub(super) fn small(_: &Item, to: &Path) -> bool {
-    fs::write(to, nsh_core::image::rgba_png(1, 1, &[200; 4])).is_ok()
+    let broken = to.ancestors().nth(2).is_some_and(|dir| dir.join("gallery-broken").exists());
+    !broken && fs::write(to, nsh_core::image::rgba_png(1, 1, &[200; 4])).is_ok()
 }
 
 pub(super) fn copy(item: &Item, to: &Path) -> Option<Copied> {

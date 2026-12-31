@@ -121,6 +121,83 @@ fn without_leave_the_systems_chooser_is_there() -> Result<(), String> {
 }
 
 #[test]
+fn leave_given_in_an_earlier_run_is_not_asked_for_again() -> Result<(), String> {
+    let folder = Folder::new();
+    std::fs::write(folder.0.join("gallery-answer"), "kept").unwrap();
+    let (mut app, _) = open(&folder);
+    open_lan(&mut app)?;
+    app.press(PLUS)?;
+    app.wait_for("role:button[Ảnh a01.jpg]")?;
+    app.wait_for("role:button[Chọn thêm]")
+}
+
+#[test]
+fn chosen_pictures_go_without_a_notification_too() -> Result<(), String> {
+    let folder = Folder::new();
+    let (mut app, network) = open(&folder);
+    open_lan(&mut app)?;
+    app.press(PLUS)?;
+    app.press("role:button[Ảnh a01.jpg]")?;
+    app.type_text("text:Nhắn tin", "Biển đây")?;
+    choose(&mut app, "Gửi không thông báo");
+    app.long_press("role:button[Gửi]")?;
+    let messages = waits(&mut app, &network, 2)?;
+    assert_eq!(messages[0]["p_attachment"]["name"], "a01.jpg");
+    assert_eq!(messages[1]["p_body"], "Biển đây");
+    assert!(messages.iter().all(|message| message["p_silent"] == true), "{messages:?}");
+    assert_eq!(app.screen().count("text:Đã chọn 1 ảnh, video")?, 0);
+    Ok(())
+}
+
+#[test]
+fn a_small_picture_that_failed_is_made_later() -> Result<(), String> {
+    let folder = Folder::new();
+    let broken = folder.0.join("gallery-broken");
+    std::fs::write(&broken, "").unwrap();
+    let (mut app, _) = open(&folder);
+    open_lan(&mut app)?;
+    app.press(PLUS)?;
+    app.wait_for("role:button[Ảnh a01.jpg]")?;
+    app.settle();
+    let small = folder.0.join("gallery").join("1.jpg");
+    assert!(!small.exists());
+    std::fs::remove_file(broken).unwrap();
+    app.press(PLUS)?;
+    app.press(PLUS)?;
+    app.wait_until("the small picture is made", SOON, |_| small.exists())
+}
+
+/// A slow group, where the user may lead or not, and what is sent of a picture and words.
+fn in_a_slow_group(leads: bool) -> Result<(Headless, Vec<serde_json::Value>), String> {
+    let folder = Folder::new();
+    let people = format!(r#"[{{"is_owner":{leads},"group":{{"slow_seconds":60}},"tag":null,"profile":{{"id":"me","username":"toi","display_name":"Tôi"}}}}]"#);
+    let list = if leads { CONVERSATIONS.to_owned() } else { as_member(r#""members_write":true"#) };
+    let routes = [
+        ("POST /rest/v1/rpc/list_conversations", 200, &*list), FRIENDS, READ, HISTORY, STORED, TAKEN,
+        ("GET /rest/v1/conversation_members*", 200, &people),
+    ];
+    let network = Arc::new(StubNetwork::new(routes.map(|(route, status, body)| on_server(route, answer(status, body)))));
+    let mut app = launch_against(Os::Android, signed_in(), network.clone(), Some(&folder));
+    open_group(&mut app)?;
+    app.press(PLUS)?;
+    app.press("role:button[Ảnh a01.jpg]")?;
+    app.type_text("text:Nhắn tin", "Biển đây")?;
+    app.press("role:button[Gửi]")?;
+    let messages = waits(&mut app, &network, if leads { 2 } else { 1 })?;
+    Ok((app, messages))
+}
+
+#[test]
+fn only_whom_slow_mode_slows_keeps_the_words() -> Result<(), String> {
+    let (_, messages) = in_a_slow_group(true)?;
+    assert_eq!(messages[1]["p_body"], "Biển đây");
+    let (mut app, messages) = in_a_slow_group(false)?;
+    app.settle();
+    assert_eq!(messages.len(), 1);
+    app.wait_for("value:Biển đây").or_else(|_| app.wait_for("Biển đây"))
+}
+
+#[test]
 fn small_pictures_go_with_the_account() -> Result<(), String> {
     let folder = Folder::new();
     let (mut app, _) = open(&folder);

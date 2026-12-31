@@ -82,6 +82,8 @@ struct Gallery {
     small: HashMap<i64, Option<String>>,
     /// Those seen last are made first.
     waiting: Vec<Item>,
+    /// No small picture could be made; it is tried again with the next list.
+    failed: Vec<Item>,
     wanted: Option<Sender<()>>,
 }
 
@@ -112,25 +114,37 @@ pub(crate) fn want(item: &Item) {
     if gallery().with_untracked(|gallery| gallery.small.contains_key(&item.id)) {
         return;
     }
+    make_soon(item.clone());
+}
+
+fn make_soon(item: Item) {
     gallery().update(|gallery| {
         gallery.small.insert(item.id, None);
-        gallery.waiting.push(item.clone());
+        gallery.waiting.push(item);
     });
     if let Some(wanted) = gallery().with_untracked(|gallery| gallery.wanted.clone()) {
         let _ = wanted.try_send(());
     }
 }
 
-/// Reads the list. The system asks the user first if it never did, or if they
-/// want to answer again.
+/// Reads the list. The system asks the user first if they never gave leave and were
+/// not asked since the app started, or if they want to answer again.
 pub(crate) async fn read(again: bool) {
     let before = gallery().with_untracked(|gallery| gallery.access);
-    let access = if again || before == Access::Unasked { platform::ask().await } else { platform::allowed(before) };
+    // Android asks again on every request while only some pictures may be seen.
+    let known = platform::allowed(before);
+    let access = if again || known == Access::Unasked { platform::ask().await } else { known };
     let items = if access.sees() { on_thread(platform::list).await.flatten() } else { None };
     gallery().update(|gallery| {
         gallery.access = access;
         gallery.items = access.sees().then(|| Rc::new(items.unwrap_or_default()));
     });
+    // One was being written then, perhaps.
+    let mut failed = Vec::new();
+    gallery().update(|gallery| failed = std::mem::take(&mut gallery.failed));
+    for item in failed {
+        make_soon(item);
+    }
 }
 
 /// Copies an item to `to`, as it is to be sent. Takes a while.
@@ -171,15 +185,17 @@ async fn make(item: Item) {
     let Some(folder) = folder() else {
         return;
     };
-    let id = item.id;
+    let (id, again) = (item.id, item.clone());
     let to = folder.join(format!("{id}.jpg"));
     let path = to.to_string_lossy().into_owned();
     let made = on_thread(move || fs::create_dir_all(&folder).is_ok() && platform::small(&item, &to)).await;
-    if made == Some(true) {
-        gallery().update(|gallery| {
+    gallery().update(|gallery| {
+        if made == Some(true) {
             gallery.small.insert(id, Some(path));
-        });
-    }
+        } else {
+            gallery.failed.push(again);
+        }
+    });
 }
 
 fn remove_files() {

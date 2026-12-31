@@ -181,6 +181,15 @@ pub(crate) fn slow_seconds(conversation: &str) -> u32 {
     chats().with(|chats| chats.members.get(conversation)?.first().map(|one| one.group.slow_seconds)).unwrap_or(0)
 }
 
+/// Whether slow mode makes the user wait after each message (tracked).
+pub(crate) fn is_slowed(conversation: &str) -> bool {
+    let me = session::user_id();
+    chats().with(|chats| {
+        let mine = chats.members.get(conversation).and_then(|all| all.iter().find(|one| one.profile.id == me));
+        mine.is_some_and(|mine| mine.group.slow_seconds > 0 && !mine.is_owner && !mine.is_admin)
+    })
+}
+
 /// How many seconds the user still waits before the next message (tracked).
 pub(crate) fn slow_wait(conversation: &str, now: f64) -> u32 {
     let me = session::user_id();
@@ -743,12 +752,8 @@ pub(crate) fn send(conversation: &str, body: &str, reply_to: Option<String>) {
     send_text(conversation, body, reply_to, false);
 }
 
-/// Sends a message that notifies nobody.
-pub(crate) fn send_quietly(conversation: &str, body: &str, reply_to: Option<String>) {
-    send_text(conversation, body, reply_to, true);
-}
-
-fn send_text(conversation: &str, body: &str, reply_to: Option<String>, silent: bool) {
+/// Sends a message; `silent`: it notifies nobody.
+pub(crate) fn send_text(conversation: &str, body: &str, reply_to: Option<String>, silent: bool) {
     let body = body.trim();
     if body.is_empty() {
         return;

@@ -62,13 +62,13 @@ impl Tray {
     }
 
     /// Sends what is chosen and then `words`, and says so if something could not be.
-    pub(super) fn send(self, conversation: &str, words: String, Composer { reply, error, .. }: Composer) {
+    pub(super) fn send(self, conversation: &str, words: String, silent: bool, Composer { reply, error, .. }: Composer) {
         let chosen = self.chosen.get_untracked();
         if chosen.is_empty() {
             return;
         }
         let once = self.once.get_untracked() && can_be_once(&chosen);
-        let all = chat::send_chosen(conversation, chosen, reply.get_untracked(), once, words);
+        let all = chat::send_chosen(conversation, chosen, reply.get_untracked(), once, words, silent);
         batch(|| {
             self.clear();
             self.open.set(false);
@@ -76,7 +76,7 @@ impl Tray {
         });
         spawn(async move {
             if all.recv().await == Ok(false) {
-                let _ = error.try_set(Some("Có ảnh hoặc video không gửi được: không đọc được, hoặc lớn hơn 100 MB."));
+                let _ = error.try_set(Some("Có ảnh hoặc video không gửi được: không đọc được, hoặc quá lớn (video đến 100 MB, ảnh GIF đến 25 MB)."));
             }
         });
     }
@@ -330,7 +330,13 @@ fn grid(tray: Tray, look: Memo<Look>) -> impl IntoElement {
     view()
         .flex_1()
         .child(when(move || gallery::items().is_some() && count.get() == 0, || {
-            view().items_center().p_6().child(ui::hint("Không có ảnh hay video nào trên máy."))
+            view().items_center().p_6().child(ui::hint(|| {
+                if gallery::access() == Access::Picked {
+                    "Chưa có ảnh nào được chọn cho Wave xem."
+                } else {
+                    "Không có ảnh hay video nào trên máy."
+                }
+            }))
         }))
         .child(
             list(move || count.get().div_ceil(COLUMNS), row)
@@ -441,7 +447,7 @@ fn send_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
         .child(view().flex_1())
         .child(
             button()
-                .on_press(move || tray.send(&conversation, String::new(), state))
+                .on_press(move || tray.send(&conversation, String::new(), false, state))
                 .accessibility_label(move || Some(label().into()))
                 .flex_row()
                 .items_center()

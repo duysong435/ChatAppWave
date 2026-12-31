@@ -701,7 +701,7 @@ fn a_conversation_is_muted() -> Result<(), String> {
     open_lan(&mut app)?;
     app.press("role:button[Chi tiết]")?;
     app.wait_for("text:Thiết lập tin nhắn")?;
-    app.wait_for(&*format!("text:{}", crate::quiet::label(Some("2099-01-01T00:00:00+00:00"))))?;
+    app.wait_for(&format!("text:{}", crate::quiet::label(Some("2099-01-01T00:00:00+00:00"))))?;
     app.press("role:switch[Thông báo tin nhắn]")?;
     app.wait_for("Không tìm thấy, hoặc bạn không còn quyền.")
 }
@@ -1292,7 +1292,7 @@ fn an_own_message_is_changed_and_the_draft_comes_back() -> Result<(), String> {
     app.wait_for("Mình khoẻ")?;
     app.wait_for_gone("Đang sửa tin nhắn", SOON)?;
     app.wait_for("dở dang")?;
-    app.wait_for(&*format!("text:{} · Đã sửa", crate::ui::hour(&sent)))
+    app.wait_for(&format!("text:{} · Đã sửa", crate::ui::hour(&sent)))
 }
 
 #[test]
@@ -1508,7 +1508,7 @@ fn messages_delete_themselves_and_the_timer_is_set() -> Result<(), String> {
     let mut app = launch(storage.clone(), &[LIST, FRIENDS, READ, ("GET /rest/v1/messages*", 200, &rows), ("POST /rest/v1/rpc/set_timer", 400, REFUSED)]);
     open_lan(&mut app)?;
     app.wait_for("Mật khẩu là 1234")?;
-    app.wait_for(&*format!("text:{} · Tự xóa", crate::ui::hour(&sent)))?;
+    app.wait_for(&format!("text:{} · Tự xóa", crate::ui::hour(&sent)))?;
     app.wait_for_gone("Mật khẩu là 1234", Duration::from_secs(10))?;
     assert!(app.shows("Khỏe không?"));
     assert!(!storage.entries()["chat:thread:c1"].contains("1234"));

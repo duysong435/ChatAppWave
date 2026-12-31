@@ -101,26 +101,22 @@ pub(super) fn packs(preview: Signal<Option<Preview>>, send: impl Fn(&Sticker) + 
         view().flex_row().gap_1().child(each(
             move || sections.get().into_iter().enumerate().collect::<Vec<_>>(),
             |(_, section): &(usize, Section)| section.pack.clone(),
-            {
-                let list_of = list_of.clone();
-                move |section, _| {
-                    let at = computed(move || section.with(|(at, _)| *at));
-                    let Section { pack, title, stickers } = section.get_untracked().1;
-                    let picture = match (pack, stickers.first()) {
-                        (Some(_), Some(sticker)) => pictures::picture(&sticker.id, 28.0).into_element(),
-                        _ => ui::icon(icons::CLOCK, 24.0).text_color(move || theme().muted_foreground).into_element(),
+            move |section, _| {
+                let at = computed(move || section.with(|(at, _)| *at));
+                let Section { pack, title, stickers } = section.get_untracked().1;
+                let picture = match (pack, stickers.first()) {
+                    (Some(_), Some(sticker)) => pictures::picture(&sticker.id, 28.0).into_element(),
+                    _ => ui::icon(icons::CLOCK, 24.0).text_color(move || theme().muted_foreground).into_element(),
+                };
+                shelf_button(title, computed(move || marked.get() == at.get()), picture, move || {
+                    let at = at.get_untracked();
+                    let Some(row) = rows.with_untracked(|(_, starts)| starts.get(at).copied()) else {
+                        return;
                     };
-                    let list_of = list_of.clone();
-                    shelf_button(title, computed(move || marked.get() == at.get()), picture, move || {
-                        let at = at.get_untracked();
-                        let Some(row) = rows.with_untracked(|(_, starts)| starts.get(at).copied()) else {
-                            return;
-                        };
-                        asked.set(Some(at));
-                        marked.set(at);
-                        list_of.scroll_to_index(row as u32, percentage(0.0), px(0.0), false);
-                    })
-                }
+                    asked.set(Some(at));
+                    marked.set(at);
+                    list_of.scroll_to_index(row as u32, percentage(0.0), px(0.0), false);
+                })
             },
         )),
     );
@@ -219,10 +215,9 @@ fn shelf_button(
 ) -> impl IntoElement {
     let label: SharedString = label.into();
     let frame = element_ref();
-    let shown = frame.clone();
     effect(move || {
         if marked.get() {
-            shown.reveal(RevealOptions::default());
+            frame.reveal(RevealOptions::default());
         }
     });
     button()
