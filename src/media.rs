@@ -11,6 +11,7 @@ pub(crate) mod round;
 #[cfg_attr(not(target_os = "android"), path = "media/video_none.rs")]
 mod system;
 mod video;
+pub(crate) mod webm;
 
 use std::{collections::HashMap, fs, path::PathBuf, time::SystemTime};
 
@@ -90,6 +91,10 @@ pub(crate) fn want(attachment: &Attachment) {
         return;
     }
     if let Some(path) = path(id).filter(|path| path.exists()) {
+        // Kept by a version that did not see to it.
+        if attachment.is_round() {
+            webm::mend(&path);
+        }
         set(id, File::Here(path.to_string_lossy().into_owned()));
         return;
     }
@@ -208,6 +213,13 @@ pub(crate) fn place(id: &str) -> Option<PathBuf> {
     Some(path)
 }
 
+/// Makes a round video that was just recorded one that every phone plays.
+pub(crate) fn mend(id: &str) {
+    if let Some(path) = path(id) {
+        webm::mend(&path);
+    }
+}
+
 /// The bytes of a file that is here; 0 for one that is not.
 pub(crate) fn size(id: &str) -> u64 {
     path(id).and_then(|path| fs::metadata(path).ok()).map_or(0, |about| about.len())
@@ -322,6 +334,8 @@ async fn fetch_one(attachment: &Attachment) {
         return;
     }
     let kept = match fetched {
+        // Sent by a version that did not see to it.
+        Ok(bytes) if attachment.is_round() => keep(id, &webm::mended(&bytes).unwrap_or(bytes)),
         Ok(bytes) => keep(id, &bytes),
         Err(error) => {
             log::warn!("a file was not fetched: {error:?}");

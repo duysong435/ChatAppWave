@@ -68,6 +68,26 @@ fn without_the_camera_the_chat_says_why() -> Result<(), String> {
     Ok(())
 }
 
+/// Those of older versions, which some phones play for half a second.
+#[test]
+fn a_round_video_on_the_device_is_made_whole() -> Result<(), String> {
+    use crate::media::webm::{mended, tests::recorded};
+    const ID: &str = "00000000-0000-4000-8000-000000000001";
+    let clip = r#","attachment":{"kind":"file","path":"c1/00000000-0000-4000-8000-000000000001","name":"wave-round.webm","size":1048576,"mime":"video/webm","width":384,"height":384,"duration":12}"#;
+    let rows = history(&[message(ID, 1, "u2", "", &in_seconds(-90), clip)]);
+    let folder = Folder::new();
+    let file = folder.0.join("media").join(ID);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, recorded()).unwrap();
+    let mut app = launch_with(signed_in(), &[LIST, FRIENDS, READ, ("GET /rest/v1/messages*", 200, &*rows)], Some(&folder));
+    app.wait_for("Lan")?;
+    app.press("Lan")?;
+    app.wait_for("text:0:12")?;
+    assert_eq!(std::fs::read(&file).ok(), mended(&recorded()));
+    app.press("label:Video tròn")?;
+    app.wait_for("text:0:00 / 0:12")
+}
+
 #[test]
 fn a_round_video_plays_in_the_chat() -> Result<(), String> {
     let clip = r#","attachment":{"kind":"file","path":"c1/00000000-0000-4000-8000-000000000001","name":"wave-round.webm","size":1048576,"mime":"video/webm","width":384,"height":384,"duration":12}"#;

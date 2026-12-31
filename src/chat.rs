@@ -908,6 +908,7 @@ const ROUND_SIDE: f64 = 384.0;
 
 /// Sends the round video just recorded under `id`. Whether there is one.
 pub(crate) fn send_round(conversation: &str, id: &str, mime: &str, seconds: f64, reply_to: Option<String>) -> bool {
+    media::mend(id);
     let size = media::size(id);
     if size == 0 {
         return false;
