@@ -3,7 +3,7 @@
 use nsh_base::{alert_dialog, theme};
 use nsh_core::prelude::*;
 
-use super::{clear, search, strangers};
+use super::{clear, search, snaps, strangers};
 use crate::{
     chat::{self, cards::in_line},
     chat_head, hidden, icons, labels,
@@ -136,6 +136,7 @@ pub(crate) fn chats() -> impl IntoElement {
                 .flex_1()
                 .style_when(move || searching.get(), |s| s.hidden()),
         )
+        .child(when(move || !searching.get(), snaps::beside_chats))
         .child(when(searching, move || results(query, problem)))
 }
 

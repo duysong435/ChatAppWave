@@ -14,9 +14,12 @@ use nsh_core::{
 use super::camera::{self, Ask, Said};
 use crate::{
     call, icons,
-    media::{self, File},
-    nav::{self, Route},
-    people, session, snaps,
+    media::{self, File, edit},
+    nav::{self, Goes, Route},
+    pages::friends::settings_button,
+    people,
+    permit::{self, Need},
+    session, snaps,
     supabase::{
         ApiError,
         db::{Person, Relation},
@@ -85,11 +88,22 @@ pub(crate) fn take_snap() -> NavPage {
             }
         }
     };
+    {
+        let keep = keep.clone();
+        effect(move || {
+            let changed = picture.get().and_then(|shot| edit::take_back(&shot.id));
+            if let Some(changed) = changed {
+                untracked(|| keep(&changed.bytes, changed.sides.0, changed.sides.1));
+            }
+        });
+    }
     let hear: Rc<dyn Fn(Said)> = {
         let keep = keep.clone();
         Rc::new(move |said| match said {
             // What is still under way when the page closes.
             _ if ready.try_get().is_none() => {}
+            // Of a second press on the button.
+            Said::Picture { .. } if picture.with_untracked(Option::is_some) => {}
             Said::Ready => {
                 ready.set(true);
                 failed.set(false);
@@ -106,6 +120,9 @@ pub(crate) fn take_snap() -> NavPage {
                 ready.set(false);
                 failed.set(true);
                 error.set(Some(if name == "NotAllowedError" { REFUSED } else { NO_CAMERA }));
+                if name == "NotAllowedError" {
+                    permit::refused(Need::Camera);
+                }
             }
         })
     };
@@ -118,11 +135,20 @@ pub(crate) fn take_snap() -> NavPage {
             ready.set(false);
         }
     });
+    // It may have been allowed in the system's settings meanwhile.
+    effect(move || {
+        if lifecycle() == Lifecycle::Background {
+            failed.set(false);
+        }
+    });
     let ask = {
         let hear = hear.clone();
         move |what: Ask| {
             if ready.get_untracked() {
                 camera::ask(page, &hear, what);
+            } else {
+                // Tries again, if it failed.
+                failed.set(false);
             }
         }
     };
@@ -169,8 +195,9 @@ pub(crate) fn take_snap() -> NavPage {
             snaps::publish(&shot, said.trim(), (!to.is_empty()).then_some(&*to)).await?;
             // It is the server's now, and shows from here.
             held.0.take();
-            nav::pop();
-            nav::push(Route::Snaps);
+            snaps::ask_for(&shot.id);
+            nav::close(&Route::TakeSnap);
+            nav::show(Route::Snaps);
             Ok::<(), ApiError>(())
         });
     };
@@ -188,6 +215,7 @@ pub(crate) fn take_snap() -> NavPage {
                 .child(when(
                     move || live.get(),
                     move || {
+                        permit::asking(Need::Camera);
                         view()
                             .flex_1()
                             .style_when(move || !ready.get(), |s| s.opacity(0.0))
@@ -204,10 +232,12 @@ pub(crate) fn take_snap() -> NavPage {
         view()
             .child(square())
             .child(ui::error_line(error))
+            // Android asks only so often.
+            .child(when(move || error.get() == Some(REFUSED), || view().items_center().child(settings_button())))
             .child(dynamic(move || {
                 if picture.with(Option::is_none) {
                     let (shoot, flip) = (ask.clone(), ask.clone());
-                    return shutter(ready, choose.clone(), move || shoot(Ask::Take), move || flip(Ask::Flip)).into_element();
+                    return shutter(move || ready.get() || failed.get(), choose.clone(), move || shoot(Ask::Take), move || flip(Ask::Flip)).into_element();
                 }
                 let (again, send) = (again.clone(), send.clone());
                 view()
@@ -219,7 +249,18 @@ pub(crate) fn take_snap() -> NavPage {
                         move || !busy.get() && !(people::loaded() && people::all(Relation::Friend).is_empty()),
                         send,
                     ))
-                    .child(ui::text_button("Chụp lại", again))
+                    .child(
+                        view()
+                            .flex_row()
+                            .justify_center()
+                            .gap_4()
+                            .child(ui::text_button("Chỉnh sửa", move || {
+                                if let Some(shot) = picture.get_untracked().filter(|_| !busy.get_untracked()) {
+                                    nav::push(Route::EditPicture(shot.file(&session::user_id()), Goes::Snap));
+                                }
+                            }))
+                            .child(ui::text_button("Chụp lại", again)),
+                    )
                     .into_element()
             })),
     ))
@@ -227,7 +268,7 @@ pub(crate) fn take_snap() -> NavPage {
 
 /// The buttons under the camera.
 fn shutter(
-    ready: Signal<bool>,
+    works: impl Fn() -> bool + 'static,
     choose: impl Fn() + 'static,
     shoot: impl Fn() + 'static,
     flip: impl Fn() + 'static,
@@ -249,7 +290,7 @@ fn shutter(
                 .justify_center()
                 .border(px(5.0))
                 .border_color(move || theme().primary)
-                .style_when(move || !ready.get(), |s| s.opacity(0.4))
+                .style_when(move || !works(), |s| s.opacity(0.4))
                 .active(|s| s.scale(0.94))
                 .child(view().size(px(64.0)).rounded(px(32.0)).bg(move || theme().primary)),
         )

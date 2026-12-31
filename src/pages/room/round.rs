@@ -16,7 +16,11 @@ use nsh_core::{platform::Lifecycle, prelude::*, time::unix_ms};
 
 use self::camera::{Ask, Said};
 use super::compose::Composer;
-use crate::{call, chat, icons, media, ui};
+use crate::{
+    call, chat, icons, media,
+    permit::{self, Need},
+    ui,
+};
 
 pub(super) const AVAILABLE: bool = cfg!(any(target_os = "android", test));
 
@@ -80,6 +84,7 @@ pub(super) fn recorder(conversation: SharedString, state: Composer) -> impl Into
     let clip = Rc::new(Clip::new());
     let mime = Rc::new(RefCell::new(String::new()));
     media::quiet();
+    permit::asking(Need::CameraAndMicrophone);
 
     let close = move |problem: Option<&'static str>| {
         if problem.is_some() {
@@ -135,6 +140,7 @@ pub(super) fn recorder(conversation: SharedString, state: Composer) -> impl Into
             Said::Error { name } => {
                 log::warn!("round: the camera failed: {name}");
                 close(Some(if name == "NotAllowedError" {
+                    permit::refused(Need::CameraAndMicrophone);
                     REFUSED
                 } else {
                     NO_CAMERA

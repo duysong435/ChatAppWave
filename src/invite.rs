@@ -66,7 +66,8 @@ pub(crate) fn open(link: &str) -> bool {
     let leads = route.is_some();
     if let Some(route) = route {
         dismiss_keyboard();
-        nav::push(route);
+        // The snaps may be open under other pages.
+        nav::show(route);
     }
     leads
 }

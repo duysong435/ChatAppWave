@@ -73,9 +73,14 @@ async function take() {
   const paint = canvas.getContext("2d", { alpha: false });
   paint.drawImage(video, (width - cut) / 2, (height - cut) / 2, cut, cut, 0, 0, side, side);
   video.pause();
-  const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.88));
-  if (!blob) throw new Error("no picture");
-  tell({ type: "picture", data: await base64(blob), side });
+  try {
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.88));
+    if (!blob) throw new Error("no picture");
+    tell({ type: "picture", data: await base64(blob), side });
+  } finally {
+    // The app closes the page, unless it could not keep the picture.
+    video.play().catch(() => {});
+  }
 }
 
 const fail = (error) => tell({ type: "error", name: error?.name ?? "Error" });

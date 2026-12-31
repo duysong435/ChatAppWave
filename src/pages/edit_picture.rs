@@ -1,14 +1,16 @@
 //! Changing a picture: cut, turned, drawn and written on. What comes of it is sent
-//! as a new message or saved on the device; the picture itself stays as it is.
+//! as a new message, goes back to the page that is about to send it, or is saved on
+//! the device; the picture itself stays as it is.
 
 use std::sync::Arc;
 
 use image::RgbaImage;
 use nsh_base::button;
 use nsh_core::{
+    TouchPhase,
     canvas::{CanvasTextAlign, CanvasTextBaseline, LineCap, LineJoin, render::RenderOptions},
     color::rgba,
-    element::{ImageSrc, NavPage},
+    element::{ImageSrc, NavPage, TouchEvent},
     geometry::{bounds, size},
     image::ImageData,
     picker::PickedFile,
@@ -20,12 +22,14 @@ use super::{
     room,
 };
 use crate::{
-    chat, export, icons,
+    chat, export,
+    fonts::{self, FACES},
+    icons,
     media::{
         self, File,
-        edit::{self, Grip, Line, Part, Pixels, Step},
+        edit::{self, Changed, Grip, Line, Part, Pixels, Step},
     },
-    nav,
+    nav::{self, Goes, Route},
     stickers::make,
     supabase::{
         ApiError,
@@ -35,7 +39,7 @@ use crate::{
 };
 
 /// What one draws and writes with.
-const INKS: [(u32, &str); 7] = [
+const INKS: [(u32, &str); 12] = [
     (0x00ff_ffff, "Trắng"),
     (0x0000_0000, "Đen"),
     (0x00ff_3b30, "Đỏ"),
@@ -43,6 +47,11 @@ const INKS: [(u32, &str); 7] = [
     (0x0034_c759, "Xanh lá"),
     (0x000a_84ff, "Xanh dương"),
     (0x00bf_5af2, "Tím"),
+    (0x00ff_2d92, "Hồng"),
+    (0x00ff_9500, "Cam"),
+    (0x0000_c7be, "Ngọc"),
+    (0x00a0_5a2c, "Nâu"),
+    (0x008e_8e93, "Xám"),
 ];
 /// How thick a line is, as a part of the picture's width.
 const PENS: [(f32, &str); 3] = [(0.008, "Nét mảnh"), (0.018, "Nét vừa"), (0.04, "Nét đậm")];
@@ -55,7 +64,8 @@ const ASIDE_IDLE: f32 = 16.0;
 /// The height of words, as a part of the picture's width.
 const SMALLEST: f32 = 0.04;
 const LARGEST: f32 = 0.24;
-const LINE_HEIGHT: f32 = 1.25;
+/// Words turned less than this, in radians, are meant to be straight.
+const STRAIGHT: f32 = 0.07;
 const LONGEST_WORDS: u32 = 200;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -65,6 +75,36 @@ enum Tool {
     Write,
 }
 
+/// What makes words stand out from the picture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Look {
+    Shadow,
+    Outline,
+    /// They are on a plate of their color.
+    Plate,
+    Plain,
+}
+
+impl Look {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Shadow => "Bóng",
+            Self::Outline => "Viền",
+            Self::Plate => "Nền",
+            Self::Plain => "Trơn",
+        }
+    }
+
+    fn next(self) -> Self {
+        match self {
+            Self::Shadow => Self::Outline,
+            Self::Outline => Self::Plate,
+            Self::Plate => Self::Plain,
+            Self::Plain => Self::Shadow,
+        }
+    }
+}
+
 /// Words that are not on the picture yet.
 #[derive(Clone, Copy)]
 struct Words {
@@ -72,6 +112,11 @@ struct Words {
     size: Signal<f32>,
     /// Their middle, in parts of the picture's sides.
     middle: Signal<(f32, f32)>,
+    /// How far they are turned to the right, in radians.
+    turn: Signal<f32>,
+    /// Which of [`FACES`].
+    face: Signal<usize>,
+    look: Signal<Look>,
 }
 
 #[derive(Clone, Copy)]
@@ -114,7 +159,14 @@ impl Editor {
             line: signal(None),
             ink: signal(INKS[2].0),
             pen: signal(PENS[1].0),
-            words: Words { text: signal(String::new()), size: signal(0.09), middle: signal((0.5, 0.5)) },
+            words: Words {
+                text: signal(String::new()),
+                size: signal(0.09),
+                middle: signal((0.5, 0.5)),
+                turn: signal(0.0),
+                face: signal(0),
+                look: signal(Look::Shadow),
+            },
             busy: signal(false),
             working: signal(false),
             notice: signal(None),
@@ -197,6 +249,8 @@ impl Editor {
             Tool::Write => {
                 self.words.text.set(String::new());
                 self.words.middle.set((0.5, 0.4));
+                self.words.turn.set(0.0);
+                fonts::read();
             }
             Tool::Draw => {}
         }
@@ -255,30 +309,86 @@ impl Editor {
 
     /// The words over `painter`, as they are on a picture with these sides.
     fn written(self, painter: Painter, sides: (f32, f32)) -> Painter {
-        let height = self.words.size.get() * sides.0;
-        let font = format!("700 {height}px Be Vietnam Pro");
+        let (size, face) = (self.words.size.get() * sides.0, &FACES[self.words.face.get()]);
+        // Drawn again once the font is there.
+        fonts::count();
+        let font = format!("{} {size}px {}", face.weight, face.family);
         let lines = self.words.text.with(|text| wrapped(text, sides.0 * 0.92, |line| measure_text(&font, line).0));
-        let middle = self.words.middle.get();
+        // What the letters of a font need differs a lot between them.
+        let metrics = text_metrics(&font, "Ậg");
+        let (up, tall) = (metrics.ascent.0, metrics.ascent.0 + metrics.descent.0);
         #[allow(clippy::cast_precision_loss)]
-        let first = middle.1 * sides.1 - (lines.len() as f32 - 1.0) / 2.0 * height * LINE_HEIGHT;
+        let top = -tall * lines.len() as f32 / 2.0;
+        let rows = || (0_u16..).zip(&lines).map(move |(at, line)| (line, top + f32::from(at) * tall));
+        let (ink, look, middle) = (self.ink.get(), self.words.look.get(), self.words.middle.get());
         let mut painter = painter
+            .save()
+            .translate(middle.0 * sides.0, middle.1 * sides.1)
+            .rotate(self.words.turn.get())
             .font(&font)
             .text_align(CanvasTextAlign::Center)
-            .text_baseline(CanvasTextBaseline::Middle)
-            .fill_color(rgb(self.ink.get()))
-            // Read on what has the color of the words as well.
-            .shadow(rgba(0x0000_0088), px(height * 0.12), point(px(0.0), px(height * 0.03)));
-        for (at, line) in (0_u16..).zip(&lines) {
-            painter = painter.fill_text(line, middle.0 * sides.0, first + f32::from(at) * height * LINE_HEIGHT);
+            .text_baseline(CanvasTextBaseline::Alphabetic)
+            .fill_color(rgb(ink));
+        match look {
+            Look::Shadow => {
+                painter = painter.shadow(rgba(0x0000_0088), px(size * 0.12), point(px(0.0), px(size * 0.03)));
+            }
+            Look::Outline => {
+                painter = painter.stroke_color(rgb(against(ink))).line_width(size * 0.16).line_join(LineJoin::Round);
+                // All of them first: that of one line must not cover the words of another.
+                for (line, top) in rows() {
+                    painter = painter.stroke_text(line, 0.0, top + up);
+                }
+            }
+            Look::Plate => {
+                for (line, top) in rows().filter(|(line, _)| !line.is_empty()) {
+                    let wide = measure_text(&font, line).0 + size * 0.6;
+                    let plate = bounds(point(px(-wide / 2.0), px(top)), nsh_core::geometry::size(px(wide), px(tall)));
+                    painter = painter.begin_path().round_rect(plate, px(size * 0.25)).fill();
+                }
+                painter = painter.fill_color(rgb(against(ink)));
+            }
+            Look::Plain => {}
         }
-        painter
+        for (line, top) in rows() {
+            painter = painter.fill_text(line, 0.0, top + up);
+        }
+        painter.restore()
     }
 
     /// The picture after every step, as a file.
-    async fn result(self) -> Option<(Vec<u8>, &'static str)> {
+    async fn result(self) -> Option<Changed> {
         let (whole, steps) = (self.whole.get_untracked()?, self.steps.get_untracked());
-        make::away(move || edit::file(&edit::changed(&whole.0, &steps))).await.flatten()
+        let made = make::away(move || {
+            let picture = edit::changed(&whole.0, &steps);
+            edit::file(&picture).map(|(bytes, mime)| Changed { bytes, mime, sides: picture.dimensions() })
+        });
+        made.await.flatten()
     }
+}
+
+/// Black or white: what is seen best with this color.
+fn against(ink: u32) -> u32 {
+    let [_, red, green, blue] = ink.to_be_bytes().map(u32::from);
+    if red * 299 + green * 587 + blue * 114 > 150_000 { BLACK } else { WHITE }
+}
+
+/// How far two fingers are from each other, and at which angle; none for fewer.
+fn spread(touch: &TouchEvent) -> Option<(f32, f32)> {
+    let lifted = matches!(touch.phase, TouchPhase::End | TouchPhase::Cancel);
+    let mut down = touch.points.iter().filter(|finger| !lifted || !finger.changed);
+    let (one, other) = (down.next()?, down.next()?);
+    // The order they are told in may change.
+    let (from, to) = if one.id < other.id { (one.page, other.page) } else { (other.page, one.page) };
+    let (x, y) = (to.x.0 - from.x.0, to.y.0 - from.y.0);
+    Some((x.hypot(y).max(1.0), y.atan2(x)))
+}
+
+/// Between a half turn to the left and one to the right.
+fn turned(by: f32) -> f32 {
+    use std::f32::consts::{PI, TAU};
+    let turn = (by + PI).rem_euclid(TAU) - PI;
+    if turn.abs() < STRAIGHT { 0.0 } else { turn }
 }
 
 /// Words in lines that are no wider than `most`, broken between them where they can be.
@@ -303,10 +413,15 @@ fn wrapped(words: &str, most: f32, width: impl Fn(&str) -> f32) -> Vec<String> {
     lines.iter().map(|line| line.trim_end().to_owned()).collect()
 }
 
-/// `to`: the conversation it can be sent to.
-pub(crate) fn edit_picture(attachment: Attachment, to: Option<String>) -> NavPage {
+pub(crate) fn edit_picture(attachment: Attachment, goes: Goes) -> NavPage {
     let editor = Editor::new();
     editor.open(&attachment);
+    if matches!(goes, Goes::Tray(_)) {
+        // A copy that was made to be changed.
+        let id = attachment.message_id().to_owned();
+        cleanup(move || media::forget(&id));
+    }
+    let this = Route::EditPicture(attachment, goes);
     let leave = move || {
         if editor.tool.get_untracked().is_some() {
             editor.tool.set(None);
@@ -314,7 +429,7 @@ pub(crate) fn edit_picture(attachment: Attachment, to: Option<String>) -> NavPag
             nav::pop();
         } else {
             spawn(async {
-                if ui::confirm("Bỏ các chỉnh sửa? Ảnh gốc vẫn còn trong cuộc trò chuyện hoặc bài đăng.", "Bỏ").await {
+                if ui::confirm("Bỏ các chỉnh sửa? Ảnh gốc vẫn còn.", "Bỏ").await {
                     nav::pop();
                 }
             });
@@ -329,7 +444,7 @@ pub(crate) fn edit_picture(attachment: Attachment, to: Option<String>) -> NavPag
             .flex_1()
             .bg(rgb(BLACK))
             .pb_keyboard()
-            .child(top(editor, to, leave))
+            .child(top(editor, this, leave))
             .child(stage(editor))
             .child(
                 view()
@@ -348,27 +463,38 @@ pub(crate) fn edit_picture(attachment: Attachment, to: Option<String>) -> NavPag
     )
 }
 
-fn top(editor: Editor, to: Option<String>, leave: impl Fn() + Copy + 'static) -> impl IntoElement {
+fn top(editor: Editor, this: Route, leave: impl Fn() + Copy + 'static) -> impl IntoElement {
+    let Route::EditPicture(attachment, goes) = this.clone() else {
+        return view();
+    };
     let idle = move || editor.tool.get().is_none() && editor.changed();
-    let to = to.map(SharedString::from);
+    let label = if goes == Goes::Snap { "Xong" } else { "Gửi" };
     let may_send = {
-        let to = to.clone();
-        computed(move || to.as_ref().is_some_and(|to| room::can_write(to)))
+        let to = match &goes {
+            Goes::To(id) | Goes::Tray(id) => Some(SharedString::from(id.clone())),
+            Goes::Nowhere | Goes::Snap => None,
+        };
+        let snap = goes == Goes::Snap;
+        computed(move || snap || to.as_ref().is_some_and(|to| room::can_write(to)))
     };
     let save = move || {
         ui::attempt(editor.working, editor.notice, async move {
-            let (bytes, _) = editor.result().await.ok_or(ApiError::Unexpected)?;
+            let Changed { bytes, .. } = editor.result().await.ok_or(ApiError::Unexpected)?;
             let saved = export::picture(bytes).await;
             let _ = editor.notice.try_set(Some(if saved { SAVED } else { NOT_SAVED }));
             Ok(())
         });
     };
     let send = move || {
-        let Some(to) = to.clone() else {
-            return;
-        };
+        let (this, goes, id) = (this.clone(), goes.clone(), attachment.message_id().to_owned());
         ui::attempt(editor.working, editor.notice, async move {
-            let (bytes, mime) = editor.result().await.ok_or(ApiError::Unexpected)?;
+            let changed = editor.result().await.ok_or(ApiError::Unexpected)?;
+            let Goes::To(to) = goes else {
+                edit::hand_back(&id, changed);
+                nav::close(&this);
+                return Ok(());
+            };
+            let Changed { bytes, mime, .. } = changed;
             let file = PickedFile::new("anh", mime, ImageData::new(bytes));
             if !chat::send_files(&to, vec![file], Kind::Image, None, false) {
                 return Err(ApiError::Missing);
@@ -398,7 +524,7 @@ fn top(editor: Editor, to: Option<String>, leave: impl Fn() + Copy + 'static) ->
                 ))
                 .child(when(
                     move || may_send.get() && idle(),
-                    move || view().px_2().child(ui::pill_button("Gửi", true, send.clone())),
+                    move || view().px_2().child(ui::pill_button(label, true, send.clone())),
                 )),
         )
 }
@@ -459,6 +585,24 @@ fn blank() -> ImageSrc {
 /// Takes the finger: it draws, moves the words, or the edges of what is cut out.
 fn surface(editor: Editor, sides: Memo<(f32, f32)>) -> impl IntoElement {
     let begun = signal((Part::ALL, None::<Grip>, (0.0_f32, 0.0_f32)));
+    // Two fingers on the words, how large those were then and how far turned.
+    let pinched = signal(None::<((f32, f32), f32, f32)>);
+    let pinch = move |touch: &TouchEvent| {
+        let Words { size, turn, .. } = editor.words;
+        let fingers = spread(touch).filter(|_| editor.tool.get_untracked() == Some(Tool::Write));
+        match (fingers, pinched.get_untracked()) {
+            (None, before) => {
+                if before.is_some() {
+                    pinched.set(None);
+                }
+            }
+            (Some(now), None) => pinched.set(Some((now, size.get_untracked(), turn.get_untracked()))),
+            (Some(now), Some((from, was, turned_by))) => batch(|| {
+                size.set((was * now.0 / from.0).clamp(SMALLEST, LARGEST));
+                turn.set(turned(turned_by + now.1 - from.1));
+            }),
+        }
+    };
     let place = move |touch: &ResponderEvent| {
         let (width, height) = sides.get_untracked();
         (touch.location.x.0 / width, touch.location.y.0 / height)
@@ -482,6 +626,7 @@ fn surface(editor: Editor, sides: Memo<(f32, f32)>) -> impl IntoElement {
                 Some(Tool::Write) => "Chỗ của chữ",
             })
         })
+        .on_touch(pinch)
         .claim_touches(TouchClaim::on_start())
         .on_responder_grant(move |touch: &ResponderEvent| {
             let at = place(touch);
@@ -611,12 +756,12 @@ fn tools(editor: Editor) -> View {
 }
 
 /// Gives a tool up, or takes what it did.
-fn ends(editor: Editor, label: &'static str, done: impl Fn() + 'static) -> View {
+fn ends(editor: Editor, label: &'static str, done: impl Fn() + 'static, between: Option<View>) -> View {
     view()
         .flex_row()
         .items_center()
         .child(button().on_press(move || editor.tool.set(None)).p_3().active(|s| s.opacity(0.5)).child(said("Hủy")))
-        .child(view().flex_1())
+        .child(view().flex_1().items_center().child(between))
         .child(ui::pill_button(label, true, done))
 }
 
@@ -624,11 +769,11 @@ fn cutting(editor: Editor) -> View {
     view()
         .gap_2()
         .child(said("Kéo góc hoặc cạnh để chọn phần giữ lại").text_size(px(13.0)).text_center().opacity(0.7))
-        .child(ends(editor, "Cắt ảnh", move || editor.cut()))
+        .child(ends(editor, "Cắt ảnh", move || editor.cut(), None))
 }
 
-fn inks(editor: Editor) -> View {
-    view().flex_row().justify_between().children(INKS.map(|(ink, name)| {
+fn inks(editor: Editor) -> impl IntoElement {
+    along().child(view().flex_row().children(INKS.map(|(ink, name)| {
         let chosen = computed(move || editor.ink.get() == ink);
         button()
             .on_press(move || editor.ink.set(ink))
@@ -647,7 +792,41 @@ fn inks(editor: Editor) -> View {
                     .bg(rgb(ink)),
             )
             .into_element()
-    }))
+    })))
+}
+
+/// A row that may be longer than the screen is wide.
+fn along() -> Scroll {
+    scroll().horizontal().flex_grow(0.0).scrollbar(false).keyboard_taps(KeyboardTaps::Handled)
+}
+
+/// The typefaces, each written in itself.
+fn faces(editor: Editor) -> impl IntoElement {
+    let face = editor.words.face;
+    along().child(view().flex_row().gap_2().children((0..FACES.len()).map(move |at| {
+        let name = FACES[at].family;
+        let chosen = computed(move || face.get() == at);
+        button()
+            .on_press(move || face.set(at))
+            .accessibility_label(move || {
+                Some(if chosen.get() { format!("Phông {name}, đang chọn") } else { format!("Phông {name}") }.into())
+            })
+            .h(px(40.0))
+            .px(px(14.0))
+            .rounded(px(20.0))
+            .justify_center()
+            .bg(move || rgb(if chosen.get() { WHITE } else { DARK }))
+            .active(|s| s.opacity(0.6))
+            .child(
+                text(name)
+                    // Again, once the font is there.
+                    .font_family(move || if fonts::count() > at { name } else { FACES[0].family })
+                    .text_size(px(17.0))
+                    .number_of_lines(1)
+                    .text_color(move || rgb(if chosen.get() { BLACK } else { WHITE })),
+            )
+            .into_element()
+    })))
 }
 
 fn drawing(editor: Editor) -> View {
@@ -681,6 +860,7 @@ fn writing(editor: Editor) -> View {
     let sized = move |by: f32| editor.words.size.update(|size| *size = (*size * by).clamp(SMALLEST, LARGEST));
     view()
         .gap_2()
+        .child(faces(editor))
         .child(inks(editor))
         .child(
             view()
@@ -697,7 +877,27 @@ fn writing(editor: Editor) -> View {
                 .child(round(icons::MINUS, "Chữ nhỏ hơn", (WHITE, DARK), move || sized(1.0 / 1.2)))
                 .child(round(icons::PLUS, "Chữ lớn hơn", (WHITE, DARK), move || sized(1.2))),
         )
-        .child(ends(editor, "Xong", move || editor.write()))
+        .child(ends(editor, "Xong", move || editor.write(), Some(looks(editor))))
+}
+
+/// How the words look; a press takes the next way.
+fn looks(editor: Editor) -> View {
+    let look = editor.words.look;
+    view().child(
+        button()
+            .on_press(move || look.update(|look| *look = look.next()))
+            .accessibility_label(move || Some(format!("Kiểu chữ: {}", look.get().name()).into()))
+            .flex_row()
+            .items_center()
+            .gap_2()
+            .h(px(40.0))
+            .px(px(14.0))
+            .rounded(px(20.0))
+            .bg(rgb(DARK))
+            .active(|s| s.opacity(0.6))
+            .child(ui::icon(icons::TEXT_T, 18.0).text_color(rgb(WHITE)))
+            .child(said(move || look.get().name())),
+    )
 }
 
 #[cfg(test)]
@@ -711,5 +911,18 @@ mod tests {
         assert_eq!(lines("một hai ba bốn"), ["một hai", "ba bốn"]);
         assert_eq!(lines("một\n\nhai\n"), ["một", "", "hai"]);
         assert_eq!(lines("nghiêngngả"), ["nghiêngn", "gả"]);
+    }
+
+    #[test]
+    fn an_outline_is_seen_with_each_ink() {
+        let on = |name: &str| against(INKS.iter().find(|(_, of)| *of == name).unwrap().0);
+        assert_eq!([on("Trắng"), on("Vàng"), on("Đen"), on("Đỏ"), on("Nâu")], [BLACK, BLACK, WHITE, WHITE, WHITE]);
+    }
+
+    #[test]
+    fn words_that_are_nearly_straight_are_straight() {
+        use std::f32::consts::PI;
+        assert_eq!([turned(0.05), turned(-0.05), turned(0.5)], [0.0, 0.0, 0.5]);
+        assert!((turned(PI + 0.5) - (0.5 - PI)).abs() < 1e-4);
     }
 }

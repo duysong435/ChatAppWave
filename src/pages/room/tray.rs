@@ -3,7 +3,7 @@
 //! what else can be sent.
 
 use nsh_base::{button, theme};
-use nsh_core::{element::AnimatedNode, prelude::*};
+use nsh_core::{element::AnimatedNode, image::ImageData, picker::PickedFile, prelude::*};
 
 use super::{
     compose::{Composer, What, attach},
@@ -14,9 +14,11 @@ use crate::{
     gallery::{self, Access, Item},
     icons,
     look::Look,
-    nav::{self, Route},
+    media::{self, edit},
+    nav::{self, Goes, Route},
     nearby,
     pages::friends::settings_button,
+    supabase::db::Kind,
     ui,
 };
 
@@ -36,11 +38,15 @@ pub(super) struct Tray {
     /// In the order they were chosen.
     pub(super) chosen: Signal<Vec<Item>>,
     pub(super) once: Signal<bool>,
+    /// The copy of a picture that is being changed, by its id.
+    changing: Signal<Option<String>>,
+    /// That copy is being made.
+    copying: Signal<bool>,
 }
 
 impl Tray {
     pub(super) fn new() -> Self {
-        Self { open: signal(false), chosen: signal(Vec::new()), once: signal(false) }
+        Self { open: signal(false), chosen: signal(Vec::new()), once: signal(false), changing: signal(None), copying: signal(false) }
     }
 
     /// Whether anything is chosen (tracked).
@@ -85,6 +91,59 @@ impl Tray {
     }
 }
 
+/// Has the picture that is chosen changed before it is sent.
+fn change(conversation: SharedString, Composer { tray, error, .. }: Composer) {
+    let room = Route::Room(conversation.to_string());
+    // A second press would open it again, maybe after the user is done.
+    let first = !tray.copying.get_untracked() && nav::is_on_top(&room);
+    let Some(item) = tray.chosen.with_untracked(|chosen| chosen.first().cloned()).filter(|_| first) else {
+        return;
+    };
+    tray.copying.set(true);
+    spawn(async move {
+        let id = uuid::Uuid::new_v4().to_string();
+        let copied = match media::place(&id) {
+            Some(to) => gallery::copy(item.clone(), to).await,
+            None => None,
+        };
+        let _ = tray.copying.try_set(false);
+        let Some(copied) = copied else {
+            media::discard(&id);
+            let _ = error.try_set(Some("Không đọc được ảnh này."));
+            return;
+        };
+        let picture = media::describe(&conversation, &id, Kind::Image, &item.name, &copied.mime, media::size(&id));
+        media::want(&picture);
+        // Not over what the user went on to meanwhile.
+        if nav::is_on_top(&room) && tray.changing.try_set(Some(id.clone())) {
+            nav::push(Route::EditPicture(picture, Goes::Tray(conversation.to_string())));
+        } else {
+            media::forget(&id);
+        }
+    });
+}
+
+/// Sends the picture once it comes back changed.
+fn send_changed(conversation: SharedString, Composer { reply, error, tray, .. }: Composer) {
+    effect(move || {
+        let Some(changed) = tray.changing.get().and_then(|id| edit::take_back(&id)) else {
+            return;
+        };
+        let file = PickedFile::new("anh", changed.mime, ImageData::new(changed.bytes));
+        let (answered, once) = (reply.get_untracked(), tray.once.get_untracked());
+        let sent = chat::send_files(&conversation, vec![file], Kind::Image, answered, once);
+        batch(|| {
+            tray.changing.set(None);
+            tray.clear();
+            tray.open.set(false);
+            reply.set(None);
+            if !sent {
+                error.set(Some("Không gửi được ảnh. Có thể máy hết chỗ trống."));
+            }
+        });
+    });
+}
+
 fn can_be_once(chosen: &[Item]) -> bool {
     matches!(chosen, [only] if !only.is_video())
 }
@@ -120,8 +179,9 @@ fn held(value: &AnimatedValue, most: &AnimatedValue) -> AnimatedNode {
 pub(super) fn tray(conversation: SharedString, state: Composer) -> impl IntoElement {
     let Composer { look, tray, .. } = state;
     if gallery::AVAILABLE {
-        spawn(gallery::read(false));
+        spawn(gallery::open());
     }
+    send_changed(conversation.clone(), state);
     // How high it is, and how far under its top it rests.
     let size = signal(None::<(f32, f32)>);
     let up = signal(false);
@@ -439,6 +499,8 @@ fn send_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
     let Composer { look, tray, is_saved, .. } = state;
     let count = computed(move || tray.chosen.with(Vec::len));
     let once = move || !is_saved.get() && tray.chosen.with(|chosen| can_be_once(chosen));
+    // One that moves would come out still.
+    let one = move || tray.chosen.with(|chosen| can_be_once(chosen) && chosen[0].mime != "image/gif");
     let label = move || {
         let count = count.get();
         if count >= MAX { format!("Gửi {count} (tối đa)") } else { format!("Gửi {count}") }
@@ -450,6 +512,15 @@ fn send_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
         .px_3()
         .pt_2()
         .pb_safe_area_plus(px(10.0))
+        .child(when(one, {
+            let conversation = conversation.clone();
+            move || {
+                let conversation = conversation.clone();
+                view().rounded(px(24.0)).shadow_md().child(ui::round_button(icons::PENCIL_SIMPLE, "Chỉnh sửa ảnh", move || {
+                    change(conversation.clone(), state);
+                }))
+            }
+        }))
         .child(when(once, move || {
             view()
                 .rounded(px(24.0))

@@ -283,6 +283,7 @@ pub(crate) fn quiet() {
 
 /// Everything goes: the user signed out.
 pub(crate) fn clear() {
+    edit::reset();
     round::reset();
     files().set(Files::default());
     if let Some(folder) = folder().filter(|folder| folder.exists())

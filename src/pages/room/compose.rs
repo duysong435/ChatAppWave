@@ -23,6 +23,7 @@ use crate::{
     look::Look,
     media::{self, recorder},
     nav::{self, Route},
+    permit::{self, Need},
     stickers::{Sticker, shelf},
     supabase::db::Kind,
     ui,
@@ -374,7 +375,9 @@ pub(super) async fn attach(conversation: SharedString, Composer { reply, error, 
 }
 
 async fn record(Composer { recording, error, .. }: Composer) {
+    permit::asking(Need::Microphone);
     if !recorder::allowed().await {
+        permit::refused(Need::Microphone);
         let _ = error.try_set(Some("Cần quyền micro. Bật trong Cài đặt của máy."));
         return;
     }

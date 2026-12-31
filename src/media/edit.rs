@@ -9,6 +9,8 @@ use image::{
     codecs::jpeg::JpegEncoder, imageops,
 };
 
+use nsh_core::prelude::global;
+
 use crate::stickers::make;
 
 /// The longer side of a picture that is changed, in pixels.
@@ -216,6 +218,36 @@ pub(crate) fn file(picture: &RgbaImage) -> Option<(Vec<u8>, &'static str)> {
         .write_image(&solid, picture.width(), picture.height(), ExtendedColorType::Rgb8)
         .ok()?;
     Some((bytes, "image/jpeg"))
+}
+
+/// A changed picture, for the page that had it changed.
+#[derive(Clone)]
+pub(crate) struct Changed {
+    pub(crate) bytes: Vec<u8>,
+    pub(crate) mime: &'static str,
+    /// In pixels.
+    pub(crate) sides: (u32, u32),
+}
+
+/// With the id of the picture it was.
+#[derive(Clone, Default)]
+struct Waiting(Option<(String, Changed)>);
+
+pub(crate) fn hand_back(id: &str, changed: Changed) {
+    global::<Waiting>().set(Waiting(Some((id.to_owned(), changed))));
+}
+
+/// What became of the picture with this id, once (tracked).
+pub(crate) fn take_back(id: &str) -> Option<Changed> {
+    let (of, changed) = global::<Waiting>().get().0?;
+    (of == id).then(|| {
+        reset();
+        changed
+    })
+}
+
+pub(super) fn reset() {
+    global::<Waiting>().set(Waiting::default());
 }
 
 #[cfg(test)]

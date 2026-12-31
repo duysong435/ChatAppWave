@@ -1,5 +1,5 @@
-//! Snaps: the way to them from the feed, and the page that shows them one over
-//! the other, or all in a grid.
+//! Snaps: the way to them from the feed, and the page that shows them on a pile,
+//! or all in a grid.
 
 mod camera;
 mod take;
@@ -8,10 +8,12 @@ mod viewers;
 pub(crate) use take::take_snap;
 pub(crate) use viewers::snap_viewers;
 
+use std::time::Duration;
+
 use nsh_base::{alert_dialog, button, theme};
 use nsh_core::{
-    Viewability,
-    element::{NavPage, Position, ViewableItems},
+    element::{NavPage, Position},
+    platform::Lifecycle,
     prelude::*,
 };
 
@@ -34,6 +36,16 @@ const UNDER: f32 = 84.0;
 /// changes: what needs more room reaches over them.
 const BAR: f32 = 120.0;
 const COLUMNS: u32 = 3;
+/// So much of the pile shows above the picture on top.
+const PEEK: f32 = 28.0;
+/// How many of the pile are there, with the one on top. The last is not seen yet.
+const DEEP: usize = 4;
+/// How a picture lies under the one on top, in degrees.
+const ASKEW: [f32; 4] = [4.0, -5.0, 3.0, -3.5];
+/// This fast, in points a second, a short drag is enough.
+const FLICK: f32 = 500.0;
+/// One that only passes by was not looked at.
+const LOOK: Duration = Duration::from_millis(300);
 
 type Problem = Signal<Option<&'static str>>;
 
@@ -43,10 +55,7 @@ pub(super) fn entry() -> impl IntoElement {
         0 => "Chụp và gửi ngay cho bạn bè".to_owned(),
         new => format!("{new} ảnh mới"),
     };
-    let latest = computed(|| {
-        let me = session::user_id();
-        snaps::all().into_iter().find(|one| one.author_id != me)
-    });
+    let latest = computed(|| snaps::from_friends(3).into_iter().map(as_sent).collect::<Vec<_>>());
     ui::card()
         .flex_row()
         .items_center()
@@ -63,19 +72,18 @@ pub(super) fn entry() -> impl IntoElement {
                 .gap_3()
                 .active(|s| s.opacity(0.6))
                 .child(dynamic(move || {
-                    let frame = view()
+                    let latest = latest.get();
+                    if !latest.is_empty() {
+                        return small_pile(&latest).into_element();
+                    }
+                    view()
                         .size(px(52.0))
                         .rounded(px(18.0))
-                        .overflow_hidden()
                         .items_center()
                         .justify_center()
-                        .bg(move || theme().accent);
-                    match latest.get() {
-                        Some(one) => frame.child(picture(&one).size(px(52.0))).into_element(),
-                        None => frame
-                            .child(ui::icon(icons::IMAGE_SQUARE, 26.0).text_color(move || theme().primary))
-                            .into_element(),
-                    }
+                        .bg(move || theme().accent)
+                        .child(ui::icon(icons::IMAGE_SQUARE, 26.0).text_color(move || theme().primary))
+                        .into_element()
                 }))
                 .child(
                     view()
@@ -94,6 +102,101 @@ pub(super) fn entry() -> impl IntoElement {
         .child(ui::round_button(icons::CAMERA_FILL, "Chụp ảnh nhanh", || nav::push(Route::TakeSnap)))
 }
 
+fn small_pile(latest: &[Snap]) -> View {
+    // The first of them is on top, so it comes last.
+    view().size(px(56.0)).children(latest.iter().zip([0.0_f32, -10.0, 9.0]).rev().map(|(one, askew)| {
+        view()
+            .absolute()
+            .inset(px(4.0))
+            .rounded(px(15.0))
+            .overflow_hidden()
+            .border_2()
+            .border_color(move || theme().card)
+            .bg(move || theme().accent)
+            .rotate(radians(f32::to_radians(askew)))
+            .child(picture(one).w_full().h_full())
+            .into_element()
+    }))
+}
+
+/// How far the pile beside the conversations can be drawn, until it is gone.
+const GONE: f32 = 120.0;
+
+/// Beside the conversations: a pile that looks out from the edge of the screen. A
+/// press opens it, and a drag to the edge puts it away.
+pub(super) fn beside_chats() -> impl IntoElement {
+    // The server's events bring them too, but may be late.
+    if !untracked(snaps::loaded) {
+        spawn(async {
+            if let Err(problem) = snaps::refresh().await {
+                log::warn!("the snaps are not known: {problem:?}");
+            }
+        });
+    }
+    let latest = computed(|| snaps::beside_chats(2).into_iter().map(as_sent).collect::<Vec<_>>());
+    let label = || match snaps::unseen() {
+        0 => "Xem ảnh nhanh".to_owned(),
+        new => format!("Xem ảnh nhanh, {new} ảnh mới"),
+    };
+    let tile = |one: &Snap, askew: f32| {
+        view()
+            .absolute()
+            .size(px(96.0))
+            .rounded(px(30.0))
+            .shadow_md()
+            .bg(move || theme().accent)
+            .rotate(radians(askew.to_radians()))
+            .child(view().w_full().h_full().rounded(px(30.0)).overflow_hidden().child(picture(one).w_full().h_full()))
+    };
+    when(
+        move || latest.with(|latest| !latest.is_empty()),
+        move || {
+            let x = animated_value(0.0);
+            let released = move |pan: &PanEvent| {
+                let moved = pan.value_x.unwrap_or(pan.translation.x.0);
+                if !pan.cancelled && (moved > GONE / 4.0 || pan.velocity_x > FLICK) {
+                    let end = x.timing(GONE, 160.0, Easing::EaseOut);
+                    spawn(async move {
+                        end.await;
+                        snaps::put_away();
+                    });
+                } else {
+                    drop(x.spring(0.0, Spring::new(300.0).damping_ratio(1.0)));
+                }
+            };
+            view()
+                .absolute()
+                .right(px(-34.0))
+                .bottom(px(30.0))
+                .pan_activation(PanActivation::default().direction(PanDirection::Right))
+                .pan_values(Some(&x), None)
+                .on_pan_end(released)
+                .bind_translate_x(&x.interpolate(&[0.0, GONE], &[0.0, GONE]))
+                .child(
+                    button()
+                        .on_press(|| nav::push(Route::Snaps))
+                        .accessibility_label(move || Some(SharedString::from(label())))
+                        .w(px(116.0))
+                        .h(px(104.0))
+                        .active(|s| s.scale(0.94))
+                        .child(dynamic(move || {
+                            let latest = latest.get();
+                            view()
+                                .size_full()
+                                .child(latest.get(1).map(|one| tile(one, -16.0).left(px(0.0)).top(px(8.0)).scale(0.86)))
+                                .child(latest.first().map(|one| tile(one, -9.0).left(px(20.0)).top(px(4.0))))
+                        })),
+                )
+        },
+    )
+}
+
+/// Without what changes later, so that nothing is made again when it is seen, or
+/// gets a reaction.
+fn as_sent(one: Snap) -> Snap {
+    Snap { seen: true, reaction: None, people: 0, views: 0, reactions: Vec::new(), ..one }
+}
+
 /// The picture of a snap, cut to the shape it is given.
 fn picture(one: &Snap) -> nsh_core::element::Image {
     let file = one.file();
@@ -107,11 +210,23 @@ fn picture(one: &Snap) -> nsh_core::element::Image {
 
 pub(crate) fn shown() -> NavPage {
     let (loading, busy, error) = (signal(false), signal(false), signal(None::<&'static str>));
-    let current = signal(0_usize);
+    let top = Pile::new();
+    let held = top.held;
     let grid = signal(false);
-    let load = move || ui::attempt(loading, error, snaps::refresh());
-    load();
     let owner = Owner::current();
+    let load = move || {
+        owner.run(|| {
+            ui::attempt(loading, error, async {
+                snaps::refresh().await?;
+                // Deleted: not to be waited for.
+                if untracked(snaps::asked_is_unknown) {
+                    snaps::ask_for("");
+                }
+                Ok(())
+            });
+        });
+    };
+    load();
     let older = move || {
         owner.run(|| {
             // Asked again as the user goes on, so a failure is not worth words.
@@ -122,34 +237,47 @@ pub(crate) fn shown() -> NavPage {
             });
         });
     };
-    let now = computed(move || snaps::at(current.get()));
+    // Before the user gets to the last.
+    let near_the_end = computed(move || top.current.get() + 2 * DEEP > snaps::count());
     effect(move || {
-        if let Some(one) = now.get()
-            && !grid.get()
-            && nav::routes().last() == Some(&Route::Snaps)
-        {
-            untracked(|| snaps::see(&one.id));
+        if near_the_end.get() {
+            older();
         }
     });
-    let pictures = element_ref();
+    let looked_at = computed(move || {
+        let looks = lifecycle() == Lifecycle::Active && !grid.get() && nav::routes().last() == Some(&Route::Snaps);
+        Some(held.get()).filter(|id| looks && !id.is_empty())
+    });
+    effect(move || {
+        if let Some(id) = looked_at.get() {
+            spawn(async move {
+                timer(LOOK).await;
+                if looked_at.get_untracked().as_ref() == Some(&id) {
+                    snaps::see(&id);
+                }
+            });
+        }
+    });
+    let ids = computed(snaps::ids);
+    effect(move || {
+        let ids = ids.get();
+        let (id, was) = (held.get_untracked(), top.current.get_untracked());
+        // Gone: the one that took its place.
+        let at = ids.iter().position(|one| *one == id).unwrap_or(was.min(ids.len().saturating_sub(1)));
+        if at != was || ids.get(at) != Some(&id) {
+            top.go(at);
+        }
+    });
     effect(move || {
         if let Some(at) = snaps::take_asked() {
-            batch(|| {
-                current.set(at);
-                grid.set(false);
-            });
-            // One that is there already does not follow by itself.
-            pictures.scroll_to_index(u32::try_from(at).unwrap_or(0), percentage(0.0), px(0.0), false);
+            grid.set(false);
+            top.go(at);
+        } else if snaps::asked_is_unknown() {
+            // A press on the widget may be ahead of what the app knows.
+            load();
         }
     });
     cleanup(|| snaps::ask_for(""));
-    // The last one may be gone.
-    effect(move || {
-        let count = snaps::count();
-        if current.get_untracked() >= count {
-            current.set(count.saturating_sub(1));
-        }
-    });
     let actions = move || {
         view()
             .flex_row()
@@ -167,15 +295,17 @@ pub(crate) fn shown() -> NavPage {
         }
         back
     });
+    // Only this: what is made again loses the answer that is being written.
+    let empty = computed(|| snaps::count() == 0);
     ui::titled_page("Ảnh nhanh").header_right(actions()).child(
         view().flex_1().bg(move || theme().background).child(dynamic(move || {
-            if snaps::count() == 0 {
+            if empty.get() {
                 return nothing(loading, error, load).into_element();
             }
             if grid.get() {
-                return all(current, grid, older).into_element();
+                return all(top, grid, older).into_element();
             }
-            view().flex_1().child(one_by_one(current, pictures, older)).child(bar(now, busy, error, owner)).into_element()
+            view().flex_1().child(pile(top)).child(bar(held, busy, error, owner)).into_element()
         })),
     )
 }
@@ -216,120 +346,238 @@ fn add_widget() -> View {
     view().child(offered.then(|| ui::text_button("Thêm widget ra màn hình chính", snaps::add_widget)))
 }
 
-/// Each as high as the page, so that a drag goes to the next.
-fn one_by_one(current: Signal<usize>, pictures: ElementRef, older: impl Fn() + Copy + 'static) -> impl IntoElement {
-    let size = signal((0.0_f32, 0.0_f32));
-    let row = move |at: Position| {
-        // Not again when it is seen, or gets a reaction.
-        let one = computed(move || {
-            snaps::at(at.index()).map(|one| Snap {
-                seen: true,
-                reaction: None,
-                people: 0,
-                views: 0,
-                reactions: Vec::new(),
-                ..one
-            })
+/// The pictures on one pile, the newest on top.
+#[derive(Clone, Copy)]
+struct Pile {
+    /// The one on top, and where it is: others come and go before it.
+    held: Signal<String>,
+    current: Signal<usize>,
+    /// How far the pile was dragged to the left, below zero: a step for each
+    /// picture that is off it.
+    x: AnimatedValue,
+    /// So far goes a picture to be off the screen.
+    step: Signal<f32>,
+}
+
+impl Pile {
+    fn new() -> Self {
+        Self { held: signal(String::new()), current: signal(0), x: animated_value(0.0), step: signal(0.0) }
+    }
+
+    fn turn(self, at: usize) {
+        batch(|| {
+            self.held.set(untracked(|| snaps::at(at)).map(|one| one.id).unwrap_or_default());
+            self.current.set(at);
         });
-        view().h(move || px(size.get().1)).items_center().justify_center().child(dynamic(move || match one.get() {
-            Some(one) => framed(one, size).into_element(),
-            None => view().into_element(),
-        }))
-    };
+    }
+
+    #[allow(clippy::cast_precision_loss)]
+    fn rest(self) -> f32 {
+        -(self.current.get_untracked() as f32) * self.step.get_untracked()
+    }
+
+    /// Straight there.
+    fn go(self, at: usize) {
+        self.turn(at);
+        self.x.set(self.rest());
+    }
+
+    /// There, or back to where it was, as if thrown.
+    fn slide(self, at: usize, speed: f32) {
+        if at != self.current.get_untracked() {
+            haptic(Haptic::Impact(HapticImpact::Light));
+            self.turn(at);
+        }
+        if reduce_motion() {
+            self.x.set(self.rest());
+        } else {
+            let mut spring = Spring::new(220.0).damping_ratio(1.0);
+            spring.velocity = Some(speed);
+            drop(self.x.spring(self.rest(), spring));
+        }
+    }
+
+    fn next(self) {
+        let next = self.current.get_untracked() + 1;
+        if next < untracked(snaps::count) {
+            self.slide(next, 0.0);
+        }
+    }
+
+    fn released(self, pan: &PanEvent) {
+        let (at, step) = (self.current.get_untracked(), self.step.get_untracked());
+        let moved = pan.value_x.map_or(pan.translation.x.0, |x| x - self.rest());
+        let speed = if pan.cancelled { 0.0 } else { pan.velocity_x };
+        let to = match thrown(moved, speed, step) {
+            Throw::Off => (at + 1).min(untracked(snaps::count).saturating_sub(1)),
+            Throw::Back => at.saturating_sub(1),
+            Throw::Stay => at,
+        };
+        self.slide(to, speed);
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Throw {
+    /// The one on top goes off the pile.
+    Off,
+    /// The one before comes back onto it.
+    Back,
+    Stay,
+}
+
+/// What a drag that ends `moved` from where the pile rests, at `speed`, does.
+fn thrown(moved: f32, speed: f32, step: f32) -> Throw {
+    // A finger that turns round at the end changed its mind.
+    let far = moved.abs() > step * 0.25 && speed * moved.signum() > -FLICK;
+    let quick = speed.abs() > FLICK && speed * moved > 0.0;
+    match (far || quick, moved < 0.0) {
+        (false, _) => Throw::Stay,
+        (true, true) => Throw::Off,
+        (true, false) => Throw::Back,
+    }
+}
+
+/// The pile, and who sent what is on top of it.
+fn pile(pile: Pile) -> impl IntoElement {
+    let size = signal((0.0_f32, 0.0_f32));
+    // As many as are seen, and what just left. The last of them is on top.
+    let cards = computed(move || {
+        let current = pile.current.get();
+        let from = current.saturating_sub(2);
+        let near = snaps::ids().into_iter().enumerate().skip(from).take(current - from + DEEP);
+        let mut near: Vec<_> = near.collect();
+        near.reverse();
+        near
+    });
+    let on_top = computed(move || snaps::at(pile.current.get()).map(as_sent));
     view()
         .flex_1()
+        .items_center()
+        .justify_center()
         .on_layout(move |bounds: &Bounds<Points>| {
             let new = (bounds.size.width.0, bounds.size.height.0);
             if size.get_untracked() != new {
-                size.set(new);
+                batch(|| {
+                    pile.step.set(new.0 * 1.15);
+                    size.set(new);
+                });
+                pile.x.set(pile.rest());
             }
         })
-        .child(when(
-            move || size.get().1 > 0.0,
-            move || {
-                list(snaps::count, row)
-                    .key_at(|index| untracked(|| snaps::at(index)).map(|one| one.id))
-                    .estimated_item_size(move || px(size.get().1))
-                    .element_ref(&pictures)
-                    .initial_scroll_index(current.get_untracked())
-                    .paging(true)
-                    .scrollbar(false)
-                    .keyboard_dismiss_mode(KeyboardDismissMode::OnDrag)
-                    // Otherwise a neighbor's edge counts too.
-                    .viewability(Viewability { item_visible_threshold: Some(percentage(0.6)), ..Viewability::default() })
-                    .on_viewable_items_change(move |items: &ViewableItems| {
-                        if let Some((shown, _)) = items.viewable {
-                            current.set(shown);
-                        }
-                    })
-                    .on_load_more(older)
-                    .flex_1()
-            },
-        ))
+        .pan_activation(PanActivation { active_offset_x: Some(px(10.0)), fail_offset_y: Some(px(24.0)), ..PanActivation::default() })
+        .pan_values(Some(&pile.x), None)
+        .on_pan_start(|_: &PanEvent| dismiss_keyboard())
+        .on_pan_end(move |pan: &PanEvent| pile.released(pan))
+        .child(dynamic(move || {
+            let (width, height) = size.get();
+            let side = (width - 2.0 * EDGE - PEEK).min(height - UNDER - PEEK);
+            if side <= 0.0 {
+                return view().into_element();
+            }
+            view()
+                .size(px(side))
+                .child(each(
+                    move || cards.get(),
+                    // One that moved within the pile lies differently.
+                    |card: &(usize, String)| card.clone(),
+                    move |card, _| card_at(card.get_untracked().0, pile, side),
+                ))
+                .into_element()
+        }))
+        .child(view().h(px(UNDER - PEEK)).justify_end().child(dynamic(move || match on_top.get() {
+            Some(one) => sender(&one).into_element(),
+            None => view().into_element(),
+        })))
 }
 
-fn framed(one: Snap, size: Signal<(f32, f32)>) -> impl IntoElement {
-    let side = move || {
-        let (width, height) = size.get();
-        px((width - 2.0 * EDGE).min(height - UNDER).max(0.0))
-    };
+/// A picture by its place in the pile: on top it lies straight, under others a bit
+/// askew, and it leaves to the left.
+fn card_at(at: usize, pile: Pile, side: f32) -> impl IntoElement {
+    let step = pile.step.get_untracked();
+    #[allow(clippy::cast_precision_loss)]
+    let depth = pile.x.add(at as f32 * step);
+    let askew = ASKEW[at % ASKEW.len()];
+    let steps = [-step, 0.0, step, 2.0 * step, 3.0 * step];
+    let below = move || at != pile.current.get();
+    let one = computed(move || snaps::at(at).map(as_sent));
+    view()
+        .absolute()
+        .inset_0()
+        .size(px(side))
+        .accessibility_elements_hidden(below)
+        .bind_translate_x(&depth.interpolate(&steps, &[-step, 0.0, 0.0, 0.0, 0.0]))
+        .bind_translate_y(&depth.interpolate(&steps, &[0.0, 0.0, -PEEK * 0.5, -PEEK, -PEEK]))
+        .bind_rotate(&depth.interpolate(&steps, &[-14.0, 0.0, askew, -askew, askew]))
+        .bind_scale(&depth.interpolate(&steps, &[1.0, 1.0, 0.95, 0.9, 0.86]))
+        .bind_opacity(&depth.interpolate(&steps, &[1.0, 1.0, 1.0, 1.0, 0.0]))
+        .child(button().on_press(move || pile.next()).size(px(side)).child(dynamic(move || match one.get() {
+            Some(one) => print(one).into_element(),
+            None => view().into_element(),
+        })))
+}
+
+/// Who it is from, for the user.
+fn whose(one: &Snap) -> String {
+    if one.author_id == untracked(session::user_id) { "Bạn".to_owned() } else { untracked(|| snaps::author(one)) }
+}
+
+fn print(one: Snap) -> impl IntoElement {
     let file = one.file();
     let state = computed(move || match media::file(&file) {
         File::Here(_) => "",
         File::Loading => "Đang tải ảnh…",
         File::Failed => "Không tải được ảnh.",
     });
-    let mine = one.author_id == untracked(session::user_id);
-    let author = untracked(|| snaps::author(&one));
-    // The initial is of who it is, not of what is beside it.
-    let face = author.clone();
-    let name = if mine { "Bạn".to_owned() } else { author };
+    let name = whose(&one);
     let label = if one.body.is_empty() { format!("Ảnh của {name}") } else { format!("Ảnh của {name}: {}", one.body) };
-    let (user, words) = (one.author_id.clone(), one.body.clone());
+    let words = one.body.clone();
     view()
+        .w_full()
+        .h_full()
+        .rounded(px(44.0))
+        .overflow_hidden()
         .items_center()
-        .child(
-            view()
-                .w(side)
-                .h(side)
-                .rounded(px(44.0))
-                .overflow_hidden()
-                .items_center()
-                .justify_center()
-                .bg(move || theme().muted)
-                .child(ui::hint(move || state.get()))
-                .child(picture(&one).label(label).absolute().inset_0().w_full().h_full())
-                .child((!words.is_empty()).then(|| {
-                    view().absolute().left_0().right_0().bottom(px(18.0)).px_4().items_center().child(
-                        view().px(px(16.0)).py(px(8.0)).rounded(px(22.0)).bg(rgba(0x0000_0099)).child(
-                            text(words)
-                                .text_center()
-                                .text_size(px(16.0))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgb(0x00ff_ffff)),
-                        ),
-                    )
-                })),
-        )
-        .child(
-            view()
-                .flex_row()
-                .items_center()
-                .gap_2()
-                .pt(px(14.0))
-                .child(ui::small_avatar(move || face.clone(), move || Some(user.clone()), 32.0))
-                .child(
-                    text(name)
-                        .number_of_lines(1)
-                        .text_size(px(17.0))
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(move || theme().foreground),
-                )
-                .child(ui::hint(ui::moment(&one.created_at))),
-        )
+        .justify_center()
+        // One is told from the other by it.
+        .border(px(4.0))
+        .border_color(move || theme().card)
+        .bg(move || theme().muted)
+        .child(ui::hint(move || state.get()))
+        .child(picture(&one).label(label).absolute().inset_0().w_full().h_full())
+        .child((!words.is_empty()).then(|| {
+            view().absolute().left_0().right_0().bottom(px(18.0)).px_4().items_center().child(
+                view().px(px(16.0)).py(px(8.0)).rounded(px(22.0)).bg(rgba(0x0000_0099)).child(
+                    text(words)
+                        .text_center()
+                        .text_size(px(16.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(0x00ff_ffff)),
+                ),
+            )
+        }))
 }
 
-fn all(current: Signal<usize>, grid: Signal<bool>, older: impl Fn() + 'static) -> impl IntoElement {
+fn sender(one: &Snap) -> impl IntoElement + use<> {
+    // The initial is of who it is, not of what is beside it.
+    let (face, user) = (untracked(|| snaps::author(one)), one.author_id.clone());
+    view()
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .pt(px(14.0))
+        .child(ui::small_avatar(move || face.clone(), move || Some(user.clone()), 32.0))
+        .child(
+            text(whose(one))
+                .number_of_lines(1)
+                .text_size(px(17.0))
+                .font_weight(FontWeight::BOLD)
+                .text_color(move || theme().foreground),
+        )
+        .child(ui::hint(ui::moment(&one.created_at)))
+}
+
+fn all(pile: Pile, grid: Signal<bool>, older: impl Fn() + 'static) -> impl IntoElement {
     let cell = move |at: Position| {
         let one = computed(move || snaps::at(at.index()));
         dynamic(move || {
@@ -341,10 +589,8 @@ fn all(current: Signal<usize>, grid: Signal<bool>, older: impl Fn() + 'static) -
             button()
                 .accessibility_label(format!("Ảnh của {name}, {}", ui::moment(&one.created_at)))
                 .on_press(move || {
-                    batch(|| {
-                        current.set(at.index());
-                        grid.set(false);
-                    });
+                    pile.go(at.index());
+                    grid.set(false);
                 })
                 .w_full()
                 .aspect_ratio(1.0)
@@ -371,8 +617,8 @@ fn all(current: Signal<usize>, grid: Signal<bool>, older: impl Fn() + 'static) -
 }
 
 /// What can be done with the one that shows.
-fn bar(now: Memo<Option<Snap>>, busy: Signal<bool>, error: Problem, page: Owner) -> impl IntoElement {
-    let whose = computed(move || now.with(|now| now.as_ref().map(|one| (one.id.clone(), one.author_id.clone()))));
+fn bar(held: Signal<String>, busy: Signal<bool>, error: Problem, page: Owner) -> impl IntoElement {
+    let whose = computed(move || snaps::one(&held.get()).map(|one| (one.id, one.author_id)));
     view()
         // Moved, not made smaller: the pictures keep their size.
         .bottom(move || px(keyboard_height().0))
@@ -506,4 +752,18 @@ fn theirs(id: String, author: String, busy: Signal<bool>, error: Problem, page: 
                 ))
                 .child(ui::round_button(icons::PAPER_PLANE_RIGHT_FILL, "Gửi trả lời", send)),
         ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_throw_goes_where_the_finger_went() {
+        let thrown = |moved, speed| thrown(moved, speed, 400.0);
+        assert_eq!([thrown(-120.0, 0.0), thrown(120.0, 0.0), thrown(60.0, 0.0)], [Throw::Off, Throw::Back, Throw::Stay]);
+        assert_eq!([thrown(-20.0, -900.0), thrown(20.0, 900.0)], [Throw::Off, Throw::Back]);
+        // It turned round at the end.
+        assert_eq!([thrown(-150.0, 900.0), thrown(20.0, -900.0)], [Throw::Stay, Throw::Stay]);
+    }
 }

@@ -11,14 +11,16 @@ pub(crate) use theme::theme_choice;
 
 use nsh_base::{button, theme};
 use nsh_core::{
-    mobile::open_app_settings, notifications::NotificationPermission, platform::Lifecycle,
+    notifications::NotificationPermission, platform::Lifecycle,
     prelude::*,
 };
 
 use crate::{
     appearance, chat, chat_head, icons, lock,
     nav::{self, Route},
-    people, quiet, session,
+    people,
+    permit::{self, Need},
+    quiet, session,
     sounds::{self as chosen_sounds, Kind},
     ui,
 };
@@ -170,7 +172,7 @@ pub(super) fn edit_button() -> impl IntoElement {
 }
 
 /// Whether notifications show. A press turns them off for a while or on again;
-/// where the system blocks them, it leads to its settings. Nothing where the app
+/// where the system blocks them, it leads to allowing them. Nothing where the app
 /// has none.
 fn notifications(error: Signal<Option<&'static str>>) -> impl IntoElement {
     let permission = signal(NotificationPermission::Unavailable);
@@ -189,7 +191,7 @@ fn notifications(error: Signal<Option<&'static str>>) -> impl IntoElement {
             Some(until) => quiet::label(until.as_deref()),
             None => "Đang bật".to_owned(),
         },
-        _ => "Đang tắt. Chạm để bật trong cài đặt máy".to_owned(),
+        _ => "Đang tắt. Chạm để bật".to_owned(),
     };
     when(
         move || permission.get() != NotificationPermission::Unavailable,
@@ -209,9 +211,13 @@ fn notifications(error: Signal<Option<&'static str>>) -> impl IntoElement {
                     });
                     return;
                 }
-                spawn(async {
-                    if !matches!(open_app_settings().await, Ok(true)) {
-                        log::warn!("the system's settings did not open");
+                spawn(async move {
+                    let before = notification_permission().await;
+                    let now = request_notification_permission().await;
+                    let _ = permission.try_set(now);
+                    // Otherwise the system has just asked.
+                    if now != NotificationPermission::Granted && before == NotificationPermission::Denied {
+                        permit::explain(Need::Notifications);
                     }
                 });
             })

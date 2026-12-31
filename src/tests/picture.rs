@@ -184,3 +184,23 @@ fn words_that_cannot_be_drawn_are_not_lost() -> Result<(), String> {
     app.wait_for("Máy này không viết được chữ lên ảnh.")?;
     app.wait_for("Đi biển")
 }
+
+#[test]
+fn words_have_a_typeface_and_a_look() -> Result<(), String> {
+    let (mut app, _network, _folder) = opened("u2", (80, 40), &[])?;
+    app.press("role:button[Chỉnh sửa]")?;
+    app.wait_for("label:Ảnh đang sửa")?;
+    app.press("role:button[Chữ]")?;
+    app.wait_for("role:button[Phông Be Vietnam Pro, đang chọn]")?;
+    app.press("role:button[Phông Pacifico]")?;
+    app.wait_for("role:button[Phông Pacifico, đang chọn]")?;
+    app.wait_for("role:button[Phông Be Vietnam Pro]")?;
+    for look in ["Bóng", "Viền", "Nền", "Trơn", "Bóng"] {
+        app.wait_for(&format!("role:button[Kiểu chữ: {look}]"))?;
+        app.press(&format!("role:button[Kiểu chữ: {look}]"))?;
+    }
+    // It stays for the next words.
+    app.press("role:button[Hủy]")?;
+    app.press("role:button[Chữ]")?;
+    app.wait_for("role:button[Phông Pacifico, đang chọn]")
+}

@@ -22,12 +22,12 @@ public final class PushService extends FirebaseMessagingService {
             data.forEach(shown::putString);
             Messages.show(this, shown, null);
         } else if (type.equals("snap")) {
-            Snaps.come(this, data, inFront());
+            Snaps.come(this, data, appShows());
         } else if (type.equals("friend_request") && message.getNotification() != null) {
             Requests.show(this, data.get(Requests.ASKER), message.getNotification());
         } else if (type.equals("call_over") && call != null) {
             Ringing.over(this, call);
-        } else if (type.equals("call") && call != null && !rings()) {
+        } else if (type.equals("call") && call != null && !appShows()) {
             // The one who calls hears whether it rings.
             if (Ringing.start(this, data)) {
                 Server.tell(call, data.get(Ringing.USER), data.get(Ringing.KEY), data.get(Ringing.URL), false);
@@ -41,8 +41,8 @@ public final class PushService extends FirebaseMessagingService {
         return head == null ? inFront() : head.equals(conversation);
     }
 
-    /** Whether the app rings by itself. A bubble does not, but the app may be behind it. */
-    private static boolean rings() {
+    /** Whether the app rings and shows pictures by itself. A bubble does not, but the app may be behind it. */
+    private static boolean appShows() {
         return ChatHead.shown() == null ? inFront() : ChatHead.appSeen();
     }
 

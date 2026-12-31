@@ -30,7 +30,7 @@ const SMALL_SIDE: i32 = 360;
 const SENT_SIDE: i32 = 1600;
 const SENT_QUALITY: i32 = 80;
 
-fn needed() -> &'static [&'static str] {
+pub(crate) fn needed() -> &'static [&'static str] {
     match sdk() {
         34.. => &[IMAGES, VIDEOS, PICKED],
         33 => &[IMAGES, VIDEOS],

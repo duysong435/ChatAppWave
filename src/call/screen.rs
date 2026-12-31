@@ -11,7 +11,9 @@ use serde_json::{Value, json};
 
 use super::{Call, End, Phase, answered_outside, close, end, group, ring::{Ring, Sound}, set_phase, state, system};
 use crate::{
-    config, icons, session,
+    config, icons,
+    permit::{self, Need},
+    session,
     supabase::{ApiError, db},
     ui,
 };
@@ -243,6 +245,8 @@ pub(super) fn layout(
         )
         .child(view().flex_1().child(when(open, move || {
             let says = says.clone();
+            let need = if video { Need::CameraAndMicrophone } else { Need::Microphone };
+            permit::asking(need);
             web_view_html(PAGE, Some(ORIGIN))
                 .element_ref(&page)
                 .flex_1()
@@ -252,6 +256,9 @@ pub(super) fn layout(
                         if matches!(said, Said::Ready) {
                             let on = json!({ "mic": mic.get_untracked(), "camera": camera.get_untracked() });
                             page.post_message(on.to_string());
+                        }
+                        if matches!(&said, Said::Error { name } if name == "NotAllowedError") {
+                            permit::refused(need);
                         }
                         if matches!(&said, Said::State { value } if value == "connected") {
                             spawn(async move {

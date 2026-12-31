@@ -11,6 +11,9 @@ mod platform;
 #[path = "gallery/none.rs"]
 mod platform;
 
+#[cfg(all(target_os = "android", not(test)))]
+pub(crate) use platform::needed;
+
 use std::{collections::HashMap, fs, path::PathBuf, rc::Rc};
 
 use async_channel::Sender;
@@ -19,6 +22,7 @@ use nsh_core::{platform::Lifecycle, prelude::*};
 use crate::{
     chat_head,
     media::{self, on_thread},
+    permit::{self, Need},
 };
 
 /// Small pictures made at the same time.
@@ -130,13 +134,28 @@ fn make_soon(item: Item) {
     }
 }
 
-/// Reads the list. The system asks the user first if they never gave leave and were
-/// not asked since the app started, or if they want to answer again.
-pub(crate) async fn read(again: bool) {
-    let before = gallery().with_untracked(|gallery| gallery.access);
-    // Android asks again on every request while only some pictures may be seen.
-    let known = platform::allowed(before);
-    let access = if again || known == Access::Unasked { platform::ask().await } else { known };
+fn allowed() -> Access {
+    platform::allowed(gallery().with_untracked(|gallery| gallery.access))
+}
+
+/// Reads the list where it is to be shown. The system asks the user first, each time
+/// until they let the app see something: once they did, only when they want to pick
+/// others. It decides itself when it asks no more.
+pub(crate) async fn open() {
+    read(!allowed().sees()).await;
+}
+
+/// Reads the list. `ask`: the system asks the user first.
+pub(crate) async fn read(ask: bool) {
+    let access = if ask {
+        permit::asking(Need::Pictures);
+        platform::ask().await
+    } else {
+        allowed()
+    };
+    if ask && !access.sees() {
+        permit::refused(Need::Pictures);
+    }
     let items = if access.sees() { on_thread(platform::list).await.flatten() } else { None };
     gallery().update(|gallery| {
         gallery.access = access;
@@ -180,6 +199,7 @@ pub(crate) fn run() {
     let away = stored(false);
     effect(move || {
         let active = lifecycle() == Lifecycle::Active;
+        // Without a question: the system's own takes the user away and back too.
         if active && away.get() && gallery().with_untracked(|gallery| gallery.access != Access::Unasked) {
             spawn(read(false));
         }

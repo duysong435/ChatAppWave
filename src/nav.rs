@@ -56,8 +56,8 @@ pub(crate) enum Route {
     Search(String),
     /// This picture, of a message or a post.
     Picture(Attachment, Origin),
-    /// Changing a picture, to send it to this conversation if there is one.
-    EditPicture(Attachment, Option<String>),
+    /// Changing a picture.
+    EditPicture(Attachment, Goes),
     /// The video of this message.
     Video(Attachment),
     Room(String),
@@ -131,6 +131,28 @@ pub(crate) enum Route {
     Files(String, Kind),
 }
 
+/// Where a changed picture goes.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Goes {
+    /// Onto the device, if the user wants that.
+    Nowhere,
+    /// Into this conversation, as a new message.
+    To(String),
+    /// Back to this conversation, which sends it.
+    Tray(String),
+    /// Back to the snap it is for.
+    Snap,
+}
+
+impl Goes {
+    fn conversation(&self) -> Option<&String> {
+        match self {
+            Self::To(id) | Self::Tray(id) => Some(id),
+            Self::Nowhere | Self::Snap => None,
+        }
+    }
+}
+
 /// Who a picture is from.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Origin {
@@ -192,7 +214,8 @@ impl Route {
             | Self::Post(_)
             | Self::WritePost(_)
             | Self::Video(_) => None,
-            Self::Picture(_, Origin { conversation: id, .. }) | Self::EditPicture(_, id) => id.as_ref(),
+            Self::Picture(_, Origin { conversation: id, .. }) => id.as_ref(),
+            Self::EditPicture(_, goes) => goes.conversation(),
             Self::PickFriends(id) | Self::Sounds(id) | Self::Labels(id) | Self::Label(_, id) => id.as_ref(),
             Self::Room(id) | Self::GroupLog(id) | Self::Pins(id) | Self::SendPlace(id) | Self::SendPerson(id) | Self::HideFirst(id) | Self::Details(id) | Self::Invite(id) | Self::Readers(id, _) | Self::Voters(id, _) | Self::MemberTag(id, _) | Self::Once(id, _) | Self::Reacted(id, _) | Self::Search(id) | Self::NewPoll(id) | Self::Look(id) | Self::Wallpaper(id) => Some(id),
             Self::Files(id, _) | Self::Forward(id, _) | Self::Schedule(id, _) => Some(id),
@@ -244,7 +267,11 @@ pub(crate) fn push(route: Route) {
 
 /// Goes to a conversation: back to its page if that is open, or to a new one.
 pub(crate) fn open_room(conversation: &str) {
-    let route = behind_pin(Route::Room(conversation.to_owned()));
+    show(behind_pin(Route::Room(conversation.to_owned())));
+}
+
+/// Goes back to this page if it is open, or opens it.
+pub(crate) fn show(route: Route) {
     let open = state().with_untracked(|routes| routes.0.iter().position(|r| *r == route));
     match open {
         Some(at) => truncate(at + 1),

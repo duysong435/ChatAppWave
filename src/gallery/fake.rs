@@ -1,7 +1,8 @@
 //! Pictures for the tests: `a01.jpg` to `a11.jpg` and a video of 12 seconds. The
 //! user lets the app see them, unless the file `gallery-answer` says "no" or "some";
 //! "kept": they let it see some in an earlier run, and refuse if asked again.
-//! No small picture can be made while there is a file `gallery-broken`.
+//! No small picture can be made while there is a file `gallery-broken`. With a file
+//! `gallery-real` a copy is a picture of 80 × 40 pixels, else it is only the name.
 
 use std::{fs, path::Path};
 
@@ -45,6 +46,11 @@ pub(super) fn small(_: &Item, to: &Path) -> bool {
 }
 
 pub(super) fn copy(item: &Item, to: &Path) -> Option<Copied> {
+    let real = to.ancestors().nth(2).is_some_and(|dir| dir.join("gallery-real").exists());
+    if real {
+        fs::write(to, nsh_core::image::rgba_png(80, 40, &[200; 80 * 40 * 4])).ok()?;
+        return Some(Copied { mime: "image/png".to_owned(), sides: Some((80.0, 40.0)) });
+    }
     fs::write(to, item.name.as_bytes()).ok()?;
     Some(Copied { mime: item.mime.clone(), sides: (!item.is_video()).then_some((4.0, 3.0)) })
 }

@@ -1,6 +1,9 @@
 //! The device's pictures and videos under the message field.
 
+use nsh_core::platform::Lifecycle;
+
 use super::{strangers::sent, *};
+
 const PLUS: &str = "role:button[Gửi ảnh, video hoặc file]";
 const TAKEN: (&str, u16, &str) = ("POST /rest/v1/rpc/send_message", 200, r#"{"id":"x","seq":2,"conversation_id":"c1","sender_id":"me","body":"ok","created_at":"2026-12-28T10:01:00+00:00"}"#);
 const STORED: (&str, u16, &str) = ("POST /storage/v1/object/chat-media/*", 200, "{}");
@@ -121,6 +124,51 @@ fn without_leave_the_systems_chooser_is_there() -> Result<(), String> {
 }
 
 #[test]
+fn until_there_is_leave_each_opening_asks_for_it() -> Result<(), String> {
+    let folder = Folder::new();
+    let answer = |what: &str| std::fs::write(folder.0.join("gallery-answer"), what).unwrap();
+    answer("no");
+    let (mut app, _) = open(&folder);
+    open_lan(&mut app)?;
+    app.press(PLUS)?;
+    app.wait_for("role:button[Cho phép]")?;
+    answer("some");
+    // Coming back to the app is no opening: the system's question would never end.
+    for lifecycle in [Lifecycle::Background, Lifecycle::Active] {
+        app.set_environment("lifecycle", |environment| environment.lifecycle = lifecycle)?;
+    }
+    app.settle();
+    app.wait_for("role:button[Cho phép]")?;
+    app.back()?;
+    app.wait_for_gone("role:button[Cho phép]", SOON)?;
+    app.press(PLUS)?;
+    app.wait_for("role:button[Ảnh a01.jpg]")
+}
+
+#[test]
+fn where_the_system_asks_no_more_each_opening_says_how_to_allow_it() -> Result<(), String> {
+    let folder = Folder::new();
+    std::fs::write(folder.0.join("gallery-answer"), "no").unwrap();
+    let (mut app, _) = open(&folder);
+    app.answer_dialogs_myself();
+    open_lan(&mut app)?;
+    app.press(PLUS)?;
+    app.wait_for("role:button[Cho phép]")?;
+    app.settle();
+    assert!(app.pending_dialog().is_none(), "the system has just asked");
+    std::fs::write(folder.0.join("asks-no-more"), "").unwrap();
+    for _ in 0..2 {
+        app.back()?;
+        app.wait_for_gone("role:button[Cho phép]", SOON)?;
+        app.press(PLUS)?;
+        let asked = dialog(&mut app)?;
+        assert!(asked.contains("Cho phép Wave xem ảnh và video?") && asked.contains("Mở cài đặt"), "{asked}");
+        app.answer_dialog(DialogAnswer::Press("Để sau".to_owned()))?;
+    }
+    Ok(())
+}
+
+#[test]
 fn leave_given_in_an_earlier_run_is_not_asked_for_again() -> Result<(), String> {
     let folder = Folder::new();
     std::fs::write(folder.0.join("gallery-answer"), "kept").unwrap();
@@ -212,5 +260,73 @@ fn small_pictures_go_with_the_account() -> Result<(), String> {
     app.press("role:button[Đăng xuất]")?;
     app.wait_for("role:button[Đăng nhập]")?;
     assert!(!small.exists());
+    Ok(())
+}
+
+/// The first picture of the tray open to be changed.
+fn changing(folder: &Folder) -> Result<(Headless, Arc<StubNetwork>), String> {
+    std::fs::write(folder.0.join("gallery-real"), "").unwrap();
+    let (mut app, network) = open(folder);
+    open_lan(&mut app)?;
+    app.press(PLUS)?;
+    app.press("role:button[Ảnh a01.jpg]")?;
+    // Twice, as an impatient finger does: that opens it once.
+    app.press("role:button[Chỉnh sửa ảnh]")?;
+    let _ = app.press("role:button[Chỉnh sửa ảnh]");
+    app.wait_for("label:Ảnh đang sửa")?;
+    Ok((app, network))
+}
+
+#[test]
+fn a_picture_is_changed_before_it_is_sent() -> Result<(), String> {
+    let folder = Folder::new();
+    let (mut app, network) = changing(&folder)?;
+    app.press("role:button[Xoay]")?;
+    app.press("role:button[Gửi]")?;
+    let messages = waits(&mut app, &network, 1)?;
+    let file = &messages[0]["p_attachment"];
+    assert_eq!((&file["kind"], file["width"].as_f64(), file["height"].as_f64()), (&"image".into(), Some(40.0), Some(80.0)));
+    // Back in the chat, with nothing chosen any more, and without the copy.
+    app.wait_for("text:Khỏe không?")?;
+    app.wait_for_gone("role:button[Ảnh a01.jpg, đang chọn]", SOON)?;
+    app.settle();
+    assert_eq!(folder.files(), 1, "only the picture sent");
+    assert_eq!(sent(&network, "send_message").len(), 1);
+    Ok(())
+}
+
+#[test]
+fn a_picture_that_was_not_changed_stays_chosen() -> Result<(), String> {
+    let folder = Folder::new();
+    let (mut app, network) = changing(&folder)?;
+    app.press("role:button[Đóng]")?;
+    app.wait_for("role:button[Ảnh a01.jpg, đang chọn]")?;
+    app.settle();
+    assert_eq!(folder.files(), 0, "the copy is gone");
+    assert!(sent(&network, "send_message").is_empty());
+    // Several at once are not changed, and neither is a video.
+    app.press("role:button[Ảnh a02.jpg]")?;
+    app.wait_for_gone("role:button[Chỉnh sửa ảnh]", SOON)?;
+    app.press("role:button[Ảnh a02.jpg, đang chọn]")?;
+    app.wait_for("role:button[Chỉnh sửa ảnh]")?;
+    app.press("role:button[Ảnh a01.jpg, đang chọn]")?;
+    app.press("role:button[Video bien.mp4, 0:12]")?;
+    app.wait_for("role:button[Gửi 1]")?;
+    assert_eq!(app.screen().count("role:button[Chỉnh sửa ảnh]")?, 0);
+    Ok(())
+}
+
+#[test]
+fn a_changed_picture_can_be_for_one_look() -> Result<(), String> {
+    let folder = Folder::new();
+    let (mut app, network) = changing(&folder)?;
+    app.press("role:button[Đóng]")?;
+    app.press("text:Xem một lần")?;
+    app.press("role:button[Chỉnh sửa ảnh]")?;
+    app.wait_for("label:Ảnh đang sửa")?;
+    app.press("role:button[Lật]")?;
+    app.press("role:button[Gửi]")?;
+    let messages = waits(&mut app, &network, 1)?;
+    assert_eq!(messages[0]["p_once"], true, "{}", messages[0]);
     Ok(())
 }

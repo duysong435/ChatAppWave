@@ -487,6 +487,17 @@ fn choose(app: &mut Headless, label: &'static str) {
     app.on_dialog(move |_| DialogAnswer::Press(label.to_owned()));
 }
 
+/// What the dialog that shows says, where the test answers them itself.
+fn dialog(app: &mut Headless) -> Result<String, String> {
+    for _ in 0..100 {
+        if let Some(asked) = app.pending_dialog() {
+            return Ok(format!("{asked:?}"));
+        }
+        app.run_for(Duration::from_millis(50))?;
+    }
+    Err("no dialog shows".to_owned())
+}
+
 fn signed_in() -> Arc<MemoryStorage> {
     MemoryStorage::new([("session".to_owned(), SESSION.to_owned())])
 }

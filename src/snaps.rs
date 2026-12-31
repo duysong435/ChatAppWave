@@ -46,6 +46,11 @@ pub(crate) fn ask_for(id: &str) {
     global::<Asked>().set(Asked(Some(id.to_owned()).filter(|id| !id.is_empty())));
 }
 
+/// Whether the one asked for is not among those that are loaded (tracked).
+pub(crate) fn asked_is_unknown() -> bool {
+    global::<Asked>().get().0.is_some_and(|id| one(&id).is_none())
+}
+
 /// Where the one asked for is, once (tracked).
 pub(crate) fn take_asked() -> Option<usize> {
     let id = global::<Asked>().get().0?;
@@ -54,8 +59,34 @@ pub(crate) fn take_asked() -> Option<usize> {
     Some(at)
 }
 
+/// When the latest was sent of those the user put away from beside the
+/// conversations.
+#[derive(Clone, Default)]
+struct Away(Option<String>);
+
+/// Until there is a newer one, or the app is started again.
+pub(crate) fn put_away() {
+    let latest = untracked(|| from_friends(1)).pop().map(|one| one.created_at);
+    global::<Away>().set(Away(latest));
+}
+
+/// The latest of the user's friends, unless they were put away.
+pub(crate) fn beside_chats(most: usize) -> Vec<Snap> {
+    let time = |at: &str| DateTime::parse_from_rfc3339(at).ok();
+    let latest = from_friends(most);
+    let newer = global::<Away>().get().0.is_none_or(|away| latest.first().is_some_and(|one| time(&one.created_at) > time(&away)));
+    if newer { latest } else { Vec::new() }
+}
+
+/// The latest first.
+pub(crate) fn from_friends(most: usize) -> Vec<Snap> {
+    let me = session::user_id();
+    state().with(|snaps| snaps.list.iter().flatten().filter(|one| one.author_id != me).take(most).cloned().collect())
+}
+
 pub(crate) fn reset() {
     ask_for("");
+    global::<Away>().set(Away::default());
     state().set(Snaps::default());
     platform::clear();
 }
@@ -64,12 +95,12 @@ pub(crate) fn loaded() -> bool {
     state().with(|snaps| snaps.list.is_some())
 }
 
-pub(crate) fn all() -> Vec<Snap> {
-    state().with(|snaps| snaps.list.clone().unwrap_or_default())
-}
-
 pub(crate) fn count() -> usize {
     state().with(|snaps| snaps.list.as_ref().map_or(0, Vec::len))
+}
+
+pub(crate) fn ids() -> Vec<String> {
+    state().with(|snaps| snaps.list.iter().flatten().map(|one| one.id.clone()).collect())
 }
 
 pub(crate) fn at(index: usize) -> Option<Snap> {
@@ -97,6 +128,10 @@ pub(crate) async fn refresh() -> Result<(), ApiError> {
         return Ok(());
     }
     learn_faces(&latest);
+    let me = untracked(session::user_id);
+    if let Some(one) = latest.iter().find(|one| one.author_id != me) {
+        media::want_again(&one.file());
+    }
     state().update(|snaps| {
         // Seen since the server was asked.
         for one in snaps.list.iter().flatten().filter(|one| one.seen) {
@@ -263,7 +298,11 @@ pub(crate) fn run() {
             return;
         };
         let file = one.file();
-        media::want(&file);
+        // One that failed waits for the next refresh: asked for from here, it would
+        // be asked for without end.
+        if media::file(&file) != File::Failed {
+            media::want(&file);
+        }
         if let File::Here(path) = media::file(&file) {
             platform::show(&Shown {
                 path,

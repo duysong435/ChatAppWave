@@ -11,7 +11,7 @@ use crate::{
     chat::{self, Message},
     export, icons,
     media::{self, File},
-    nav::{self, Origin, Route},
+    nav::{self, Goes, Origin, Route},
     report, session, stars,
     supabase::{ApiError, db::Attachment},
     ui,
@@ -285,7 +285,7 @@ fn bottom(attachment: Attachment, from: Origin, shared: Shared) -> impl IntoElem
     // One that moves would come out still.
     let still = attachment.mime != "image/gif";
     let edit = {
-        let to = from.conversation.clone();
+        let to = from.conversation.clone().map_or(Goes::Nowhere, Goes::To);
         move || nav::push(Route::EditPicture(attachment.clone(), to.clone()))
     };
     let conversation = from.conversation.unwrap_or_default();

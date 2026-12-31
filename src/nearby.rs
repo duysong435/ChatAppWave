@@ -13,6 +13,8 @@ mod platform;
 #[cfg(test)]
 pub(crate) use platform::KEY as NO_PLACE;
 
+use crate::permit::{self, Need};
+
 /// Degrees north and east.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Place {
@@ -39,12 +41,21 @@ pub(crate) const AVAILABLE: bool = platform::AVAILABLE;
 /// Where the device is, after asking the user if need be, and only to about a
 /// kilometer: what does not leave the device cannot be told to anybody.
 pub(crate) async fn find() -> Result<Place, Refused> {
-    let Place { lat, lon } = platform::find(false).await?;
+    let Place { lat, lon } = ask(false).await?;
     let rough = |degrees: f64| (degrees * 100.0).round() / 100.0;
     Ok(Place { lat: rough(lat), lon: rough(lon) })
 }
 
 /// As exactly as the user lets the app know: to send it to somebody.
 pub(crate) async fn exact() -> Result<Place, Refused> {
-    platform::find(true).await
+    ask(true).await
+}
+
+async fn ask(exact: bool) -> Result<Place, Refused> {
+    permit::asking(Need::Place);
+    let place = platform::find(exact).await;
+    if matches!(place, Err(Refused::ByUser | Refused::ForGood)) {
+        permit::refused(Need::Place);
+    }
+    place
 }

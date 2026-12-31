@@ -10,6 +10,8 @@ mod platform;
 #[path = "contacts/none.rs"]
 mod platform;
 
+use crate::permit::{self, Need};
+
 /// A name in the address book, and a number of it as written there.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Contact {
@@ -38,5 +40,10 @@ pub(crate) fn allowed() -> bool {
 
 /// Reads the address book, after asking the user if need be.
 pub(crate) async fn read() -> Result<Vec<Contact>, Refused> {
-    platform::read().await
+    permit::asking(Need::Contacts);
+    let read = platform::read().await;
+    if matches!(read, Err(Refused::ByUser | Refused::ForGood)) {
+        permit::refused(Need::Contacts);
+    }
+    read
 }
