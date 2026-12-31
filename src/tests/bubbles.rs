@@ -1,9 +1,11 @@
 //! A conversation in a bubble: a second copy of the app, over the same storage.
 
+use std::sync::Mutex;
+
 use nsh_core::prelude::{IntoElement, ParentElement, Styled, component, view};
 
 use super::*;
-use crate::chat_head::{ENDED, HIDDEN, OPENED_APP, SETTING};
+use crate::chat_head::{ENDED, HIDDEN, OPENED, OPENED_APP, REFUSES, SETTING, SETTINGS_OPENED};
 
 /// What the bubble of Lan's conversation holds.
 #[component]
@@ -166,6 +168,69 @@ fn the_settings_lead_to_the_bubbles_where_the_phone_has_them() -> Result<(), Str
     let mut app = launch(MemoryStorage::new(entries), &[LIST, FRIENDS]);
     open_tab(&mut app, ACCOUNT)?;
     app.wait_for("Cuộc trò chuyện bạn chọn")
+}
+
+/// A phone that has bubbles, and whatever else is set.
+fn with_bubbles(also: &[&str]) -> Arc<MemoryStorage> {
+    let mut entries = signed_in().entries();
+    entries.extend([SETTING].iter().chain(also).map(|key| ((*key).to_owned(), "1".to_owned())));
+    MemoryStorage::new(entries)
+}
+
+#[test]
+fn a_long_press_opens_the_bubble_of_a_chat() -> Result<(), String> {
+    for (name, id) in [("text:Nhóm Hè", "g1"), ("text:Lan", "c1")] {
+        let storage = with_bubbles(&[]);
+        let mut app = launch(storage.clone(), &[LIST, FRIENDS]);
+        app.wait_for(name)?;
+        choose(&mut app, "Mở bong bóng chat");
+        app.long_press(name)?;
+        wait_until(&mut app, || storage.entries().get(OPENED).is_some_and(|opened| opened == id))?;
+    }
+    Ok(())
+}
+
+/// The labels of the dialogs that show from now on; each is answered with the
+/// first of `answers` it has.
+fn labels_of(app: &mut Headless, answers: &'static [&'static str]) -> Arc<Mutex<Vec<String>>> {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let kept = seen.clone();
+    app.on_dialog(move |dialog| {
+        let shown = format!("{dialog:?}");
+        let answer = answers.iter().find(|answer| shown.contains(**answer)).unwrap_or(&"Hủy");
+        kept.lock().unwrap().push(shown);
+        DialogAnswer::Press((*answer).to_owned())
+    });
+    seen
+}
+
+#[test]
+fn a_bubble_the_system_refuses_leads_to_its_settings() -> Result<(), String> {
+    let storage = with_bubbles(&[REFUSES]);
+    let mut app = launch(storage.clone(), &[LIST, FRIENDS]);
+    app.wait_for("text:Nhóm Hè")?;
+    let dialogs = labels_of(&mut app, &["Mở bong bóng chat", "Mở cài đặt"]);
+    app.long_press("text:Nhóm Hè")?;
+    wait_until(&mut app, || dialogs.lock().unwrap().len() == 2)?;
+    assert!(dialogs.lock().unwrap()[1].contains("Android đang chặn bong bóng này"));
+    wait_until(&mut app, || storage.entries().contains_key(SETTINGS_OPENED))?;
+    assert!(!storage.entries().contains_key(OPENED));
+    Ok(())
+}
+
+#[test]
+fn no_bubble_is_offered_where_none_can_be() -> Result<(), String> {
+    // A phone without them, and one whose notifications name nobody.
+    for storage in [signed_in(), with_bubbles(&["push:hides"])] {
+        let mut app = launch(storage, &[LIST, FRIENDS]);
+        app.wait_for("text:Nhóm Hè")?;
+        let dialogs = labels_of(&mut app, &[]);
+        app.long_press("text:Nhóm Hè")?;
+        wait_until(&mut app, || !dialogs.lock().unwrap().is_empty())?;
+        let shown = dialogs.lock().unwrap()[0].clone();
+        assert!(shown.contains("Gắn nhãn") && !shown.contains("bong bóng"), "{shown}");
+    }
+    Ok(())
 }
 
 /// What the server says of the user's chats: this one is behind the PIN.

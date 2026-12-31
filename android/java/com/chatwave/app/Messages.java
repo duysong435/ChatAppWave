@@ -66,7 +66,7 @@ final class Messages {
             builder.addAction(new Notification.Action.Builder(null, "Đã đọc", PendingIntent.getBroadcast(
                             context, number, to(context, READ, message), flags | PendingIntent.FLAG_IMMUTABLE))
                     .build());
-            ChatHead.dress(context, builder, conversation, message.getString(TITLE), body);
+            ChatHead.dress(context, builder, conversation, message.getString(TITLE), body, false);
         }
         // One per conversation, as the server names those that Firebase shows.
         manager(context).notify(conversation, 0, builder.build());
@@ -94,11 +94,14 @@ final class Messages {
     }
 
     private static Notification shown(Context context, String conversation, String message) {
+        Notification shown = shown(context, conversation);
+        return shown != null && message.equals(shown.extras.getString(MESSAGE)) ? shown : null;
+    }
+
+    /** The notification of a conversation, whatever message it is about. */
+    static Notification shown(Context context, String conversation) {
         for (StatusBarNotification shown : manager(context).getActiveNotifications()) {
-            if (shown.getId() == 0 && conversation.equals(shown.getTag())
-                    && message.equals(shown.getNotification().extras.getString(MESSAGE))) {
-                return shown.getNotification();
-            }
+            if (shown.getId() == 0 && conversation.equals(shown.getTag())) return shown.getNotification();
         }
         return null;
     }

@@ -44,6 +44,24 @@ pub(super) async fn open_app(conversation: String) {
     .await;
 }
 
+/// On a thread of its own: it may fetch the picture, and waits for the system.
+pub(super) async fn open(conversation: String, title: String, last: String) -> bool {
+    let (sender, opened) = async_channel::bounded(1);
+    std::thread::spawn(move || {
+        let done = with_heads(|env, heads| {
+            let context = context();
+            let [conversation, title, last] = [conversation, title, last].map(|text| env.new_string(text));
+            let (conversation, title, last) = (conversation?, title?, last?);
+            let arguments =
+                [JValue::Object(&context), JValue::Object(&conversation), JValue::Object(&title), JValue::Object(&last)];
+            let signature = "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z";
+            env.call_static_method(heads, "open", signature, &arguments)?.z()
+        });
+        drop(sender.try_send(done.unwrap_or(false)));
+    });
+    opened.recv().await.unwrap_or(false)
+}
+
 pub(super) async fn end() {
     on_activity(|env, heads, activity| {
         env.call_static_method(heads, "end", "(Landroid/app/Activity;)V", &[JValue::Object(activity)]).map(drop)

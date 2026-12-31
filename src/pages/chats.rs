@@ -6,7 +6,7 @@ use nsh_core::prelude::*;
 use super::{clear, search, strangers};
 use crate::{
     chat::{self, cards::in_line},
-    hidden, icons, labels,
+    chat_head, hidden, icons, labels,
     nav::{self, Route},
     quiet, session,
     supabase::{ApiError, db::Conversation, strangers::Request},
@@ -245,6 +245,9 @@ async fn manage(of: Conversation) -> Result<(), ApiError> {
     }
     let unread = of.unread > 0 || untracked(|| labels::unread(&of.id));
     sheet = sheet.action("read", if unread { "Đánh dấu đã đọc" } else { "Đánh dấu chưa đọc" });
+    if chat_head::can_open(&of) {
+        sheet = sheet.action("bubble", "Mở bong bóng chat");
+    }
     sheet = sheet.action("label", "Gắn nhãn");
     let hidden = untracked(|| hidden::has(&of.id));
     sheet = sheet.action("hide", if hidden { "Bỏ ẩn" } else { "Ẩn trò chuyện" });
@@ -262,6 +265,10 @@ async fn manage(of: Conversation) -> Result<(), ApiError> {
         Some("archive") => chat::mark(&of.id, false, !of.archived).await,
         // The server knows which message is the last.
         Some("read") if !unread => labels::mark_unread(&of.id, true).await,
+        Some("bubble") => {
+            float(&of).await;
+            Ok(())
+        }
         Some("hide") if !hidden && !untracked(hidden::has_pin) => {
             nav::push(Route::HideFirst(of.id));
             Ok(())
@@ -278,6 +285,23 @@ async fn manage(of: Conversation) -> Result<(), ApiError> {
             None => Ok(()),
         },
         _ => Ok(()),
+    }
+}
+
+/// Opens the bubble of a conversation, or says where the user can allow it.
+async fn float(of: &Conversation) {
+    if chat_head::open(of, preview(of)).await {
+        return;
+    }
+    let answer = alert_dialog()
+        .title("Android đang chặn bong bóng này")
+        .description("Trong cài đặt, cho phép Wave hiện thông báo và bong bóng của mọi cuộc trò chuyện, rồi thử lại.")
+        .cancel("cancel", "Hủy")
+        .action("settings", "Mở cài đặt")
+        .show()
+        .await;
+    if answer.is_ok_and(|answer| answer.action.as_deref() == Some("settings")) {
+        chat_head::open_settings();
     }
 }
 

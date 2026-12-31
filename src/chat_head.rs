@@ -11,10 +11,13 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use nsh_core::{platform::Lifecycle, prelude::*};
 
-use crate::supabase::{db::Conversation, storage};
+use crate::{
+    hidden, push,
+    supabase::{db::Conversation, storage},
+};
 
 #[cfg(test)]
-pub(crate) use platform::{ENDED, HIDDEN, OPENED_APP, SETTING};
+pub(crate) use platform::{ENDED, HIDDEN, OPENED, OPENED_APP, REFUSES, SETTING, SETTINGS_OPENED};
 
 /// Which conversations the system may show as bubbles. The user chooses in its
 /// settings.
@@ -133,6 +136,18 @@ pub(crate) fn follow() {
 pub(crate) fn open_app(conversation: &str) {
     let conversation = conversation.to_owned();
     spawn(platform::open_app(conversation));
+}
+
+/// Whether the user can ask for the bubble of a conversation: not where nobody is
+/// to be named outside the app.
+pub(crate) fn can_open(of: &Conversation) -> bool {
+    !here() && setting().is_some() && !untracked(|| push::hides() || hidden::has(&of.id))
+}
+
+/// Opens the bubble of a conversation, with this line as its last message.
+/// Whether the system lets it.
+pub(crate) async fn open(of: &Conversation, last: String) -> bool {
+    platform::open(of.id.clone(), of.title.clone(), last).await
 }
 
 /// The bubble has nothing to show any more: it goes. Not with whoever says so,

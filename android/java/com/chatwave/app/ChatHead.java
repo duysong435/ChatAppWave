@@ -3,6 +3,7 @@ package com.chatwave.app;
 import android.app.Activity;
 import android.app.ActivityManager;
 import android.app.Notification;
+import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Person;
@@ -23,6 +24,7 @@ import android.graphics.drawable.Icon;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.Log;
 import java.io.ByteArrayOutputStream;
@@ -54,6 +56,8 @@ public final class ChatHead {
     private static final String FACES = "faces";
     private static final int MOST_BYTES = 2 * 1024 * 1024;
     private static final int TIMEOUT_MS = 4_000;
+    /** How long the system may take to make a bubble of a notification. */
+    private static final int PATIENCE_MS = 2_000;
     /** An adaptive icon, of which the system shows the two thirds in the middle. */
     private static final int ICON = 324;
     private static final int SEEN = 216;
@@ -142,6 +146,11 @@ public final class ChatHead {
     /** Opens the system's page of that choice. */
     public static void settings(Activity from) {
         String app = from.getPackageName();
+        if (!manager(from).areNotificationsEnabled()) {
+            // Without them there are no bubbles either.
+            from.startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, app));
+            return;
+        }
         try {
             from.startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_BUBBLE_SETTINGS)
                     .putExtra(Settings.EXTRA_APP_PACKAGE, app));
@@ -153,8 +162,60 @@ public final class ChatHead {
 
     // --- Notifications ---------------------------------------------------------------
 
-    /** Makes the notification of a message one of a conversation, which can be a bubble. */
-    static void dress(Context context, Notification.Builder builder, String conversation, String title, String body) {
+    /**
+     * The user asks for the bubble of a conversation, from the app: it comes opened. Whether the system lets it.
+     * Waits: not for the main thread.
+     */
+    public static boolean open(Context context, String conversation, String title, String body) {
+        int setting = setting(context);
+        NotificationManager manager = manager(context);
+        if (setting == NONE || setting == OFF || !manager.areNotificationsEnabled()) return false;
+        String sounds = Sounds.channel(context, Sounds.MESSAGES, conversation);
+        if (setting != ALL) {
+            NotificationChannel channel = manager.getNotificationChannel(sounds, conversation);
+            if (channel == null || !channel.canBubble()) return false;
+        }
+        // The user may have turned off the bubbles of this one, which only the system knows.
+        Notification before = Messages.shown(context, conversation);
+        Notification.Builder builder = new Notification.Builder(context, sounds)
+                .setSmallIcon(context.getResources().getIdentifier("ic_notification", "drawable", context.getPackageName()))
+                .setContentTitle(title)
+                .setContentText(body)
+                .setCategory(Notification.CATEGORY_MESSAGE)
+                .setAutoCancel(true)
+                // No sound: nothing came. The first time by its group, as "once" counts from there.
+                .setOnlyAlertOnce(true)
+                .setGroup("opened")
+                .setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)
+                .setContentIntent(PendingIntent.getActivity(context, conversation.hashCode(), app(context, conversation),
+                        PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
+        dress(context, builder, conversation, title, body, true);
+        manager.notify(conversation, 0, builder.build());
+        long end = SystemClock.elapsedRealtime() + PATIENCE_MS;
+        do {
+            SystemClock.sleep(100);
+            Notification now = Messages.shown(context, conversation);
+            if (now != null && isBubble(now) && "opened".equals(now.getGroup())) {
+                // Android 13 and older show no bubble of one that its group keeps silent.
+                manager.notify(conversation, 0, builder.setGroupAlertBehavior(Notification.GROUP_ALERT_ALL).build());
+                return true;
+            }
+        } while (SystemClock.elapsedRealtime() < end);
+        if (before == null) {
+            manager.cancel(conversation, 0);
+        } else {
+            before.flags |= Notification.FLAG_ONLY_ALERT_ONCE;
+            manager.notify(conversation, 0, before);
+        }
+        return false;
+    }
+
+    /**
+     * Makes the notification of a message one of a conversation, which can be a bubble. {@code open}: the user asked
+     * for the bubble, not for a notification.
+     */
+    static void dress(
+            Context context, Notification.Builder builder, String conversation, String title, String body, boolean open) {
         if (Build.VERSION.SDK_INT < 30 || title == null || title.isEmpty()) return;
         try {
             Icon face = Icon.createWithAdaptiveBitmap(face(context, conversation, title));
@@ -169,7 +230,7 @@ public final class ChatHead {
                     .setIntent(app(context, conversation))
                     .build());
             // Another address for each conversation, or they would share one bubble's activity.
-            Intent open = new Intent(context, ChatHeadActivity.class)
+            Intent head = new Intent(context, ChatHeadActivity.class)
                     .setAction(Intent.ACTION_VIEW)
                     .setData(new Uri.Builder().scheme("wave-head").opaquePart(conversation).build())
                     .putExtra(Messages.CONVERSATION, conversation);
@@ -180,8 +241,10 @@ public final class ChatHead {
                     .setStyle(new Notification.MessagingStyle(new Person.Builder().setName("Bạn").build())
                             .addMessage(body == null ? "" : body, System.currentTimeMillis(), person))
                     .setBubbleMetadata(new Notification.BubbleMetadata.Builder(
-                                    PendingIntent.getActivity(context, conversation.hashCode(), open, flags), face)
+                                    PendingIntent.getActivity(context, conversation.hashCode(), head, flags), face)
                             .setDesiredHeight(640)
+                            .setAutoExpandBubble(open)
+                            .setSuppressNotification(open)
                             .build());
         } catch (RuntimeException e) {
             // It still shows, as a plain one.
