@@ -76,6 +76,17 @@ Bật lần đầu:
 - Email Google trùng với một tài khoản có sẵn thì vào chính tài khoản đó. Server không bắt xác nhận email khi đăng ký bằng mật khẩu, nên người đăng ký trước có thể không phải chủ email. Vì vậy lần đầu vào bằng Google, app hỏi mật khẩu của tài khoản đó (`src/pages/join_google.rs`): đúng thì giữ nguyên hết, không thiết bị nào bị đăng xuất; "Tôi không biết mật khẩu" thì mật khẩu, số điện thoại đăng nhập và mọi phiên khác bị xóa. Chưa trả lời thì chưa vào được, và lần sau hỏi lại. Chỉ phiên đến từ Google mới trả lời được, sai tối đa 10 lần. Cần migration `20261231000000_google_asks_first.sql`.
 - Tài khoản tạo bằng Google chưa có mật khẩu. Trang Tài khoản cho xác nhận bằng Google để tạo mật khẩu hoặc xóa tài khoản; tạo mật khẩu rồi thì đăng nhập được bằng cả hai cách.
 
+## Xác minh hai bước
+
+Tab Tài khoản → Xác minh hai bước (`src/pages/two_step.rs`, `src/supabase/factors.rs`). Ai bật thì sau mật khẩu, Google, hoặc mã đặt lại mật khẩu còn phải nhập mã 6 số của một ứng dụng xác thực (TOTP của Supabase Auth). Mặc định tắt.
+
+- **Bật**: nhập mật khẩu (hoặc xác nhận bằng Google), thêm khóa vào ứng dụng xác thực, nhập mã đầu tiên. Bật xong thì các thiết bị khác bị đăng xuất (Supabase tự làm việc này).
+- **Mã khôi phục**: 20 số, hiện một lần ngay sau khi bật. Mất ứng dụng xác thực thì nhập nó vào ô mã: nó tắt xác minh hai bước và chỉ dùng được một lần. Sai 5 lần liên tiếp thì mỗi lần sau phải chờ 10 phút. Tắt rồi thì bản băm của mã cũ còn trên server, không có tác dụng gì, đến khi bật lại (mã mới thay nó) hoặc xóa tài khoản. Mất cả hai thì không tự vào lại được; người quản trị xóa dòng của người đó trong `auth.mfa_factors` sau khi chắc chắn đó là chủ tài khoản.
+- Đổi mật khẩu, xóa tài khoản, đặt lại PIN trò chuyện ẩn, tạo mã khôi phục mới và tắt đều hỏi lại mật khẩu cùng mã (`src/pages/proof.rs`).
+- **Server giữ quy tắc này**, không phải app: PostgREST gọi `public.check_session` trước mỗi yêu cầu và từ chối phiên còn nợ mã (`CW038`), trừ `use_recovery_code`. File và Realtime không đi qua đó nên có policy `restrictive` riêng (`private.gave_code`). Bảng mới thêm vào publication `supabase_realtime` cũng cần policy này. App bản cũ không có bước nhập mã, nên người đã bật phải dùng bản mới.
+- Cần migration `20261231200000_two_step.sql` rồi `20261231210000_two_step_required.sql`. Nếu mọi yêu cầu đều lỗi vì hàm kiểm tra, gỡ nó bằng hai lệnh ghi ở đầu file thứ hai.
+- Người vào bằng Google lần đầu, trùng email với một tài khoản đã bật xác minh hai bước, cũng phải có mã của tài khoản đó.
+
 ## Đăng ký bằng số điện thoại
 
 Ô đăng nhập nhận email hoặc số điện thoại; số viết không có mã nước là số Việt Nam (`src/phone.rs`). Đăng ký bằng số: nhập mã trong SMS rồi vào app, từ đó đăng nhập bằng số và mật khẩu, không tốn SMS nữa. Quên mật khẩu cũng dùng mã SMS.
@@ -234,6 +245,7 @@ Khóa một tài khoản: dashboard → Authentication → Users → Ban user. G
 | `src/chat/words.rs`, `src/chat/later.rs` | Nhắc tên và liên kết trong tin; tin hẹn giờ |
 | `src/preview.rs`, `supabase/functions/link-preview/` | Xem trước liên kết |
 | `src/google.rs`, `src/google/` | Đăng nhập bằng Google: mở trình duyệt, nhận link quay về |
+| `src/supabase/factors.rs`, `src/pages/two_step.rs`, `src/pages/enter_code.rs`, `src/pages/proof.rs` | Xác minh hai bước; xác nhận lại đó là chủ tài khoản |
 | `src/push.rs`, `src/push/android.rs` | Đăng ký thiết bị, mở phòng từ thông báo |
 | `src/sounds.rs`, `src/sounds/`, `android/make-sounds.mjs` | Âm thanh tin nhắn và cuộc gọi: lựa chọn, tạo file âm |
 | `supabase/functions/push/` | Gửi thông báo qua Firebase |

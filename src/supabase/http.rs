@@ -49,6 +49,15 @@ impl ApiError {
                 ("wrong_password", _) => "Mật khẩu hiện tại không đúng.",
                 ("same_password", _) => "Mật khẩu mới phải khác mật khẩu cũ.",
                 ("CW007", _) => "Xác nhận lại đó là bạn rồi thử lại.",
+                ("no_code", _) => "Nhập mã 6 số trong ứng dụng xác thực, hoặc mã khôi phục 20 số.",
+                ("mfa_verification_failed", _) => "Mã không đúng. Nhập mã đang hiện trong ứng dụng xác thực.",
+                ("wrong_recovery", _) => "Mã khôi phục không đúng.",
+                ("mfa_challenge_expired" | "mfa_ip_address_mismatch", _) => "Mã đã hết hạn. Nhập mã mới.",
+                ("mfa_factor_not_found" | "CW039", _) => "Xác minh hai bước đang tắt.",
+                ("mfa_totp_enroll_not_enabled" | "mfa_totp_verify_not_enabled", _) => {
+                    "Máy chủ chưa bật xác minh hai bước."
+                }
+                ("insufficient_aal" | "CW038", _) => "Cần mã xác minh hai bước. Đăng xuất rồi đăng nhập lại.",
                 ("otp_expired", _) => "Mã không đúng hoặc đã hết hạn.",
                 // Without an SMTP server of its own, Supabase sends e-mail
                 // only to the project's team.

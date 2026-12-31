@@ -11,7 +11,7 @@ use ring::digest::{SHA256, digest};
 use crate::{
     supabase::{
         ApiError,
-        auth::{self, Session},
+        auth::{self, Entry},
     },
     ui,
 };
@@ -82,7 +82,7 @@ pub(crate) fn came_back(link: &str) -> bool {
 
 /// Does `then` with the session each time the user comes back to this page from
 /// Google.
-pub(crate) fn when_back<F>(busy: Signal<bool>, error: Signal<Option<&'static str>>, then: impl Fn(Session) -> F + 'static)
+pub(crate) fn when_back<F>(busy: Signal<bool>, error: Signal<Option<&'static str>>, then: impl Fn(Entry) -> F + 'static)
 where
     F: Future<Output = Result<(), ApiError>> + 'static,
 {
@@ -102,7 +102,7 @@ where
 }
 
 /// The session an answer is good for, once.
-async fn session(answer: Answer) -> Result<Session, ApiError> {
+async fn session(answer: Answer) -> Result<Entry, ApiError> {
     let secret = Storage::get_item(KEY);
     forget();
     let code = answer.0.map_err(|problem| refused(&problem))?;

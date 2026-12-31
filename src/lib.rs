@@ -104,6 +104,7 @@ fn pages_stack() -> impl IntoElement {
             let page = match route.get_untracked() {
                 Route::Profile => pages::profile(),
                 Route::Security => pages::security(),
+                Route::TwoStep => pages::two_step(),
                 Route::Blocked => pages::blocked(),
                 Route::Strangers => pages::strangers(),
                 Route::Contacts => pages::from_contacts(),

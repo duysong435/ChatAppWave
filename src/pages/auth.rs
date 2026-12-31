@@ -6,13 +6,15 @@ use nsh_core::{element::AutoFill, prelude::*};
 use super::{
     choose_name::{Newcomer, choose_name},
     confirm_phone::{Pending, confirm_phone},
+    enter_code::enter_code,
     join_google::join_google,
     recover::recover,
 };
 use crate::{
     google, icons, session,
     supabase::{
-        auth::{self as api, Login, Session},
+        ApiError,
+        auth::{self as api, Entry, Login, Session},
         db,
     },
     ui,
@@ -34,36 +36,72 @@ pub(crate) fn auth() -> impl IntoElement {
     let pending = signal(None::<Pending>);
     let newcomer = signal(None::<Newcomer>);
     let joining = signal(None::<Session>);
+    // Whoever still owes the code of two-step verification, and whether Google
+    // sent them.
+    let waiting = signal(None::<Entry>);
+    let by_google = signal(false);
     let busy = signal(false);
     let error = signal(None::<&'static str>);
     // Here, not with the button: the system may have ended the app meanwhile.
-    google::when_back(busy, error, move |session| async move {
-        if api::google_waits(&session.access_token).await? {
-            let _ = recovering.try_set(false);
-            let _ = pending.try_set(None);
-            let _ = joining.try_set(Some(session));
+    google::when_back(busy, error, move |entry| async move {
+        let _ = recovering.try_set(false);
+        let _ = pending.try_set(None);
+        if entry.factor.is_some() {
+            let _ = by_google.try_set(true);
+            let _ = waiting.try_set(Some(entry));
             return Ok(());
         }
-        let me = db::profile(&session.access_token, &session.user_id).await?;
-        match me {
-            Some(me) if google::is_made_up(&me.username) => {
-                let _ = recovering.try_set(false);
-                let _ = pending.try_set(None);
-                let _ = newcomer.try_set(Some(Newcomer { session, shown: me.display_name }));
-            }
-            // Last: it takes this page away, with its signals.
-            _ => session::begin(session),
+        from_google(entry.session, joining, newcomer).await
+    });
+    let with_code = move |session: Session| async move {
+        if by_google.get_untracked() {
+            return from_google(session, joining, newcomer).await;
         }
+        session::begin(session);
         Ok(())
+    };
+    // Nothing is owed any more once a page after the code shows.
+    effect(move || {
+        if joining.with(Option::is_some) || newcomer.with(Option::is_some) {
+            waiting.set(None);
+        }
     });
     when(move || newcomer.with(Option::is_some), move || choose_name(newcomer)).otherwise(move || {
         when(move || joining.with(Option::is_some), move || join_google(joining)).otherwise(move || {
-            when(recovering, move || recover(login, recovering)).otherwise(move || {
-                when(move || pending.with(Option::is_some), move || confirm_phone(pending))
-                    .otherwise(move || sign_in(login, recovering, pending, busy, error))
+            when(move || waiting.with(Option::is_some), move || enter_code(waiting, with_code)).otherwise(move || {
+                when(recovering, move || recover(login, recovering)).otherwise(move || {
+                    when(move || pending.with(Option::is_some), move || confirm_phone(pending)).otherwise(move || {
+                        let owes = move |entry| {
+                            by_google.set(false);
+                            waiting.set(Some(entry));
+                        };
+                        sign_in(login, recovering, pending, owes, busy, error)
+                    })
+                })
             })
         })
     })
+}
+
+/// Goes on with a session from Google: into the app, or to what is to be asked
+/// first.
+async fn from_google(
+    session: Session,
+    joining: Signal<Option<Session>>,
+    newcomer: Signal<Option<Newcomer>>,
+) -> Result<(), ApiError> {
+    if api::google_waits(&session.access_token).await? {
+        let _ = joining.try_set(Some(session));
+        return Ok(());
+    }
+    match db::profile(&session.access_token, &session.user_id).await? {
+        Some(me) if google::is_made_up(&me.username) => {
+            let _ = newcomer.try_set(Some(Newcomer { session, shown: me.display_name }));
+        }
+        // Last: it takes this page away, with its signals.
+        _ => session::begin(session),
+    }
+    Ok(())
 }
 
 /// The way in with Google, where the server has it.
@@ -168,6 +206,7 @@ fn sign_in(
     login: Signal<String>,
     recovering: Signal<bool>,
     pending: Signal<Option<Pending>>,
+    owes: impl Fn(Entry) + Copy + 'static,
     busy: Signal<bool>,
     error: Signal<Option<&'static str>>,
 ) -> impl IntoElement {
@@ -205,7 +244,7 @@ fn sign_in(
         busy.set(true);
         spawn(async move {
             let result = if new {
-                api::sign_up(&to, &secret, &shown).await
+                api::sign_up(&to, &secret, &shown).await.map(|session| session.map(|session| Entry { session, factor: None }))
             } else {
                 match (api::sign_in(&to, &secret).await, &to) {
                     // Left before the code came: here is another.
@@ -217,8 +256,9 @@ fn sign_in(
             };
             busy.set(false);
             match result {
-                // Last: it takes this page away, with its signals.
-                Ok(Some(session)) => session::begin(session),
+                // Last: these take this page away, with its signals.
+                Ok(Some(entry)) if entry.factor.is_some() => owes(entry),
+                Ok(Some(entry)) => session::begin(entry.session),
                 Ok(None) if let Login::Phone(phone) = &to => pending.set(Some(Pending {
                     phone: phone.clone(),
                     password: secret,

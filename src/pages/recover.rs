@@ -3,10 +3,16 @@
 
 use nsh_core::prelude::*;
 
-use super::auth::{MIN_PASSWORD, NO_LOGIN, frame, login_field};
+use super::{
+    auth::{MIN_PASSWORD, NO_LOGIN, frame, login_field},
+    enter_code::enter_code,
+};
 use crate::{
     session,
-    supabase::auth::{self as api, Login, Session},
+    supabase::{
+        ApiError,
+        auth::{self as api, Entry, Login, Session},
+    },
     ui,
 };
 
@@ -19,6 +25,8 @@ pub(super) fn recover(login: Signal<String>, open: Signal<bool>) -> impl IntoEle
     let error = signal(None::<&'static str>);
     // A code works once: its session is kept for a second try at a password.
     let verified = signal(None::<Session>);
+    // The same, while it owes the code of two-step verification.
+    let waiting = signal(None::<Entry>);
 
     let send = move || {
         let Some(to) = Login::parse(&login.get_untracked()) else {
@@ -55,21 +63,32 @@ pub(super) fn recover(login: Signal<String>, open: Signal<bool>) -> impl IntoEle
         ui::attempt(busy, error, async move {
             let session = match verified.get_untracked() {
                 Some(session) => session,
-                None => api::verify_recovery(&to, &digits).await?,
+                None => match api::verify_recovery(&to, &digits).await? {
+                    // Without it the server takes no other password.
+                    entry @ Entry { factor: Some(_), .. } => {
+                        waiting.set(Some(entry));
+                        return Ok(());
+                    }
+                    entry => entry.session,
+                },
             };
             verified.set(Some(session.clone()));
-            match api::change_password(&session.access_token, &new).await {
-                // The password they had: they are in either way.
-                Err(problem) if !problem.is("same_password") => return Err(problem),
-                _ => {}
-            }
-            // Last: it takes this page away, with its signals.
-            session::begin(session);
-            Ok(())
+            finish(session, &new).await
         });
     };
+    let with_code = move |session: Session| async move {
+        verified.set(Some(session.clone()));
+        if let Err(problem) = finish(session, &password.get_untracked()).await {
+            // Back to where another password can be typed.
+            batch(|| {
+                error.set(Some(problem.message()));
+                waiting.set(None);
+            });
+        }
+        Ok(())
+    };
 
-    frame(
+    let form = move || frame(
         "Đặt lại mật khẩu",
         view()
             .gap_4()
@@ -108,5 +127,18 @@ pub(super) fn recover(login: Signal<String>, open: Signal<bool>) -> impl IntoEle
                     }))
                     .child(ui::text_button("Quay lại đăng nhập", move || open.set(false))),
             ),
-    )
+    );
+    when(move || waiting.with(Option::is_some), move || enter_code(waiting, with_code)).otherwise(form)
+}
+
+/// The new password, and in.
+async fn finish(session: Session, password: &str) -> Result<(), ApiError> {
+    match api::change_password(&session.access_token, password).await {
+        // The password they had: they are in either way.
+        Err(problem) if !problem.is("same_password") => return Err(problem),
+        _ => {}
+    }
+    // Last: it takes this page away, with its signals.
+    session::begin(session);
+    Ok(())
 }

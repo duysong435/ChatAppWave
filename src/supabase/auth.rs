@@ -51,8 +51,25 @@ pub(crate) struct Session {
     pub(crate) user_id: String,
 }
 
+/// A session just begun. With two-step verification on, the server lets it do
+/// nothing until the user gave their code.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Entry {
+    pub(crate) session: Session,
+    /// The authenticator app the code is to come from; `None`: nothing is owed.
+    pub(crate) factor: Option<String>,
+}
+
+/// What an account signs in with.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Account {
+    pub(crate) login: Login,
+    /// The authenticator app, with two-step verification on.
+    pub(crate) factor: Option<String>,
+}
+
 #[derive(Deserialize)]
-struct TokenResponse {
+pub(super) struct TokenResponse {
     access_token: String,
     refresh_token: String,
     expires_in: f64,
@@ -62,6 +79,33 @@ struct TokenResponse {
 #[derive(Deserialize)]
 struct User {
     id: String,
+    #[serde(default)]
+    factors: Vec<Factor>,
+}
+
+/// An authenticator app, as the server has it.
+#[derive(Deserialize)]
+pub(super) struct Factor {
+    pub(super) id: String,
+    status: String,
+}
+
+impl Factor {
+    /// Whether it ever gave a code: before that it counts for nothing.
+    pub(super) fn in_use(&self) -> bool {
+        self.status == "verified"
+    }
+}
+
+fn in_use(factors: Vec<Factor>) -> Option<String> {
+    factors.into_iter().find(Factor::in_use).map(|factor| factor.id)
+}
+
+impl From<TokenResponse> for Entry {
+    fn from(mut response: TokenResponse) -> Self {
+        let factor = in_use(std::mem::take(&mut response.user.factors));
+        Self { session: response.into(), factor }
+    }
 }
 
 impl From<TokenResponse> for Session {
@@ -93,7 +137,7 @@ pub(crate) async fn sign_up(
         .map_err(|_| ApiError::Unexpected)
 }
 
-pub(crate) async fn sign_in(login: &Login, password: &str) -> Result<Session, ApiError> {
+pub(crate) async fn sign_in(login: &Login, password: &str) -> Result<Entry, ApiError> {
     let body = login.with(json!({ "password": password }));
     let response: TokenResponse =
         http::post("/auth/v1/token?grant_type=password", None, &body).await?;
@@ -128,7 +172,7 @@ pub(crate) fn google_page(back: &str, challenge: &str, email: Option<&str>) -> S
 }
 
 /// The session for the code Google's page led back with, which works once.
-pub(crate) async fn exchange(code: &str, secret: &str) -> Result<Session, ApiError> {
+pub(crate) async fn exchange(code: &str, secret: &str) -> Result<Entry, ApiError> {
     let body = json!({ "auth_code": code, "code_verifier": secret });
     let response: TokenResponse = http::post("/auth/v1/token?grant_type=pkce", None, &body).await?;
     Ok(response.into())
@@ -151,9 +195,22 @@ pub(crate) async fn has_password(token: &str) -> Result<bool, ApiError> {
     http::post("/rest/v1/rpc/has_password", Some(token), &json!({})).await
 }
 
+/// The user's authenticator apps, also those that are not in use.
+pub(super) async fn factors(token: &str) -> Result<Vec<Factor>, ApiError> {
+    Ok(http::get::<User>("/auth/v1/user", token).await?.factors)
+}
+
 /// What the user signs in with.
-pub(crate) async fn login(token: &str) -> Result<Login, ApiError> {
-    let user: Value = http::get("/auth/v1/user", token).await?;
+pub(crate) async fn account(token: &str) -> Result<Account, ApiError> {
+    let mut user: Value = http::get("/auth/v1/user", token).await?;
+    let factors = match user["factors"].take() {
+        Value::Null => Vec::new(),
+        factors => serde_json::from_value(factors).map_err(|_| ApiError::Unexpected)?,
+    };
+    Ok(Account { login: login(&user)?, factor: in_use(factors) })
+}
+
+fn login(user: &Value) -> Result<Login, ApiError> {
     // The one that is not used is empty.
     let given = |key: &str| user[key].as_str().filter(|text| !text.is_empty());
     match (given("email"), given("phone")) {
@@ -187,7 +244,7 @@ pub(crate) async fn recover(login: &Login) -> Result<(), ApiError> {
 }
 
 /// Signs in with the code of [`recover`], which works once.
-pub(crate) async fn verify_recovery(login: &Login, code: &str) -> Result<Session, ApiError> {
+pub(crate) async fn verify_recovery(login: &Login, code: &str) -> Result<Entry, ApiError> {
     if let Login::Phone(phone) = login {
         return verify_phone(phone, code).await;
     }
@@ -197,7 +254,7 @@ pub(crate) async fn verify_recovery(login: &Login, code: &str) -> Result<Session
 }
 
 /// Signs in with a code sent by SMS, which works once, and confirms the number.
-pub(crate) async fn verify_phone(phone: &str, code: &str) -> Result<Session, ApiError> {
+pub(crate) async fn verify_phone(phone: &str, code: &str) -> Result<Entry, ApiError> {
     let body = json!({ "type": "sms", "phone": phone, "token": code });
     let response: TokenResponse = http::post("/auth/v1/verify", None, &body).await?;
     Ok(response.into())

@@ -42,6 +42,7 @@ mod stickers;
 mod store;
 mod styles;
 mod strangers;
+mod two_step;
 mod usernames;
 mod videos;
 

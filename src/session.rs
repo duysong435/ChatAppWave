@@ -10,8 +10,8 @@ use crate::{
     stars,
     supabase::{
         ApiError,
-        auth::{self, Session},
-        db, nearby,
+        auth::{self, Entry, Session},
+        db, factors, nearby,
     },
 };
 
@@ -115,28 +115,54 @@ pub(crate) fn run_farewells() {
 }
 
 /// Signs in again with the user's password, for what a token alone must not
-/// do. The new session takes the place of the old one; its token.
-pub(crate) async fn confirm_password(password: &str) -> Result<String, ApiError> {
-    let old = token().await?;
-    let login = auth::login(&old).await?;
-    let session = auth::sign_in(&login, password).await.map_err(|error| match error {
+/// do. `code`: of two-step verification, where that is on. The new session takes
+/// the place of the old one; its token.
+pub(crate) async fn confirm_password(password: &str, code: &str) -> Result<String, ApiError> {
+    let login = auth::account(&token().await?).await?.login;
+    let entry = auth::sign_in(&login, password).await.map_err(|error| match error {
         ApiError::Refused { status, code } if code == "invalid_credentials" => {
             ApiError::Refused { status, code: "wrong_password".to_owned() }
         }
         other => other,
     })?;
+    let session = entry.session.clone();
+    let confirmed = confirm(entry, code).await;
+    if confirmed.is_err() {
+        drop_on_server(session);
+    }
+    confirmed
+}
+
+/// As [`confirm_password`], for an account without one: `entry` is new, and from
+/// Google. After a wrong code it is still good for another.
+pub(crate) async fn confirm_google(entry: Entry, code: &str) -> Result<String, ApiError> {
+    same_user(&entry).await?;
+    confirm(entry, code).await
+}
+
+/// Ends what is of another user than the one signed in.
+pub(crate) async fn same_user(entry: &Entry) -> Result<(), ApiError> {
+    if entry.session.user_id == untracked(user_id) {
+        return Ok(());
+    }
+    let _ = auth::sign_out(&entry.session.access_token).await;
+    Err(ApiError::Refused { status: 400, code: "other_google_account".to_owned() })
+}
+
+async fn confirm(entry: Entry, code: &str) -> Result<String, ApiError> {
+    let old = token().await?;
+    let session = match &entry.factor {
+        Some(factor) => factors::pass(entry.session, factor, code).await?,
+        None => entry.session,
+    };
     replace(session, &old).await
 }
 
-/// As [`confirm_password`], for an account without one: `session` is new, and
-/// from Google.
-pub(crate) async fn confirm_google(session: Session) -> Result<(), ApiError> {
-    if session.user_id != untracked(user_id) {
-        let _ = auth::sign_out(&session.access_token).await;
-        return Err(ApiError::Refused { status: 400, code: "other_google_account".to_owned() });
+/// `session` is the one in use, with other tokens.
+pub(crate) fn go_on(session: Session) {
+    if untracked(user_id) == session.user_id {
+        begin(session);
     }
-    let old = token().await?;
-    replace(session, &old).await.map(drop)
 }
 
 /// `session` takes the place of the one `old` is of; its token.

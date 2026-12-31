@@ -4,15 +4,13 @@ use nsh_base::theme;
 use nsh_core::{element::NavPage, prelude::*};
 
 use super::{
-    auth::google_button,
     chats::{every, row},
     lock::pad,
+    proof::Proof,
 };
 use crate::{
-    chat, google, hidden, icons,
+    chat, hidden, icons,
     nav::{self, Route},
-    session,
-    supabase::auth,
     ui,
 };
 
@@ -150,43 +148,19 @@ fn asking(asked: Step, step: Signal<Step>, opened: impl Fn() + Clone + 'static) 
 /// As on the account page: the password, or Google for who has none.
 fn prove(step: Signal<Step>) -> impl IntoElement {
     let (busy, error) = (signal(false), signal(None::<&'static str>));
-    let password = signal(String::new());
-    let has_password = signal(true);
-    google::forget();
-    spawn(async move {
-        if let Ok(token) = session::token().await
-            && let Ok(has) = auth::has_password(&token).await
-        {
-            let _ = has_password.try_set(has);
-        }
-    });
-    google::when_back(busy, error, move |session| async move {
-        session::confirm_google(session).await?;
-        let _ = step.try_set(Step::New);
-        Ok(())
-    });
-    let by_password = move || {
+    let proof = Proof::new(busy, error);
+    let go_on = move || {
         dismiss_keyboard();
         ui::attempt(busy, error, async move {
-            session::confirm_password(&password.get_untracked()).await?;
+            proof.token().await?;
             let _ = step.try_set(Step::New);
             Ok(())
         });
     };
-    let by_google = move || ui::attempt(busy, error, async { google::ask(None).await });
-    ui::scroll_body(
+    ui::grouped_body(
         view()
             .child(ui::hint("Xác nhận đó là bạn để đặt mã PIN mới. Các trò chuyện ẩn vẫn còn nguyên."))
-            .child(
-                when(has_password, move || {
-                    view().gap_3().child(ui::field("Mật khẩu đăng nhập", password).masked(true)).child(ui::primary_button(
-                        "Tiếp tục",
-                        move || !busy.get() && password.with(|text| !text.is_empty()),
-                        by_password,
-                    ))
-                })
-                .otherwise(move || google_button("Xác nhận bằng Google", move || !busy.get(), by_google)),
-            )
-            .child(ui::error_line(error)),
+            .child(proof.fields("Bạn đăng nhập bằng Google và chưa có mật khẩu."))
+            .child(ui::primary_button("Tiếp tục", move || !busy.get() && proof.given(), go_on)),
     )
 }

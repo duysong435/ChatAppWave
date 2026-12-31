@@ -92,7 +92,7 @@ fn a_forgotten_pin_is_replaced_with_the_password() -> Result<(), String> {
     ]);
     open_hidden(&mut app)?;
     app.press("role:button[Quên mã PIN?]")?;
-    app.type_text("text:Mật khẩu đăng nhập", "matkhau123")?;
+    app.type_text("text:Mật khẩu hiện tại", "matkhau123")?;
     app.press("role:button[Tiếp tục]")?;
     app.wait_for("text:Đặt mã PIN cho trò chuyện ẩn")?;
     enter(&mut app, "654321")?;

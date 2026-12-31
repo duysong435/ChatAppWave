@@ -45,7 +45,8 @@ pub(super) fn confirm_phone(pending: Signal<Option<Pending>>) -> impl IntoElemen
         ui::attempt(busy, error, async move {
             let session = match verified.get_untracked() {
                 Some(session) => session,
-                None => api::verify_phone(&phone, &digits).await?,
+                // Nobody was signed in to it before: it has no second step.
+                None => api::verify_phone(&phone, &digits).await?.session,
             };
             verified.set(Some(session.clone()));
             // Whoever tried this number first chose the password of the

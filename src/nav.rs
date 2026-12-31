@@ -13,6 +13,7 @@ pub(crate) enum Route {
     /// The user's own name and picture.
     Profile,
     Security,
+    TwoStep,
     /// The user's activity status, what strangers may do, and the people they
     /// blocked.
     Blocked,
@@ -128,6 +129,7 @@ impl Route {
         match self {
             Self::Profile
             | Self::Security
+            | Self::TwoStep
             | Self::Blocked
             | Self::Strangers
             | Self::Contacts

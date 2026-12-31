@@ -95,6 +95,13 @@ pub(super) fn account() -> impl IntoElement {
                         || nav::push(Route::Security),
                     ))
                     .child(ui::setting(
+                        icons::PASSWORD_FILL,
+                        ui::tile::RED,
+                        "Xác minh hai bước",
+                        || "Hỏi thêm mã khi đăng nhập".to_owned(),
+                        || nav::push(Route::TwoStep),
+                    ))
+                    .child(ui::setting(
                         icons::LOCK_FILL,
                         ui::tile::GREEN,
                         "Quyền riêng tư",

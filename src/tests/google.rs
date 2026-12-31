@@ -19,7 +19,7 @@ const WAITS: (&str, u16, &str) = ("POST /rest/v1/rpc/google_waits", 200, "true")
 const NO_PASSWORD: (&str, u16, &str) = ("POST /rest/v1/rpc/has_password", 200, "false");
 const GOOGLE: &str = "role:button[Tiếp tục với Google]";
 const CONFIRM: &str = "role:button[Xác nhận bằng Google]";
-const CONFIRMED: &str = "Đã xác nhận. Bạn tạo mật khẩu hoặc xóa tài khoản được trong ít phút tới.";
+const CONFIRMED: &str = "Đã xác nhận. Bạn có vài phút để làm tiếp.";
 
 fn against(storage: Arc<MemoryStorage>, routes: &[(&str, u16, &str)]) -> (Headless, Arc<StubNetwork>) {
     let routes = routes.iter().map(|(route, status, body)| on_server(route, answer(*status, body)));
