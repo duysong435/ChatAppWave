@@ -26,7 +26,7 @@ fn a_round_video_is_recorded_and_sent() -> Result<(), String> {
     app.press(RECORD)?;
     app.wait_for("text:0:02 / 1:00")?;
     app.press(SEND)?;
-    app.wait_until("it is sent", SOON, |_| !sent(&network, "send_message").is_empty())?;
+    until(&mut app, "it is sent", || !sent(&network, "send_message").is_empty())?;
     let file = sent(&network, "send_message")[0]["p_attachment"].clone();
     assert_eq!((&file["name"], &file["mime"], &file["kind"]), (&"wave-round.webm".into(), &"video/webm".into(), &"file".into()));
     assert_eq!((file["width"].as_f64(), file["size"].as_f64()), (Some(384.0), Some(11.0)), "both parts are there");

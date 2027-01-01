@@ -111,10 +111,11 @@ pub(crate) fn take_snap() -> NavPage {
                 nobody.set(false);
                 answers.set(true);
             }
+            // Another one is about to be sent: that one stays.
+            Some(Start::Back(back)) if picture.with_untracked(Option::is_some) => media::forget(&back.picture.id),
             Some(Start::Back(back)) => {
                 held.hold(&back.picture.id);
-                // One friend may have been for an answer.
-                answers.set(true);
+                answers.set(back.answers);
                 chosen.set(back.to.into_iter().flatten().collect());
                 nobody.set(false);
                 words.set(back.body);
@@ -244,7 +245,7 @@ pub(crate) fn take_snap() -> NavPage {
             snaps::keep_audience(&to);
         }
         let to: Vec<String> = to.into_iter().collect();
-        leaving::send(shot, words.get_untracked().trim(), (!to.is_empty()).then_some(to));
+        leaving::send(shot, words.get_untracked().trim(), (!to.is_empty()).then_some(to), answers.get_untracked());
         nav::close(&Route::TakeSnap);
     };
 

@@ -20,7 +20,7 @@ fn pictures_are_removed_and_unsent_files_stay() -> Result<(), String> {
     open_lan(&mut app)?;
     app.press("role:button[Gửi ảnh, video hoặc file]")?;
     app.press("role:button[File]")?;
-    app.wait_until("the document is kept", SOON, |_| folder.files() == 1)?;
+    until(&mut app, "the document is kept", || folder.files() == 1)?;
     app.back()?;
     let mut picture = vec![0xff, 0xd8, 0xff];
     picture.resize(3 * 1024 * 1024, 0);
@@ -34,10 +34,10 @@ fn pictures_are_removed_and_unsent_files_stay() -> Result<(), String> {
     app.wait_for("text:Dưới 0,1 MB")?;
     choose(&mut app, "Xóa");
     app.press("role:button[Xóa ảnh]")?;
-    app.wait_until("the picture is gone", SOON, |_| !media.join(PICTURE).exists())?;
+    until(&mut app, "the picture is gone", || !media.join(PICTURE).exists())?;
     assert!(media.join(VIDEO).exists());
     app.press("role:button[Xóa video và ghi âm]")?;
-    app.wait_until("the video is gone, with its picture", SOON, |_| folder.files() == 1)?;
+    until(&mut app, "the video is gone, with its picture", || folder.files() == 1)?;
     app.press("role:button[1 GB]")?;
     app.wait_for("role:button[1 GB, đang chọn]")?;
     assert!(sent(&network, "send_message").is_empty());

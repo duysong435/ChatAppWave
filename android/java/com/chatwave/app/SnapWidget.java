@@ -1,5 +1,6 @@
 package com.chatwave.app;
 
+import android.app.AlarmManager;
 import android.app.PendingIntent;
 import android.appwidget.AppWidgetManager;
 import android.appwidget.AppWidgetProvider;
@@ -41,6 +42,12 @@ public final class SnapWidget extends AppWidgetProvider {
     private static final String BODY = "body";
     private static final String AT = "at";
     private static final String PICTURE = "snap_widget.jpg";
+    /** So long a picture waits for who got it, as the server has it. */
+    private static final long WAITS_MS = 24 * 60 * 60 * 1000L;
+    /** So much later it may be off the widget: Android takes no less. */
+    private static final long LATE_MS = 10 * 60 * 1000L;
+    /** What the alarm says that goes off when it is over. */
+    private static final String OVER = "com.chatwave.app.SNAP_OVER";
     /** In pixels: a launcher refuses widgets with large pictures. */
     private static final int SIDE = 640;
     private static final int CORNER = 96;
@@ -48,6 +55,17 @@ public final class SnapWidget extends AppWidgetProvider {
     @Override
     public void onUpdate(Context context, AppWidgetManager manager, int[] ids) {
         draw(context);
+    }
+
+    @Override
+    public void onReceive(Context context, Intent intent) {
+        if (OVER.equals(intent.getAction())) draw(context);
+        else super.onReceive(context, intent);
+    }
+
+    /** For how long yet one that was sent then can be seen, in milliseconds. */
+    static long left(long at) {
+        return at == 0 ? WAITS_MS : Math.min(WAITS_MS, at + WAITS_MS - System.currentTimeMillis());
     }
 
     /** The snaps, in the app, from this one on; {@code ""}: from the latest. */
@@ -101,7 +119,18 @@ public final class SnapWidget extends AppWidgetProvider {
         draw(context);
     }
 
-    private static void draw(Context context) {
+    private static synchronized void draw(Context context) {
+        if (kept(context).contains(ID)) {
+            long left = left(kept(context).getLong(AT, 0));
+            if (left <= 0) {
+                clear(context);
+                return;
+            }
+            // The app may not run then. Not to the minute, which would need a permission.
+            context.getSystemService(AlarmManager.class).setWindow(AlarmManager.RTC, System.currentTimeMillis() + left, LATE_MS,
+                    PendingIntent.getBroadcast(context, 0, new Intent(OVER).setClass(context, SnapWidget.class),
+                            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
+        }
         AppWidgetManager manager = AppWidgetManager.getInstance(context);
         // A device may have no widgets at all.
         if (manager == null || manager.getAppWidgetIds(name(context)).length == 0) return;

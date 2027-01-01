@@ -1,11 +1,12 @@
-//! Snaps: `supabase/migrations/20261231230000_snaps.sql`.
+//! Snaps: `supabase/migrations/20261231230000_snaps.sql`, and `20270101010000_snaps_day.sql`.
 
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::{ApiError, db::Attachment, http, posts::Picture};
 
-/// As many as the server lists at once.
+/// As many as the server lists at once; more the first time, if there were more in
+/// the last 24 hours.
 pub(crate) const PAGE: usize = 30;
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]

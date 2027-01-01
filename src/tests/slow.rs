@@ -52,7 +52,7 @@ fn a_member_writes_once_the_time_is_over() -> Result<(), String> {
     app.type_text("text:Nhắn tin", "Chào")?;
     app.wait_until("the wait is over", SOON, |screen| !waits(screen))?;
     app.press("role:button[Gửi]")?;
-    app.wait_until("it is sent", SOON, |_| !sent(&network, "send_message").is_empty())
+    until(&mut app, "it is sent", || !sent(&network, "send_message").is_empty())
 }
 
 #[test]
@@ -65,14 +65,14 @@ fn the_owner_slows_the_group_and_tags_a_member() -> Result<(), String> {
     open_group(&mut app)?;
     app.press("role:button[Chi tiết]")?;
     app.press("role:button[30 giây]")?;
-    app.wait_until("it is slow", SOON, |_| !sent(&network, "set_slow_mode").is_empty())?;
+    until(&mut app, "it is slow", || !sent(&network, "set_slow_mode").is_empty())?;
     assert_eq!(sent(&network, "set_slow_mode")[0], serde_json::json!({ "p_conversation_id": "g1", "p_seconds": 30 }));
     app.press("role:button[Thành viên (2)]")?;
     choose(&mut app, "Đặt nhãn");
     app.press("role:button[Quản lý]")?;
     app.type_text("text:Ví dụ: Kế toán", "Thủ quỹ")?;
     app.press("role:button[Lưu]")?;
-    app.wait_until("the tag is sent", SOON, |_| !sent(&network, "set_member_tag").is_empty())?;
+    until(&mut app, "the tag is sent", || !sent(&network, "set_member_tag").is_empty())?;
     assert_eq!(sent(&network, "set_member_tag")[0]["p_tag"], "Thủ quỹ");
     // The server said no: the page stays, and says why.
     app.wait_for("text:Nhãn thành viên")

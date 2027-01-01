@@ -1,5 +1,6 @@
 // Notifies the devices of a new message's readers, of somebody who is called,
-// of who gets a friend request, or of a picture a friend sent, through Firebase Cloud Messaging. The database calls it (see the migration `push_notifications`),
+// of who gets a friend request, of a picture a friend sent, or of a reaction to
+// one, through Firebase Cloud Messaging. The database calls it (see the migration `push_notifications`),
 // so it checks a secret of theirs, not a user's token. A device that shows
 // calls or messages by itself gets them as data, with a key to say here that a
 // call rings or was declined, or to answer the message: the app, and with it
@@ -41,7 +42,8 @@ interface SnapTarget {
   quiet: boolean;
 }
 
-type RequestTarget = Pick<Target, "token" | "title" | "body">;
+/** Of what Firebase shows with a name and a line. */
+type PlainTarget = Pick<Target, "token" | "title" | "body">;
 
 /** How long the address of a picture is good, in seconds: a phone may be off for a while. */
 const PICTURE_LASTS = 24 * 3600;
@@ -134,7 +136,7 @@ function notify(target: Target, token: string, call: boolean): Promise<Sent> {
 }
 
 /** Tells one device of a friend request. The app shows it too, while it is in front. */
-function introduce(target: RequestTarget, token: string, asker: string): Promise<Sent> {
+function introduce(target: PlainTarget, token: string, asker: string): Promise<Sent> {
   return send(token, {
     token: target.token,
     notification: { title: target.title, body: target.body },
@@ -177,6 +179,21 @@ function reveal(target: SnapTarget, token: string, snap: string, picture: string
       quiet: target.quiet ? "1" : "",
     },
     android: { priority: "HIGH", ttl: `${PICTURE_LASTS}s` },
+  });
+}
+
+/** Tells one device that somebody gave its user's picture a reaction. */
+function applaud(target: PlainTarget, token: string, snap: string): Promise<Sent> {
+  return send(token, {
+    token: target.token,
+    notification: { title: target.title, body: target.body },
+    data: { type: "snap_reaction", reacted_snap: snap },
+    android: {
+      priority: "HIGH",
+      ttl: `${PICTURE_LASTS}s`,
+      // One notification per picture: the next reaction replaces it.
+      notification: { channel_id: "snaps", tag: snap },
+    },
   });
 }
 
@@ -288,7 +305,7 @@ Deno.serve(async (request) => {
     return new Response("forbidden", { status: 403 });
   }
   try {
-    const { message_id, call_id, over, tokens, asker_id, user_id, snap_id } = await request.json();
+    const { message_id, call_id, over, tokens, asker_id, user_id, snap_id, reacted_snap } = await request.json();
     let devices: string[];
     let results: Sent[];
     if (over !== undefined) {
@@ -296,11 +313,17 @@ Deno.serve(async (request) => {
       const token = await accessToken();
       results = await toAll(devices, (device) => hush(device, token, over));
     } else if (asker_id !== undefined) {
-      const targets = await rpc<RequestTarget[]>("request_push_targets", { p_asker_id: asker_id, p_user_id: user_id }) ?? [];
+      const targets = await rpc<PlainTarget[]>("request_push_targets", { p_asker_id: asker_id, p_user_id: user_id }) ?? [];
       if (targets.length === 0) return Response.json({ sent: 0 });
       devices = targets.map((t) => t.token);
       const token = await accessToken();
       results = await toAll(targets, (t) => introduce(t, token, asker_id));
+    } else if (reacted_snap !== undefined) {
+      const targets = await rpc<PlainTarget[]>("snap_reaction_push_targets", { p_snap_id: reacted_snap, p_user_id: user_id }) ?? [];
+      if (targets.length === 0) return Response.json({ sent: 0 });
+      devices = targets.map((t) => t.token);
+      const token = await accessToken();
+      results = await toAll(targets, (t) => applaud(t, token, reacted_snap));
     } else if (snap_id !== undefined) {
       const targets = await rpc<SnapTarget[]>("snap_push_targets", { p_snap_id: snap_id }) ?? [];
       if (targets.length === 0) return Response.json({ sent: 0 });

@@ -175,9 +175,11 @@ pub(super) fn beside_chats() -> impl IntoElement {
                 let moved = pan.value_x.unwrap_or(pan.translation.x.0);
                 if !pan.cancelled && (moved > GONE / 4.0 || pan.velocity_x > FLICK) {
                     let end = x.timing(GONE, 160.0, Easing::EaseOut);
+                    // One that comes meanwhile was not put away.
+                    let latest = snaps::latest_waiting();
                     spawn(async move {
                         end.await;
-                        snaps::put_away();
+                        snaps::put_away(latest);
                     });
                 } else {
                     drop(x.spring(0.0, Spring::new(300.0).damping_ratio(1.0)));

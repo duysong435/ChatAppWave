@@ -24,7 +24,7 @@ fn a_friends_new_moment_is_seen_first() -> Result<(), String> {
     open_tab(&mut app, FEED)?;
     app.press("role:button[Khoảnh khắc: Lan, có khoảnh khắc mới]")?;
     app.wait_for("text:Trời đẹp")?;
-    app.wait_until("Lan is told", SOON, |_| sent(&network, "see_moment").len() == 1)?;
+    until(&mut app, "Lan is told", || sent(&network, "see_moment").len() == 1)?;
     app.press("role:button[Khoảnh khắc trước]")?;
     app.wait_for("text:Đang ở biển")?;
     app.press("role:button[Khoảnh khắc sau]")?;
@@ -73,7 +73,7 @@ fn a_moment_is_published_after_a_failure() -> Result<(), String> {
     assert_eq!(folder.files(), 1);
     // The page goes, and the picture that nobody saw with it.
     app.back()?;
-    app.wait_until("the picture is gone", SOON, |_| folder.files() == 0)
+    until(&mut app, "the picture is gone", || folder.files() == 0)
 }
 
 #[test]
@@ -94,7 +94,7 @@ fn the_user_learns_who_saw_and_deletes() -> Result<(), String> {
     app.back()?;
     choose(&mut app, "Xóa");
     app.press("role:button[Xóa khoảnh khắc này]")?;
-    app.wait_until("it is deleted", SOON, |_| sent(&network, "delete_moment").len() == 1)?;
+    until(&mut app, "it is deleted", || sent(&network, "delete_moment").len() == 1)?;
     app.wait_for_gone("text:Của tôi", SOON)?;
     app.wait_for("role:button[Đăng bài]")
 }

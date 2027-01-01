@@ -22,6 +22,10 @@ const KEPT: &str = "snaps:leaving";
 /// So long the user can take one back. Shorter in the tests.
 const TAKE_BACK: Duration = Duration::from_millis(if cfg!(test) { 1000 } else { 5000 });
 const STEP: Duration = Duration::from_millis(100);
+/// Between two attempts, as for messages.
+const RETRY: Duration = Duration::from_millis(if cfg!(test) { 500 } else { 5000 });
+/// So often a server that is there may fail, before the user has to say.
+const FAULTS: u32 = 5;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) enum Stage {
@@ -30,6 +34,8 @@ pub(crate) enum Stage {
     /// One kept from before the app was closed goes at once.
     #[default]
     Goes,
+    /// It is tried again and again.
+    Offline,
     /// The user tries again, or gives it up.
     Failed(&'static str),
 }
@@ -40,6 +46,9 @@ pub(crate) struct Leaving {
     pub(crate) body: String,
     /// `None`: all friends.
     pub(crate) to: Option<Vec<String>>,
+    /// It answers one of a friend: whom it is for says nothing of the next one.
+    #[serde(default)]
+    pub(crate) answers: bool,
     #[serde(skip)]
     pub(crate) stage: Stage,
 }
@@ -86,9 +95,9 @@ pub(crate) fn unsent_files() -> Vec<String> {
 }
 
 /// Sends the picture kept under its id, unless it is taken back.
-pub(crate) fn send(picture: Picture, body: &str, to: Option<Vec<String>>) {
+pub(crate) fn send(picture: Picture, body: &str, to: Option<Vec<String>>, answers: bool) {
     let id = picture.id.clone();
-    change(|all| all.push(Leaving { picture, body: body.to_owned(), to, stage: Stage::Waits }));
+    change(|all| all.push(Leaving { picture, body: body.to_owned(), to, answers, stage: Stage::Waits }));
     go(id);
 }
 
@@ -137,45 +146,72 @@ fn go(id: String) {
     // The page that asks for it closes.
     Owner::detached().run(|| {
         spawn(async move {
-            let Some(leaving) = one(&id) else {
+            let Some(Leaving { picture, body, to, stage, .. }) = one(&id) else {
                 return;
             };
             // Meanwhile, so that it is gone as soon as it may.
             let (done, uploaded) = async_channel::bounded(1);
-            let picture = leaving.picture.clone();
-            spawn(async move {
-                let file = picture.file(&untracked(session::user_id));
-                let result = async { media::upload(&session::token().await?, &file).await }.await;
-                let _ = done.send(result).await;
-            });
-            if leaving.stage == Stage::Waits {
+            let early = picture.clone();
+            spawn(async move { drop(done.send(upload(&early).await).await) });
+            if stage == Stage::Waits {
                 wait(&id).await;
             }
             // Not to be taken back from here on.
             set_stage(&id, Stage::Goes);
-            let uploaded = uploaded.recv().await.unwrap_or(Err(ApiError::Missing));
-            if one(&id).is_none() {
-                if uploaded.is_ok() {
-                    clean_up(&leaving.picture).await;
-                }
-                return;
-            }
-            let sent = async {
-                uploaded?;
-                server::create(&session::token().await?, &leaving.picture, &leaving.body, leaving.to.as_deref()).await
-            };
-            match sent.await {
-                Ok(()) => {
-                    change(|all| all.retain(|one| one.picture.id != id));
-                    // It is there: that the list could not be loaded is no reason to try again.
-                    if let Err(error) = refresh().await {
-                        log::warn!("the snaps are not up to date: {error:?}");
+            let mut uploaded = uploaded.recv().await.unwrap_or(Err(ApiError::Missing));
+            let (mut faults, mut asked) = (0, false);
+            while one(&id).is_some() {
+                let sent = match &uploaded {
+                    Ok(()) => {
+                        asked = true;
+                        async { server::create(&session::token().await?, &picture, &body, to.as_deref()).await }.await
                     }
+                    Err(error) => Err(error.clone()),
+                };
+                let Err(error) = sent else {
+                    // Unless it was given up while it was under way.
+                    if one(&id).is_some() {
+                        return arrived(&id).await;
+                    }
+                    break;
+                };
+                log::warn!("a snap was not sent: {error:?}");
+                faults += u32::from(error != ApiError::Network);
+                if !error.is_temporary() || faults >= FAULTS {
+                    set_stage(&id, Stage::Failed(error.message()));
+                    return;
                 }
-                Err(error) => set_stage(&id, Stage::Failed(error.message())),
+                set_stage(&id, Stage::Offline);
+                timer(RETRY).await;
+                if uploaded.is_err() && one(&id).is_some() {
+                    uploaded = upload(&picture).await;
+                }
+            }
+            // The server may have it though its answer was lost.
+            if asked {
+                let deleted = async { server::delete(&session::token().await?, &id).await };
+                if let Err(error) = deleted.await {
+                    log::info!("a snap that was given up was not there: {error:?}");
+                }
+            }
+            if uploaded.is_ok() {
+                clean_up(&picture).await;
             }
         });
     });
+}
+
+async fn arrived(id: &str) {
+    change(|all| all.retain(|one| one.picture.id != id));
+    // That the list could not be loaded is no reason to try again.
+    if let Err(error) = refresh().await {
+        log::warn!("the snaps are not up to date: {error:?}");
+    }
+}
+
+/// Again is fine: the server says that it has it.
+async fn upload(picture: &Picture) -> Result<(), ApiError> {
+    media::upload(&session::token().await?, &picture.file(&untracked(session::user_id))).await
 }
 
 /// Until the user can take it back no more. Who leaves the app is done with it,

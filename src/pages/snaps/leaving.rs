@@ -36,6 +36,7 @@ fn line(one: Leaving) -> impl IntoElement {
     let to = one.to.clone().unwrap_or_default();
     let words = move || match stage.get() {
         Some(Stage::Waits) => format!("Gửi cho {}", whom(&to)),
+        Some(Stage::Offline) => "Chưa gửi được. Ảnh tự gửi lại khi có mạng.".to_owned(),
         Some(Stage::Failed(problem)) => problem.to_owned(),
         _ => "Đang gửi ảnh nhanh…".to_owned(),
     };
@@ -75,6 +76,9 @@ fn line(one: Leaving) -> impl IntoElement {
                     .child(ui::text_button("Thử lại", move || leaving::try_again(&id)))
                     .child(ui::icon_button(icons::X, "Bỏ ảnh này", move || leaving::give_up(&other)))
                     .into_element(),
+                Some(Stage::Offline) => {
+                    ui::icon_button(icons::X, "Bỏ ảnh này", move || leaving::give_up(&id)).into_element()
+                }
                 _ => view().into_element(),
             }
         }))

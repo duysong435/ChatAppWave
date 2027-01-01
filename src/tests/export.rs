@@ -27,7 +27,7 @@ fn a_conversation_is_saved_as_text() -> Result<(), String> {
     });
     app.press("role:button[Xuất cuộc trò chuyện]")?;
     let saved = || std::fs::read_dir(&folder.0).unwrap().flatten().find(|file| file.path().extension().is_some_and(|of| of == "txt"));
-    app.wait_until("the file is there", SOON, |_| saved().is_some())?;
+    until(&mut app, "the file is there", || saved().is_some())?;
     let text = std::fs::read_to_string(saved().unwrap().path()).unwrap();
     let said: Vec<&str> = text.lines().skip(3).map(|line| line.split_once("] ").map_or(line, |(_, said)| said)).collect();
     assert_eq!(said, ["Lan: Khỏe không?", "Bạn: Hai", "dòng (đã sửa)", "Lan: [File: cv.pdf]", "Lan: (tin đã thu hồi)"]);

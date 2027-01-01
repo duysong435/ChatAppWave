@@ -526,6 +526,19 @@ fn open_lan(app: &mut Headless) -> Result<(), String> {
     app.wait_for("Khỏe không?")
 }
 
+/// Waits for what does not show, such as a request. The app's own wait looks again
+/// only when something is drawn, so it misses what happens after that.
+fn until(app: &mut Headless, what: &str, done: impl Fn() -> bool) -> Result<(), String> {
+    let end = std::time::Instant::now() + SOON;
+    loop {
+        match app.wait_until(what, Duration::from_millis(50), |_| done()) {
+            Err(problem) if std::time::Instant::now() > end => return Err(problem),
+            Err(_) => {}
+            Ok(()) => return Ok(()),
+        }
+    }
+}
+
 fn write(app: &mut Headless, body: &str) -> Result<(), String> {
     app.type_text("text:Nhắn tin", body)?;
     app.press("role:button[Gửi]")
@@ -550,7 +563,7 @@ fn a_message_written_offline_is_sent_after_a_restart() -> Result<(), String> {
     let mut app = launch(storage.clone(), &[LIST, FRIENDS, READ, HISTORY, ("POST /rest/v1/rpc/send_message", 200, &stored)]);
     open_lan(&mut app)?;
     app.wait_for("Mai gặp")?;
-    app.wait_until("the message is stored", SOON, |_| !storage.entries().contains_key("chat:unsent"))?;
+    until(&mut app, "the message is stored", || !storage.entries().contains_key("chat:unsent"))?;
     assert!(!app.shows("Chờ kết nối, sẽ tự gửi lại.") && !app.shows("Đang gửi…"));
     Ok(())
 }
@@ -844,7 +857,7 @@ fn a_file_waits_for_the_network_across_a_restart() -> Result<(), String> {
         ("POST /rest/v1/rpc/send_message", 200, &stored),
     ], Some(&folder));
     open_lan(&mut app)?;
-    app.wait_until("the file is sent", SOON, |_| !storage.entries().contains_key("chat:unsent"))?;
+    until(&mut app, "the file is sent", || !storage.entries().contains_key("chat:unsent"))?;
     app.wait_for("text:cv.pdf")?;
     // A sent file is the server's to keep.
     assert_eq!(folder.files(), 0);

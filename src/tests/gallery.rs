@@ -16,7 +16,7 @@ fn open(folder: &Folder) -> (Headless, Arc<StubNetwork>) {
 }
 
 fn waits(app: &mut Headless, network: &StubNetwork, count: usize) -> Result<Vec<serde_json::Value>, String> {
-    app.wait_until("they are sent", SOON, |_| sent(network, "send_message").len() >= count)?;
+    until(app, "they are sent", || sent(network, "send_message").len() >= count)?;
     Ok(sent(network, "send_message"))
 }
 
@@ -212,7 +212,7 @@ fn a_small_picture_that_failed_is_made_later() -> Result<(), String> {
     std::fs::remove_file(broken).unwrap();
     app.press(PLUS)?;
     app.press(PLUS)?;
-    app.wait_until("the small picture is made", SOON, |_| small.exists())
+    until(&mut app, "the small picture is made", || small.exists())
 }
 
 /// A slow group, where the user may lead or not, and what is sent of a picture and words.
@@ -252,7 +252,7 @@ fn small_pictures_go_with_the_account() -> Result<(), String> {
     let small = folder.0.join("gallery");
     open_lan(&mut app)?;
     app.press(PLUS)?;
-    app.wait_until("a small picture is made", SOON, |_| small.join("1.jpg").exists())?;
+    until(&mut app, "a small picture is made", || small.join("1.jpg").exists())?;
     app.back()?;
     app.back()?;
     choose(&mut app, "Đăng xuất");

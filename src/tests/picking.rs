@@ -52,7 +52,7 @@ fn several_messages_are_sent_on_in_order() -> Result<(), String> {
     app.wait_for("text:2 tin nhắn")?;
     app.press("text:Nhóm Hè")?;
     app.press("role:button[Gửi đến 1 nơi]")?;
-    app.wait_until("both are sent", SOON, |_| !sent(&network, "send_message").is_empty())?;
+    until(&mut app, "both are sent", || !sent(&network, "send_message").is_empty())?;
     let first = &sent(&network, "send_message")[0];
     assert_eq!((&first["p_body"], &first["p_forwarded"]), (&"Mình đến rồi".into(), &true.into()));
     Ok(())

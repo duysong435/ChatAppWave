@@ -73,6 +73,8 @@ impl ForeignNotificationHandler for Handler {
             let _ = presses().0.try_send(Pressed::Conversation { id: id.to_owned(), answers });
         } else if notification.extras["asker_id"].is_string() {
             let _ = presses().0.try_send(Pressed::FriendRequest);
+        } else if let Some(id) = notification.extras["reacted_snap"].as_str() {
+            let _ = presses().0.try_send(Pressed::Snap(id.to_owned()));
         }
     }
 }

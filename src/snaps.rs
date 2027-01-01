@@ -1,6 +1,6 @@
 //! Snaps ("Ảnh nhanh"): pictures taken on the spot and sent to friends, whose
-//! home screens show the latest in Wave's widget. A friend sees one once: it is
-//! gone when the page that showed it closes. The list is not kept on the device,
+//! home screens show the latest in Wave's widget. A friend sees one once, within 24
+//! hours: it is gone when the page that showed it closes. The list is not kept on the device,
 //! but for its pictures.
 
 #[cfg(all(target_os = "android", not(test)))]
@@ -12,9 +12,9 @@ mod platform;
 
 pub(crate) mod leaving;
 
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, time::Duration};
 
-use chrono::DateTime;
+use chrono::{DateTime, TimeDelta, Utc};
 use nsh_core::{prelude::*, storage::Storage};
 
 use crate::{
@@ -113,9 +113,13 @@ pub(crate) fn guard(on: bool) {
 #[derive(Clone, Default)]
 struct Away(Option<Option<String>>);
 
-/// Until there is a newer one, or the app is started again.
-pub(crate) fn put_away() {
-    let latest = untracked(|| from_friends(1)).pop().map(|one| one.created_at);
+/// When the latest was sent of those that wait.
+pub(crate) fn latest_waiting() -> Option<String> {
+    untracked(|| from_friends(1)).pop().map(|one| one.created_at)
+}
+
+/// Until there is one newer than `latest`, or the app is started again.
+pub(crate) fn put_away(latest: Option<String>) {
     global::<Away>().set(Away(Some(latest)));
 }
 
@@ -310,13 +314,14 @@ fn remove(id: &str) {
     media::forget(id);
 }
 
-/// The user looks at one: its author is told once.
+/// The user looks at one: its author is told once. What a notification said of it,
+/// or of a reaction to it, is known then.
 pub(crate) fn see(id: &str) {
+    push::dismiss(id);
     if untracked(|| one(id)).is_none_or(|one| one.seen) {
         return;
     }
     change(id, |one| one.seen = true);
-    push::dismiss(id);
     tell_seen(id.to_owned());
 }
 
@@ -368,6 +373,34 @@ pub(crate) async fn delete(one: &Snap) -> Result<(), ApiError> {
     Ok(())
 }
 
+/// So long one waits for who got it, as the server has it.
+const WAITS: TimeDelta = TimeDelta::hours(24);
+/// Asked only so long after that, as the clocks differ.
+const LATER: Duration = Duration::from_secs(if cfg!(test) { 0 } else { 5 });
+
+/// Asks the server again when the next of those that wait is over. Which are, only
+/// it says: the clock of the device may be wrong.
+fn forget_in_time() {
+    let next = computed(|| {
+        let times = from_friends(usize::MAX).into_iter().filter_map(|one| DateTime::parse_from_rfc3339(&one.created_at).ok());
+        times.map(|at| at.to_utc() + WAITS).filter(|end| *end > Utc::now()).min()
+    });
+    effect(move || {
+        let Some(end) = next.get() else {
+            return;
+        };
+        spawn(async move {
+            timer((end - Utc::now()).to_std().unwrap_or_default() + LATER).await;
+            if next.get_untracked() != Some(end) {
+                return;
+            }
+            if let Err(error) = refresh().await {
+                log::warn!("the snaps are not known: {error:?}");
+            }
+        });
+    });
+}
+
 // --- The widget -------------------------------------------------------------
 
 /// What the widget says of a snap. `path`: its picture on the device.
@@ -395,6 +428,7 @@ pub(crate) fn add_widget() {
 /// deleted meanwhile, or never have come.
 pub(crate) fn run() {
     leaving::resume();
+    forget_in_time();
     let latest = computed(|| loaded().then(|| from_friends(1).pop()));
     effect(move || {
         // Not known yet.

@@ -1,5 +1,5 @@
 //! Push notifications: this device's registration, and what a pressed
-//! notification opens: a conversation, or the friend requests. The server sends
+//! notification opens: a conversation, the friend requests or a snap. The server sends
 //! them (the Edge Function `push`); the system shows them while the app is not in
 //! front.
 
@@ -30,7 +30,7 @@ use nsh_core::{notifications::NotificationPermission, prelude::*, storage::Stora
 use crate::{
     call, chat, chat_head,
     nav::{self, Route},
-    session,
+    session, snaps,
     supabase::{ApiError, db},
 };
 
@@ -44,6 +44,8 @@ pub(crate) enum Pressed {
         answers: Option<String>,
     },
     FriendRequest,
+    /// Somebody gave this one of the user's a reaction.
+    Snap(String),
 }
 
 /// The token this device is registered with.
@@ -146,6 +148,10 @@ pub(crate) async fn open(pressed: Pressed) {
     let (conversation, answers) = match pressed {
         Pressed::Conversation { id, answers } => (id, answers),
         Pressed::FriendRequest => return nav::show_friends(),
+        Pressed::Snap(id) => {
+            snaps::ask_for(&id);
+            return nav::show(Route::Snaps);
+        }
     };
     // It may have been about a call.
     match answers {

@@ -75,9 +75,9 @@ fn a_code_is_not_used_twice_when_the_rest_fails() -> Result<(), String> {
     sign_up(&mut app)?;
     confirm(&mut app)?;
     let named = |network: &StubNetwork| network.requests().iter().filter(|r| r.url.ends_with("/finish_sign_up")).count();
-    app.wait_until("the name is sent", SOON, |_| named(&network) == 1)?;
+    until(&mut app, "the name is sent", || named(&network) == 1)?;
     app.press("role:button[Xác nhận]")?;
-    app.wait_until("it is sent again", SOON, |_| named(&network) == 2)?;
+    until(&mut app, "it is sent again", || named(&network) == 2)?;
     assert_eq!(network.requests().iter().filter(|request| request.url.ends_with("/verify")).count(), 1);
     Ok(())
 }

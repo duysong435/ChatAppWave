@@ -284,7 +284,7 @@ fn a_pack_with_missing_pictures_is_fetched_again() -> Result<(), String> {
     shop.app.press("role:button[Tải về]")?;
     shop.app.wait_for("role:button[Bỏ khỏi bảng sticker]")?;
     let folder = shop.folder.0.join("stickers");
-    shop.app.wait_until("both pictures", SOON, |_| folder.join("fox").exists() && folder.join("koala").exists())?;
+    until(&mut shop.app, "both pictures", || folder.join("fox").exists() && folder.join("koala").exists())?;
     shop.app.wait_for_gone("role:button[Tải lại]", SOON)
 }
 
@@ -372,7 +372,7 @@ fn the_pack_of_somebody_else_is_reported() -> Result<(), String> {
     shop.app.press("role:button[Báo cáo bộ này]")?;
     let network = shop.network.clone();
     let told = move || network.requests().iter().any(|request| request.url.ends_with("/rpc/report_pack"));
-    shop.app.wait_until("the report is sent", SOON, |_| told())?;
+    until(&mut shop.app, "the report is sent", told)?;
     assert_eq!(shop.said("report_pack")["p_id"], "p3");
     Ok(())
 }

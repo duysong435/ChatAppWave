@@ -40,7 +40,7 @@ fn saved(folder: &Folder) -> Vec<image::RgbaImage> {
 
 /// The picture of the message sent, as it is kept to be sent.
 fn sent_picture(app: &mut Headless, network: &Arc<StubNetwork>, folder: &Folder) -> Result<image::RgbaImage, String> {
-    app.wait_until("it is sent", SOON, |_| !sent(network, "send_message").is_empty())?;
+    until(app, "it is sent", || !sent(network, "send_message").is_empty())?;
     let message = &sent(network, "send_message")[0];
     let (id, file) = (message["p_id"].as_str().unwrap(), &message["p_attachment"]);
     let picture = image::load_from_memory(&std::fs::read(folder.0.join("media").join(id)).unwrap()).unwrap().into_rgba8();

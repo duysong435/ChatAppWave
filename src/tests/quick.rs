@@ -38,11 +38,11 @@ fn a_quick_message_is_made_and_deleted() -> Result<(), String> {
     assert!(app.press("role:button[Lưu]").is_err());
     app.type_text("text:D C", "hi")?;
     app.press("role:button[Lưu]")?;
-    app.wait_until("it is saved", SOON, |_| !sent(&network, "save_quick_message").is_empty())?;
+    until(&mut app, "it is saved", || !sent(&network, "save_quick_message").is_empty())?;
     let saved = &sent(&network, "save_quick_message")[0];
     assert_eq!((&saved["p_body"], &saved["p_was"]), (&"Chào bạn".into(), &serde_json::Value::Null));
     app.press("role:button[/dc]")?;
     choose(&mut app, "Xóa");
     app.press("role:button[Xóa tin nhắn nhanh]")?;
-    app.wait_until("it is deleted", SOON, |_| !sent(&network, "delete_quick_message").is_empty())
+    until(&mut app, "it is deleted", || !sent(&network, "delete_quick_message").is_empty())
 }

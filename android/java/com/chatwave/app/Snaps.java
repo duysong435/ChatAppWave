@@ -42,7 +42,8 @@ final class Snaps {
         String said = data.getOrDefault("body", "");
         String address = data.getOrDefault("picture", "");
         Bitmap picture = address.startsWith("https://") ? fetch(context, address) : null;
-        if (picture != null) SnapWidget.come(context, id, picture, title, said, number(data.get("at")));
+        long at = number(data.get("at"));
+        if (picture != null) SnapWidget.come(context, id, picture, title, said, at);
         if (seen || !data.getOrDefault("quiet", "").isEmpty()) return;
 
         channel(context);
@@ -54,6 +55,8 @@ final class Snaps {
                 .setContentText(words)
                 .setCategory(Notification.CATEGORY_SOCIAL)
                 .setAutoCancel(true)
+                // Until nobody can see it any more.
+                .setTimeoutAfter(Math.max(1, SnapWidget.left(at)))
                 .setContentIntent(PendingIntent.getActivity(context, 0, SnapWidget.open(context, id),
                         PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
         if (picture != null) {

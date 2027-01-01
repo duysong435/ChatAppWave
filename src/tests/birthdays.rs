@@ -33,7 +33,7 @@ fn the_user_sets_their_birthday() -> Result<(), String> {
     assert!(app.press("role:button[Lưu]").is_err());
     app.press("role:button[Ngày 29]")?;
     app.press("role:button[Lưu]")?;
-    app.wait_until("it is saved", SOON, |_| !sent(&network, "set_birthday").is_empty())?;
+    until(&mut app, "it is saved", || !sent(&network, "set_birthday").is_empty())?;
     assert_eq!(sent(&network, "set_birthday")[0], serde_json::json!({ "p_month": 2, "p_day": 29 }));
     Ok(())
 }

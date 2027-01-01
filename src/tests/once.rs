@@ -32,8 +32,8 @@ fn a_picture_is_seen_once() -> Result<(), String> {
     app.back()?;
     app.wait_for_gone("role:button[Trả lời]", SOON)?;
     app.press("text:Chạm để xem")?;
-    app.wait_until("it is opened", SOON, |_| !sent(&network, "open_once").is_empty())?;
-    app.wait_until("it is fetched", SOON, |_| network.requests().iter().any(|request| request.url.contains("chat-media")))?;
+    until(&mut app, "it is opened", || !sent(&network, "open_once").is_empty())?;
+    until(&mut app, "it is fetched", || network.requests().iter().any(|request| request.url.contains("chat-media")))?;
     app.back()?;
     app.wait_for("text:Đã xem")?;
     app.press("text:Đã xem")?;
@@ -66,7 +66,7 @@ fn a_picture_is_sent_to_be_seen_once() -> Result<(), String> {
     app.press("role:button[Xem một lần]")?;
     app.press("role:button[Gửi 1]")?;
     app.wait_for("text:Chưa xem")?;
-    app.wait_until("it is sent", SOON, |_| !sent(&network, "send_message").is_empty())?;
+    until(&mut app, "it is sent", || !sent(&network, "send_message").is_empty())?;
     assert_eq!(sent(&network, "send_message")[0]["p_once"], true);
     Ok(())
 }
