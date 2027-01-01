@@ -5,11 +5,11 @@ use std::{pin::pin, time::Duration};
 
 use futures_util::future::select;
 use nsh_core::{element::ElementRef, prelude::*, time::unix_ms};
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::{
     Call, End, Group, Phase, close, end, enter, over,
-    screen::{Parts, Said, ice, layout, light, no_media, ring, ticking},
+    screen::{Parts, Said, find_carriers, ice, layout, light, no_media, ring, ticking},
     ring::Sound,
     set_phase, state,
 };
@@ -38,11 +38,13 @@ pub(super) fn calling(call: Call) -> impl IntoElement {
     let met = signal(false);
     // Whether the call reached a device of anybody.
     let rings = signal(false);
+    let carriers = signal(None);
 
     {
         let id = id.clone();
         effect(move || {
             if let Some(seat) = seat.get() {
+                spawn(find_carriers(carriers, None, Some(seat)));
                 let (id, nudged) = (id.clone(), nudged.clone());
                 spawn(async move { follow(&id, seat, page, ready, (others, met, rings), nudged).await });
             }
@@ -54,7 +56,7 @@ pub(super) fn calling(call: Call) -> impl IntoElement {
         spawn(async move {
             while let Ok(said) = said.recv().await {
                 if let Some(seat) = seat.get_untracked() {
-                    hear(&id, (seat, video), page, ready, said).await;
+                    hear(&id, (seat, video), page, (ready, carriers), said).await;
                 }
             }
         });
@@ -196,11 +198,17 @@ async fn follow(
 }
 
 /// Does what the page asks.
-async fn hear(id: &str, (seat, video): (i64, bool), page: ElementRef, ready: Signal<bool>, said: Said) {
+async fn hear(
+    id: &str,
+    (seat, video): (i64, bool),
+    page: ElementRef,
+    (ready, carriers): (Signal<bool>, Signal<Option<Vec<Value>>>),
+    said: Said,
+) {
     match said {
         Said::Ready => {
-            let start = json!({ "start": { "me": seat, "video": video, "group": true, "ice": ice() } });
-            page.post_message(start.to_string());
+            page.post_message(json!({ "start": { "me": seat, "video": video, "group": true } }).to_string());
+            page.post_message(json!({ "ice": ice(carriers).await }).to_string());
             ready.set(true);
             super::told(id);
         }
@@ -220,6 +228,9 @@ async fn hear(id: &str, (seat, video): (i64, bool), page: ElementRef, ready: Sig
             let phase = untracked(super::current).map(|call| call.phase);
             if value == "connected" && phase == Some(Phase::Connecting) {
                 set_phase(id, Phase::Connected(unix_ms()));
+            }
+            if value != "connected" {
+                super::told(id);
             }
         }
         Said::Error { name } => {

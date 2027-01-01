@@ -1117,6 +1117,21 @@ pub(crate) async fn follow_call(token: &str, id: &str, after: i64) -> Result<Cal
     http::post("/rest/v1/rpc/follow_call", Some(token), &json!({ "p_id": id, "p_after": after })).await
 }
 
+/// The servers that carry the media of a call where the devices cannot reach each
+/// other, as a web page takes them: of the call between two with this id, or of
+/// the group's in which the user has this seat. None if there are none.
+pub(crate) async fn turn_servers(token: &str, call: Option<&str>, seat: Option<i64>) -> Result<Vec<Value>, ApiError> {
+    #[derive(Deserialize)]
+    struct Answer {
+        servers: Vec<Value>,
+    }
+    let body = json!({ "call": call, "seat": seat });
+    // Next to the database, which the function asks first: by itself it runs near
+    // the user, and takes four times as long.
+    let path = "/functions/v1/turn?forceFunctionRegion=eu-west-1";
+    http::post(path, Some(token), &body).await.map(|answer: Answer| answer.servers)
+}
+
 /// The call ringing for the user, if there is one.
 pub(crate) async fn incoming_call(token: &str) -> Result<Vec<Incoming>, ApiError> {
     http::post("/rest/v1/rpc/incoming_call", Some(token), &json!({})).await

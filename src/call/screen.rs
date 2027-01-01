@@ -60,14 +60,15 @@ fn calling(call: Call) -> impl IntoElement {
     let (nudge, nudged) = async_channel::unbounded::<()>();
     state().update(|state| state.nudge = Some(nudge));
     let phase = computed(|| super::current().map(|call| call.phase));
-    // The page is there once the media may start: the call exists, or was
-    // answered.
+    // The page is there once the media may start: the call exists, or the user
+    // answers.
     let open = signal(false);
     let busy = signal(false);
 
     let ready = signal(false);
     // Whether the call reached a device of the other person.
     let rings = signal(false);
+    let carriers = signal(None);
 
     let finish = {
         let id = id.clone();
@@ -95,6 +96,11 @@ fn calling(call: Call) -> impl IntoElement {
                 }
                 open.set(true);
             }
+            {
+                // While it rings, so that nobody waits for it afterwards.
+                let id = id.clone();
+                spawn(async move { find_carriers(carriers, Some(&id), None).await });
+            }
             follow((&id, mine), page, (ready, busy, rings), nudged, finish).await;
         });
     }
@@ -103,7 +109,7 @@ fn calling(call: Call) -> impl IntoElement {
         let (id, finish) = (id.clone(), finish.clone());
         spawn(async move {
             while let Ok(said) = said.recv().await {
-                hear(&id, (mine, video), page, ready, said, &finish).await;
+                hear(&id, (mine, video), page, (ready, carriers), said, &finish).await;
             }
         });
     }
@@ -127,13 +133,12 @@ fn calling(call: Call) -> impl IntoElement {
                 return;
             }
             busy.set(true);
+            // The camera takes its time, and so does the server.
+            open.set(true);
             let (id, finish) = (id.clone(), finish.clone());
             spawn(async move {
                 match async { db::answer_call(&session::token().await?, &id).await }.await {
-                    Ok(()) => {
-                        set_phase(&id, Phase::Connecting);
-                        open.set(true);
-                    }
+                    Ok(()) => set_phase(&id, Phase::Connecting),
                     Err(ApiError::Refused { .. }) => finish("Cuộc gọi đã kết thúc."),
                     Err(error) => finish(error.message()),
                 }
@@ -387,19 +392,28 @@ async fn hear(
     id: &str,
     (mine, video): (bool, bool),
     page: ElementRef,
-    ready: Signal<bool>,
+    (ready, carriers): (Signal<bool>, Signal<Option<Vec<Value>>>),
     said: Said,
     finish: &impl Fn(&'static str),
 ) {
     match said {
         Said::Ready => {
             let (me, other) = seats(mine);
-            page.post_message(json!({ "start": { "me": me, "video": video, "group": false, "ice": ice() } }).to_string());
+            page.post_message(json!({ "start": { "me": me, "video": video, "group": false } }).to_string());
+            page.post_message(json!({ "ice": ice(carriers).await }).to_string());
             page.post_message(json!({ "people": [{ "seat": other, "name": "" }] }).to_string());
             ready.set(true);
             super::told(id);
         }
         Said::Signal { kind, data, .. } => {
+            // Another device of the user's may have answered first: until the
+            // server says which, the other side hears nothing from here.
+            while untracked(super::current).is_some_and(|call| call.id == id && call.phase == Phase::Incoming) {
+                timer(Duration::from_millis(20)).await;
+            }
+            if !untracked(super::current).is_some_and(|call| call.id == id && !matches!(call.phase, Phase::Over(_))) {
+                return;
+            }
             for _ in 0..5 {
                 let sent = async {
                     db::send_call_signal(&session::token().await?, id, &kind, &data).await
@@ -419,6 +433,11 @@ async fn hear(
                 // It looks for a new way by itself; not for ever.
                 ("failed", _) => set_phase(id, Phase::Connecting),
                 _ => {}
+            }
+            // What the other side says to mend it is not to wait for the next
+            // round: with the network, Realtime may be gone too.
+            if value != "connected" {
+                super::told(id);
             }
         }
         Said::Error { name } => {
@@ -443,17 +462,36 @@ pub(super) fn no_media(error: &str) -> &'static str {
     }
 }
 
-/// The servers that help two devices find each other; the second, if the app
-/// was built with one, also carries the media where they cannot.
-pub(super) fn ice() -> Value {
-    let mut servers = vec![json!({ "urls": config::STUN_URL })];
-    if !config::TURN_URL.is_empty() {
-        servers.push(json!({
+/// Finds the servers that carry the media of this call where its devices cannot
+/// reach each other: those the app was built with, or those the server lets it use.
+pub(super) async fn find_carriers(carriers: Signal<Option<Vec<Value>>>, call: Option<&str>, seat: Option<i64>) {
+    let found = if config::TURN_URL.is_empty() {
+        let found = async { db::turn_servers(&session::token().await?, call, seat).await };
+        found.await.unwrap_or_else(|error: ApiError| {
+            log::warn!("call: nothing carries it: {error:?}");
+            Vec::new()
+        })
+    } else {
+        vec![json!({
             "urls": config::TURN_URL.split(',').map(str::trim).collect::<Vec<_>>(),
             "username": config::TURN_USERNAME,
             "credential": config::TURN_PASSWORD,
-        }));
+        })]
+    };
+    let _ = carriers.try_set(Some(found));
+}
+
+/// The servers that help two devices find each other, and those that
+/// [`find_carriers`] found. Most calls do without: it is not waited for long.
+pub(super) async fn ice(carriers: Signal<Option<Vec<Value>>>) -> Value {
+    for _ in 0..250 {
+        if carriers.with_untracked(Option::is_some) {
+            break;
+        }
+        timer(Duration::from_millis(20)).await;
     }
+    let mut servers = vec![json!({ "urls": config::STUN_URL })];
+    servers.extend(carriers.get_untracked().unwrap_or_default());
     Value::Array(servers)
 }
 

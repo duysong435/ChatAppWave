@@ -15,3 +15,7 @@ verify_jwt = false
 # Opened from a browser, by anybody with a link.
 [functions.join]
 verify_jwt = false
+
+# Asks the database, as the caller, whether they are in the call.
+[functions.turn]
+verify_jwt = false

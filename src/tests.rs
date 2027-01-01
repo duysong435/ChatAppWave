@@ -14,6 +14,7 @@ use nsh_testing::{DialogAnswer, DragOptions, Headless, MemoryStorage, StubNetwor
 
 mod birthdays;
 mod cards;
+mod carriers;
 mod consent;
 mod blocks;
 mod bubbles;
@@ -936,6 +937,38 @@ fn an_answered_call_connects() -> Result<(), String> {
     app.wait_for("text:Đổi camera")?;
     app.press("text:Loa ngoài")?;
     app.wait_for("Đang kết nối…")
+}
+
+/// The camera takes as long to open as the server to answer.
+#[test]
+fn an_answered_call_opens_the_camera_before_the_server_answers() -> Result<(), String> {
+    for (status, body, then) in [
+        (204, "", "Đang kết nối…"),
+        (400, r#"{"code":"CW005","message":"no such call"}"#, "Cuộc gọi đã kết thúc."),
+    ] {
+        let mut slow = answer(status, body);
+        slow.delay = Duration::from_millis(1500);
+        let routes = [
+            LIST,
+            FRIENDS,
+            ("POST /rest/v1/rpc/incoming_call", 200, RINGING),
+            ("POST /rest/v1/rpc/follow_call", 200, r#"{"state":"ringing","signals":[]}"#),
+        ];
+        let routes = routes.iter().map(|(route, status, body)| on_server(route, answer(*status, body)));
+        let network =
+            Arc::new(StubNetwork::new(routes.chain([on_server("POST /rest/v1/rpc/answer_call", slow)])));
+        let mut app = launch_against(Os::Android, signed_in(), network, None);
+        let pages = |app: &Headless| app.screen().layout_nodes().iter().filter(|node| node.kind == nsh_core::ViewKind::WebView).count();
+        app.wait_for("Gọi video cho bạn")?;
+        assert_eq!(pages(&app), 0, "no camera while it rings");
+        app.press("text:Nghe")?;
+        app.wait(Duration::from_millis(300))?;
+        assert!(app.screen().count("text:Gọi video cho bạn")? == 1, "the server did not answer yet");
+        assert_eq!(pages(&app), 1);
+        app.wait_for(then)?;
+        assert_eq!(pages(&app), usize::from(status == 204), "the camera goes with a call that is over");
+    }
+    Ok(())
 }
 
 #[test]

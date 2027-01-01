@@ -32,10 +32,11 @@
 // One device in a call. It talks to each other device by itself; the app
 // carries the signals between them. A device is known by its seat, a number:
 // of two, the one with the higher makes the offers.
-//   app -> page  {start: {me, video, group, ice}}, {people: [{seat, name}]},
-//                {signal: {seat, kind, data}},
+//   app -> page  {start: {me, video, group}}, {ice: servers},
+//                {people: [{seat, name}]}, {signal: {seat, kind, data}},
 //                {mic: bool}, {camera: bool}, {flip: true}
-//                The first two also before the start.
+//                The microphone and the camera also before the start; the
+//                servers before the people.
 //   page -> app  {type: "ready"}, {type: "signal", seat, kind, data},
 //                {type: "state", seat, value}, {type: "error", name}
 const tell = (message) => window.nsh.postMessage(JSON.stringify(message));
@@ -46,10 +47,11 @@ let options, stream, front = true;
 // What the user left on.
 const on = { audio: true, video: true };
 
-// In a group every device sends its picture several times: a smaller one.
+// In a group every device sends its picture several times: a smaller one
+// (see `thrift`).
 const size = () => options.group
-  ? { width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 15 } }
-  : { width: { ideal: 640 }, height: { ideal: 480 } };
+  ? { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 24 } }
+  : { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } };
 const camera = () => ({ facingMode: front ? "user" : "environment", ...size() });
 
 async function start(with_) {
@@ -68,7 +70,9 @@ async function start(with_) {
   // Until then the system shows a picture of its own.
   local.onplaying = () => local.classList.add("plays");
   local.srcObject = stream;
-  show();
+  // The user may have turned the camera off before it was there.
+  await turn();
+  if (options.video) setInterval(() => next(look), 2000);
 }
 
 // The own picture follows the finger, then rests in the nearest corner.
@@ -114,12 +118,40 @@ function place(left, top) {
 // has no picture here, nor at the others.
 function show() {
   for (const track of stream?.getTracks() ?? []) track.enabled = on[track.kind];
-  local.classList.toggle("off", !on.video);
+  local.classList.toggle("off", !films());
   for (const { camera } of peers.values()) tellCamera(camera);
 }
 
+const films = () => on.video && stream?.getVideoTracks()[0]?.readyState === "live";
+
 function tellCamera(channel) {
-  if (channel?.readyState === "open") channel.send(JSON.stringify({ camera: on.video }));
+  if (channel?.readyState === "open") channel.send(JSON.stringify({ camera: films() }));
+}
+
+// A camera that is off is let go, and with it its light and the work of sending
+// black pictures. Not at once: an older app at the other side shows the last
+// picture that came, which is to be a black one.
+let rest;
+async function turn() {
+  clearTimeout(rest);
+  const track = stream?.getVideoTracks()[0];
+  if (track && on.video && track.readyState === "ended") await film();
+  show();
+  if (track && !on.video) rest = setTimeout(() => next(() => on.video || stream.getVideoTracks()[0].stop()), 1000);
+}
+
+// Opens the camera, in place of the one that was.
+async function film() {
+  const old = stream.getVideoTracks()[0];
+  // Many phones open one camera at a time.
+  old.stop();
+  const [track] = (await navigator.mediaDevices.getUserMedia({ video: camera() })).getVideoTracks();
+  track.enabled = on.video;
+  stream.removeTrack(old);
+  stream.addTrack(track);
+  for (const { link } of peers.values()) {
+    await link.getSenders().find((sender) => sender.track === old)?.replaceTrack(track);
+  }
 }
 
 function element(kind, className, text) {
@@ -134,12 +166,14 @@ async function people(list) {
   if (!stream) return;
   for (const [seat, peer] of peers) {
     if (list.some((person) => person.seat === seat)) continue;
+    clearInterval(peer.lost);
     peer.link.close();
     peer.tile.remove();
     peers.delete(seat);
   }
   const came = list.filter((person) => !peers.has(person.seat)).map(meet);
   others.style.gridTemplateColumns = `repeat(${peers.size > 2 ? 2 : 1}, minmax(0, 1fr))`;
+  if (options.group) for (const { link } of peers.values()) await thrift(link);
   for (const peer of came) if (options.me > peer.seat) next(() => offer(peer, false));
 }
 
@@ -156,7 +190,9 @@ function meet({ seat, name }) {
   if (label) tile.append(label);
   others.append(tile);
 
-  const link = new RTCPeerConnection({ iceServers: options.ice });
+  // One way for sound and picture together: to look for one each makes three
+  // times as many signals.
+  const link = new RTCPeerConnection({ iceServers: options.ice, bundlePolicy: "max-bundle" });
   // Whether each camera is on goes from device to device. An older app does
   // not listen: it shows a black picture, as before.
   const camera = options.video ? link.createDataChannel("camera", { negotiated: true, id: 0 }) : null;
@@ -164,7 +200,7 @@ function meet({ seat, name }) {
     camera.onopen = () => tellCamera(camera);
     camera.onmessage = (event) => tile.classList.toggle("off", !JSON.parse(event.data).camera);
   }
-  const peer = { seat, link, tile, camera, early: [] };
+  const peer = { seat, link, tile, camera, early: [], held: false, lost: null, offers: 0 };
   peers.set(seat, peer);
   for (const track of stream.getTracks()) link.addTrack(track, stream);
   link.ontrack = (event) => {
@@ -172,34 +208,138 @@ function meet({ seat, name }) {
     video.play().catch(() => {});
   };
   link.onicecandidate = (event) => {
-    if (event.candidate) send(peer, "candidate", event.candidate);
+    // The address others see, or the last one. Where a server can carry the
+    // call, the address there: it may be the only one that works.
+    const carried = options.ice.some((server) => server.credential);
+    if (!event.candidate || event.candidate.type === (carried ? "relay" : "srflx")) peer.found?.();
+    // By TCP a device only calls, and none answers.
+    const useful = event.candidate?.candidate && !/ tcp .* typ host/i.test(event.candidate.candidate);
+    if (useful && !peer.held) send(peer, "candidate", event.candidate);
   };
   link.onconnectionstatechange = () => {
     const value = link.connectionState;
     tell({ type: "state", seat, value });
     if (label) label.textContent = value === "connected" ? name : `${name} · đang kết nối…`;
-    if (value === "connected" && options.group) thrift(link);
-    // The network changed: the one who makes the offers finds a new way.
-    if (value === "failed" && options.me > seat) next(() => peers.get(seat) === peer && offer(peer, true));
+    if (value === "connected") {
+      clearInterval(peer.lost);
+      peer.lost = null;
+      thrift(link);
+    } else if (value === "disconnected" || value === "failed") {
+      if (value === "failed") seek(peer);
+      // Most breaks mend by themselves within a moment.
+      peer.lost ??= setInterval(() => seek(peer), 4000);
+    }
   };
   return peer;
 }
 
 const send = (peer, kind, data) => tell({ type: "signal", seat: peer.seat, kind, data: JSON.stringify(data) });
 
-async function offer(peer, iceRestart) {
-  await peer.link.setLocalDescription(await peer.link.createOffer({ iceRestart }));
-  send(peer, "offer", peer.link.localDescription);
+// The network changed: the one who makes the offers finds a new way, and the
+// app asks the server at once for what the other says.
+function seek(peer) {
+  const value = peer.link.connectionState;
+  tell({ type: "state", seat: peer.seat, value });
+  // A new offer needs some time to get an answer.
+  if (options.me <= peer.seat || Date.now() - (peer.sought ?? 0) < 7000) return;
+  peer.sought = Date.now();
+  next(() => peers.get(peer.seat) === peer && peer.link.connectionState !== "connected" && offer(peer, true));
 }
 
-// What a phone's network can send to each of a group.
+async function offer(peer, iceRestart) {
+  await describe(peer, await peer.link.createOffer({ iceRestart }), ++peer.offers);
+}
+
+// Says an offer or an answer, with the addresses found within a moment: each
+// that goes by itself takes the app a request, one after the other. `turn`
+// numbers the offers, as the answer to one does not fit the next; an older app
+// gives no number.
+async function describe(peer, description, turn) {
+  const { link } = peer;
+  peer.held = true;
+  try {
+    const found = new Promise((done) => { peer.found = done; });
+    await link.setLocalDescription(description);
+    await Promise.race([found, new Promise((done) => setTimeout(done, 300))]);
+  } finally {
+    peer.held = false;
+  }
+  const { type, sdp } = link.localDescription;
+  send(peer, type, { type, sdp, turn });
+}
+
+// Now and then: the way to somebody may have changed, or what this device can do.
+async function look() {
+  for (const { link } of peers.values()) {
+    if (link.connectionState === "connected" && link.around !== around(link)) await thrift(link);
+  }
+  if (!options.group) await pace();
+}
+
+// Whether what goes this way goes through a TURN server, which is paid for by
+// the gigabyte: of this device or of the other.
+function around(link) {
+  const pair = link.getSenders()[0]?.transport?.iceTransport.getSelectedCandidatePair();
+  return [pair?.local.type, pair?.remote.type].includes("relay");
+}
+
+// What a phone's network can send, and its processor make: to one person a
+// sharp picture, to each of several a small one, and less where it costs money.
+// A voice goes before a picture.
 async function thrift(link) {
+  link.around = around(link);
+  const many = peers.size > 1;
+  const { width = 640, height = 480 } = stream.getVideoTracks()[0]?.getSettings() ?? {};
+  const lines = Math.min(width, height);
   for (const sender of link.getSenders()) {
-    if (sender.track?.kind !== "video") continue;
     const parameters = sender.getParameters();
-    for (const encoding of parameters.encodings) encoding.maxBitrate = 250_000;
+    for (const encoding of parameters.encodings) {
+      if (sender.track?.kind === "audio") {
+        encoding.priority = "high";
+      } else {
+        const [direct, paid] = many ? [250_000, 200_000] : options.group ? [700_000, 400_000] : [1_700_000, 800_000];
+        encoding.maxBitrate = link.around ? paid : direct;
+        // The sharpest picture needs more than is paid for.
+        encoding.scaleResolutionDownBy = many ? Math.max(1, lines / 240) : options.group ? 1 : STEPS[link.around ? Math.max(step, 1) : step];
+        encoding.maxFramerate = many ? 15 : options.group ? 24 : step === 2 ? 20 : 30;
+      }
+    }
     await sender.setParameters(parameters).catch(() => {});
   }
+}
+
+// To one person the picture is as sharp as this device can make it: it begins
+// in the middle, as WebRTC by itself notices late that a phone is too slow. So
+// many times smaller than the camera's it goes.
+const STEPS = [1, 1.5, 2];
+let step = 1, sharpest = 0, quick = 0, before = null;
+async function pace() {
+  const [peer] = peers.values();
+  if (peer?.link.connectionState !== "connected" || !films()) return void (before = null);
+  const stats = [...(await peer.link.getStats()).values()];
+  const sent = stats.find((s) => s.type === "outbound-rtp" && s.kind === "video");
+  const source = stats.find((s) => s.type === "media-source" && s.kind === "video");
+  const way = stats.find((s) => s.type === "candidate-pair" && s.nominated && s.availableOutgoingBitrate);
+  const last = before;
+  before = sent && { frames: sent.framesEncoded, time: sent.totalEncodeTime, at: sent.timestamp };
+  if (!last || !sent || sent.timestamp <= last.at) return;
+  const frames = sent.framesEncoded - last.frames;
+  const rate = frames / (sent.timestamp - last.at) * 1000;
+  const each = frames ? (sent.totalEncodeTime - last.time) / frames * 1000 : Infinity;
+  const slow = each > 35 || rate < 10;
+  quick = each < 12 && rate > 0.8 * (source?.framesPerSecond ?? 30) && way?.availableOutgoingBitrate > 1_200_000 ? quick + 1 : 0;
+  if (slow && step < 2) {
+    step++;
+    // What was too much once is not tried again.
+    sharpest = step;
+  } else if (quick > 1 && step > sharpest) {
+    step--;
+  } else {
+    return;
+  }
+  quick = 0;
+  before = null;
+  await thrift(peer.link);
 }
 
 // A picture that belongs to a sound waits for it: with a sound that is a
@@ -208,47 +348,55 @@ async function thrift(link) {
 const apart = ({ type, sdp }) => ({
   type,
   sdp: sdp.split(/^(?=m=)/m)
-    .map((part) => part.startsWith("m=video") ? part.replace(/^(a=(?:ssrc:\d+ )?msid:)\S+/gm, "$1picture") : part)
+    .map((part) => part.startsWith("m=video") ? brisk(part.replace(/^(a=(?:ssrc:\d+ )?msid:)\S+/gm, "$1picture")) : part)
     .join(""),
 });
+
+// A picture begins as for a slow network, and takes seconds to get sharp. To one
+// person it begins at this many kbit/s; where that is too much, less follows.
+const brisk = (part) => options.group ? part : part.replace(
+  /^a=rtpmap:(\d+) (?:VP8|VP9|H264|AV1)\/90000\r\n/gm,
+  (line, type) => `${line}a=fmtp:${type} x-google-start-bitrate=800\r\n`,
+);
 
 async function signal({ seat, kind, data }) {
   const peer = peers.get(seat);
   if (!peer) return;
   const { link, early } = peer;
   const value = JSON.parse(data);
+  if (kind === "answer" && (value.turn ?? peer.offers) !== peer.offers) return;
   if (kind === "candidate") {
     if (link.remoteDescription) await link.addIceCandidate(value);
     else early.push(value);
     return;
   }
   await link.setRemoteDescription(apart(value));
-  for (const candidate of early.splice(0)) await link.addIceCandidate(candidate);
-  if (kind === "offer") {
-    await link.setLocalDescription(await link.createAnswer());
-    send(peer, "answer", link.localDescription);
-  }
+  for (const candidate of early.splice(0)) await link.addIceCandidate(candidate).catch(() => {});
+  if (kind === "offer") await describe(peer, await link.createAnswer(), value.turn);
 }
 
-function enable(kind, value) {
+async function enable(kind, value) {
   on[kind] = value;
-  show();
+  if (kind === "video") await turn();
+  else show();
 }
 
 async function flip() {
-  const old = stream?.getVideoTracks()[0];
-  if (!old) return;
+  const track = stream?.getVideoTracks()[0];
+  if (!track) return;
   front = !front;
-  // Many phones open one camera at a time.
-  old.stop();
-  const [track] = (await navigator.mediaDevices.getUserMedia({ video: camera() })).getVideoTracks();
-  track.enabled = on.video;
-  stream.removeTrack(old);
-  stream.addTrack(track);
-  local.classList.toggle("front", front);
-  for (const { link } of peers.values()) {
-    await link.getSenders().find((s) => s.track === old)?.replaceTrack(track);
+  // One that is off opens the other way round once it is on.
+  if (track.readyState === "live") {
+    try {
+      await film();
+    } catch {
+      // There is none on that side.
+      front = !front;
+      await film();
+    }
   }
+  local.classList.toggle("front", front);
+  show();
 }
 
 // One thing at a time, in the order it came.
@@ -259,6 +407,7 @@ window.addEventListener("message", (event) => {
   let message;
   try { message = JSON.parse(event.data); } catch { return; }
   if (message.start) next(() => start(message.start));
+  if (message.ice) next(() => { options.ice = message.ice; });
   if (message.people) next(() => people(message.people));
   if (message.signal) next(() => signal(message.signal));
   if ("mic" in message) next(() => enable("audio", message.mic));
