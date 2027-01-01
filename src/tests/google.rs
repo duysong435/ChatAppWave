@@ -17,6 +17,7 @@ const NEW: (&str, u16, &str) = (
 const SETTLED: (&str, u16, &str) = ("POST /rest/v1/rpc/google_waits", 200, "false");
 const WAITS: (&str, u16, &str) = ("POST /rest/v1/rpc/google_waits", 200, "true");
 const NO_PASSWORD: (&str, u16, &str) = ("POST /rest/v1/rpc/has_password", 200, "false");
+const AGREED: (&str, u16, &str) = ("PUT /auth/v1/user", 200, "{}");
 const GOOGLE: &str = "role:button[Tiếp tục với Google]";
 const CONFIRM: &str = "role:button[Xác nhận bằng Google]";
 const CONFIRMED: &str = "Đã xác nhận. Bạn có vài phút để làm tiếp.";
@@ -55,7 +56,7 @@ fn leave(app: &mut Headless, button: &str) -> Result<String, String> {
 #[test]
 fn an_account_is_made_with_google_and_a_username() -> Result<(), String> {
     let named = ("POST /rest/v1/rpc/finish_sign_up", 204, "");
-    let (mut app, network) = against(MemoryStorage::new(None), &[OFFERED, LET_IN, SETTLED, NEW, named, LIST, FRIENDS]);
+    let (mut app, network) = against(MemoryStorage::new(None), &[OFFERED, LET_IN, SETTLED, NEW, AGREED, named, LIST, FRIENDS]);
     let page = leave(&mut app, GOOGLE)?;
     assert!(page.starts_with(&format!("{SERVER}/auth/v1/authorize?provider=google&redirect_to=chatwave%3A%2F%2Fauth&")));
     assert!(page.contains("&code_challenge_method=s256") && page.contains("&prompt=select_account"), "{page}");
@@ -67,6 +68,7 @@ fn an_account_is_made_with_google_and_a_username() -> Result<(), String> {
     let secret = exchanged.split(r#""code_verifier":""#).nth(1).and_then(|rest| rest.split('"').next()).unwrap();
     assert!(secret.len() == 64 && !page.contains(secret));
     // One press: both names are there.
+    agree(&mut app)?;
     app.press("role:button[Vào Wave]")?;
     app.wait_for("Chào bạn")?;
     let names = body(&network, "/finish_sign_up").unwrap();
@@ -149,9 +151,10 @@ fn an_account_nobody_settled_is_left_alone() -> Result<(), String> {
 #[test]
 fn a_username_that_is_taken_is_asked_for_again() -> Result<(), String> {
     let taken = ("POST /rest/v1/rpc/finish_sign_up", 400, r#"{"code":"CW017"}"#);
-    let (mut app, network) = against(MemoryStorage::new(None), &[OFFERED, LET_IN, SETTLED, NEW, taken, LOGOUT]);
+    let (mut app, network) = against(MemoryStorage::new(None), &[OFFERED, LET_IN, SETTLED, NEW, AGREED, taken, LOGOUT]);
     leave(&mut app, GOOGLE)?;
     app.open_with_url("chatwave://auth?code=abc")?;
+    agree(&mut app)?;
     app.press("role:button[Vào Wave]")?;
     app.wait_for("Tên người dùng đã có người dùng. Chọn tên khác.")?;
     // Going back leaves no session behind.

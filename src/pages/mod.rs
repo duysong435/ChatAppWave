@@ -21,6 +21,7 @@ mod moments;
 mod pins;
 mod quick;
 mod video;
+mod consent;
 mod friends;
 mod hidden;
 mod home;
@@ -55,6 +56,8 @@ use account::{account, edit_button};
 pub(crate) use account::{profile, sound_choice, theme_choice};
 pub(crate) use auth::auth;
 pub(crate) use birthday::birthday;
+#[cfg(test)]
+pub(crate) use consent::AGREE;
 pub(crate) use cards::{send_person, send_place};
 use chats::chats;
 pub(crate) use details::{details, members};

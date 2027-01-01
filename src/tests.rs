@@ -14,6 +14,7 @@ use nsh_testing::{DialogAnswer, DragOptions, Headless, MemoryStorage, StubNetwor
 
 mod birthdays;
 mod cards;
+mod consent;
 mod blocks;
 mod bubbles;
 mod clear;
@@ -200,6 +201,11 @@ fn a_wrong_password_is_explained() -> Result<(), String> {
     app.wait_for("Email, số điện thoại hoặc mật khẩu không đúng.")
 }
 
+/// Ticks the box of the privacy policy.
+fn agree(app: &mut Headless) -> Result<(), String> {
+    app.press(&format!("role:checkbox[{}]", crate::pages::AGREE))
+}
+
 #[test]
 fn a_new_account_needs_a_name_to_show() -> Result<(), String> {
     let token = r#"{"access_token":"t","refresh_token":"r","expires_in":3600,"user":{"id":"me"}}"#;
@@ -210,6 +216,7 @@ fn a_new_account_needs_a_name_to_show() -> Result<(), String> {
     app.press("role:button[Tạo tài khoản]")?;
     app.wait_for("Nhập tên hiển thị, ví dụ Nguyễn Văn A.")?;
     app.type_text("text:Tên hiển thị (ví dụ: Nguyễn Văn A)", "Nguyễn Văn A")?;
+    agree(&mut app)?;
     app.press("role:button[Tạo tài khoản]")?;
     app.wait_for("Lan")
 }

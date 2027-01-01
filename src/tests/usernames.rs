@@ -37,6 +37,7 @@ fn signing_up_asks_for_no_username() -> Result<(), String> {
     app.type_text("text:Email hoặc số điện thoại", "a@b.vn")?;
     app.type_text("text:Tên hiển thị (ví dụ: Nguyễn Văn A)", "Nguyễn Văn A")?;
     app.type_text("text:Mật khẩu", "matkhau123")?;
+    agree(&mut app)?;
     app.press("role:button[Tạo tài khoản]")?;
     app.wait_for("Lan")?;
     let made = sent(&network, "/signup").concat();

@@ -6,6 +6,7 @@ use nsh_core::{element::AutoFill, prelude::*};
 use super::{
     choose_name::{Newcomer, choose_name},
     confirm_phone::{Pending, confirm_phone},
+    consent::{self, consent, policy_link},
     enter_code::enter_code,
     join_google::join_google,
     recover::recover,
@@ -214,6 +215,7 @@ fn sign_in(
     // What others see, as the user likes; the server makes a username of it.
     let shown = signal(String::new());
     let password = signal(String::new());
+    let agreed = signal(false);
     let notice = signal(None::<&'static str>);
 
     let submit = move || {
@@ -230,6 +232,8 @@ fn sign_in(
             Some("Nhập tên hiển thị, ví dụ Nguyễn Văn A.")
         } else if new && secret.chars().count() < MIN_PASSWORD {
             Some("Mật khẩu cần ít nhất 8 ký tự.")
+        } else if new && !agreed.get_untracked() {
+            Some(consent::MISSING)
         } else if secret.is_empty() {
             Some("Nhập mật khẩu.")
         } else {
@@ -244,7 +248,9 @@ fn sign_in(
         busy.set(true);
         spawn(async move {
             let result = if new {
-                api::sign_up(&to, &secret, &shown).await.map(|session| session.map(|session| Entry { session, factor: None }))
+                api::sign_up(&to, &secret, &shown, consent::VERSION)
+                    .await
+                    .map(|session| session.map(|session| Entry { session, factor: None }))
             } else {
                 match (api::sign_in(&to, &secret).await, &to) {
                     // Left before the code came: here is another.
@@ -297,6 +303,7 @@ fn sign_in(
                                 .return_key_type(ReturnKeyType::Go)
                                 .on_submit(move |_: &str| submit()),
                         )
+                        .child(when(signing_up, move || consent(agreed, error)))
                         .child(ui::error_line(error))
                         .child(when(
                             move || notice.get().is_some(),
@@ -328,7 +335,10 @@ fn sign_in(
                                 .child(when(
                                     move || !signing_up.get(),
                                     move || {
-                                        ui::text_button("Quên mật khẩu", move || recovering.set(true))
+                                        view()
+                                            .items_center()
+                                            .child(ui::text_button("Quên mật khẩu", move || recovering.set(true)))
+                                            .child(policy_link(error))
                                     },
                                 )),
                         ),

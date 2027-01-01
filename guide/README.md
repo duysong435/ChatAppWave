@@ -3,7 +3,7 @@
 Cách cài đặt server, và cách từng tính năng hoạt động: giới hạn, lý do, chỗ của nó trong code. Dành cho người dựng server riêng hoặc sửa code. Giới thiệu chung ở [README](../README.vi.md).
 
 - **Cài đặt**: [Cài đặt](#cài-đặt) · [Chạy server của riêng bạn](#chạy-server-của-riêng-bạn) · [Thông báo đẩy](#thông-báo-đẩy-android) · [Quên mật khẩu](#quên-mật-khẩu) · [Google](#đăng-ký-bằng-google) · [Số điện thoại](#đăng-ký-bằng-số-điện-thoại) · [Trang web](#trang-web)
-- **Tính năng**: [Mã hóa tin nhắn](#mã-hóa-tin-nhắn) · [Trò chuyện bí mật](#trò-chuyện-bí-mật) · [Tên người dùng](#tên-người-dùng) · [Xác minh hai bước](#xác-minh-hai-bước) · [Gọi thoại, gọi video](#gọi-thoại-gọi-video) · [Giao diện](#giao-diện) · [Nhắn tin](#nhắn-tin) · [Bảng tin và trang cá nhân](#bảng-tin-và-trang-cá-nhân) · [Quy tắc](#quy-tắc)
+- **Tính năng**: [Mã hóa tin nhắn](#mã-hóa-tin-nhắn) · [Trò chuyện bí mật](#trò-chuyện-bí-mật) · [Tên người dùng](#tên-người-dùng) · [Đồng ý khi tạo tài khoản](#đồng-ý-khi-tạo-tài-khoản) · [Xác minh hai bước](#xác-minh-hai-bước) · [Gọi thoại, gọi video](#gọi-thoại-gọi-video) · [Giao diện](#giao-diện) · [Nhắn tin](#nhắn-tin) · [Bảng tin và trang cá nhân](#bảng-tin-và-trang-cá-nhân) · [Quy tắc](#quy-tắc)
 - **Vận hành và code**: [Xử lý báo cáo](#xử-lý-báo-cáo) · [Cấu trúc](#cấu-trúc)
 
 Các lệnh dưới đây chạy từ thư mục gốc của repo.
@@ -110,6 +110,14 @@ Cần SMTP riêng: Supabase chỉ gửi email mặc định cho thành viên c�
 Người đăng ký bằng email hoặc số điện thoại chỉ nhập tên hiển thị. Server tạo tên người dùng từ đó (`private.username_for`): bỏ dấu và khoảng trắng, "Nguyễn Văn A" thành `nguyenvana`; trùng hoặc quá ngắn thì thêm số. Đổi sau ở tab Tài khoản → Sửa hồ sơ (RPC `set_username`): 3-20 ký tự gồm a-z, 0-9 và _, không trùng người khác. Đổi xong thì tên cũ trống, người khác lấy được, và mã QR, link cũ hết dùng được. App bản cũ gửi sẵn tên người dùng thì server vẫn nhận.
 
 App bản mới cần migration `20261230230000_usernames.sql`: chạy nó trước khi phát hành app, nếu không thì không đăng ký được.
+
+## Đồng ý khi tạo tài khoản
+
+Ai tạo tài khoản cũng phải tự đánh dấu một ô: đồng ý với chính sách quyền riêng tư, và từ đủ 16 tuổi (hoặc từ đủ 13 tuổi và cha mẹ hay người giám hộ đăng ký cho). Ô để trống sẵn, vì theo Luật Bảo vệ dữ liệu cá nhân, im lặng không phải là đồng ý. Với Google, ô nằm ở trang chọn tên. Code ở `src/pages/consent.rs`.
+
+- Bản chính sách đã đồng ý được lưu ở `agreed_policy` trong user metadata của tài khoản. Tài khoản tạo trước đó không có mục này và không bị hỏi lại. App chỉ hỏi, server không bắt buộc: app bản cũ vẫn đăng ký được.
+- Sửa chính sách thì đổi ngày trong `docs/privacy.html` và `VERSION` trong `consent.rs`; một test báo khi hai ngày lệch nhau.
+- Liên kết đến chính sách có ở trang đăng nhập và tab Tài khoản. Địa chỉ ở `POLICY` trong `consent.rs`: đổi nếu trang web của bạn ở chỗ khác.
 
 ## Đăng ký bằng Google
 
@@ -314,7 +322,7 @@ Khóa một tài khoản: dashboard → Authentication → Users → Ban user. G
 
 ## Trang web
 
-`docs/` có chính sách quyền riêng tư và trang xóa tài khoản, hai thứ Google Play yêu cầu. Đưa lên bằng GitHub Pages: Settings → Pages → Deploy from a branch → `master`, `/docs`. Trước đó điền email liên hệ vào `CONTACT` trong `docs/config.js`. Đổi project Supabase thì sửa cả địa chỉ và publishable key ở file đó. Thu thập thêm dữ liệu gì thì sửa `docs/privacy.html`.
+`docs/` có chính sách quyền riêng tư và trang xóa tài khoản, hai thứ Google Play yêu cầu. Đưa lên bằng GitHub Pages: Settings → Pages → Deploy from a branch → `master`, `/docs`. Trước đó điền email liên hệ vào `CONTACT` và tên người hoặc tổ chức chịu trách nhiệm vào `OPERATOR`, trong `docs/config.js`. Đổi project Supabase thì sửa cả địa chỉ và publishable key ở file đó. Thu thập thêm dữ liệu gì thì sửa `docs/privacy.html`.
 
 ## Cấu trúc
 

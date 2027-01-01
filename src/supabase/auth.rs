@@ -125,8 +125,9 @@ pub(crate) async fn sign_up(
     login: &Login,
     password: &str,
     display_name: &str,
+    policy: &str,
 ) -> Result<Option<Session>, ApiError> {
-    let data = json!({ "display_name": display_name });
+    let data = json!({ "display_name": display_name, "agreed_policy": policy });
     let body = login.with(json!({ "password": password, "data": data }));
     let response: Value = http::post("/auth/v1/signup", None, &body).await?;
     if response.get("access_token").is_none() {
@@ -224,6 +225,12 @@ fn login(user: &Value) -> Result<Login, ApiError> {
 /// Changes the password. The server ends the user's other sessions.
 pub(crate) async fn change_password(token: &str, password: &str) -> Result<(), ApiError> {
     http::change("PUT", "/auth/v1/user", token, &json!({ "password": password })).await
+}
+
+/// Keeps with the account which privacy policy its user agreed to, as
+/// [`sign_up`] does.
+pub(crate) async fn agree(token: &str, policy: &str) -> Result<(), ApiError> {
+    http::change("PUT", "/auth/v1/user", token, &json!({ "data": { "agreed_policy": policy } })).await
 }
 
 /// Sends a code to reset the password. Whether the address or the number has

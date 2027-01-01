@@ -3,7 +3,10 @@
 
 use nsh_core::prelude::*;
 
-use super::auth::{frame, valid_username};
+use super::{
+    auth::{frame, valid_username},
+    consent::{self, consent},
+};
 use crate::{
     google, session,
     supabase::auth::{self as api, Session},
@@ -24,6 +27,7 @@ pub(super) fn choose_name(newcomer: Signal<Option<Newcomer>>) -> impl IntoElemen
     let known = if google::is_made_up(&known) { String::new() } else { known };
     let username = signal(google::username_of(&known));
     let shown = signal(known);
+    let agreed = signal(false);
     let busy = signal(false);
     let error = signal(None::<&'static str>);
 
@@ -37,6 +41,8 @@ pub(super) fn choose_name(newcomer: Signal<Option<Newcomer>>) -> impl IntoElemen
             Some("Nhập tên hiển thị, ví dụ Nguyễn Văn A.")
         } else if !valid_username(&name) {
             Some("Tên người dùng: 3-20 ký tự, chỉ gồm a-z, 0-9 và _.")
+        } else if !agreed.get_untracked() {
+            Some(consent::MISSING)
         } else {
             None
         };
@@ -46,6 +52,8 @@ pub(super) fn choose_name(newcomer: Signal<Option<Newcomer>>) -> impl IntoElemen
         }
         dismiss_keyboard();
         ui::attempt(busy, error, async move {
+            // First: without it the account is not made.
+            api::agree(&session.access_token, consent::VERSION).await?;
             api::finish_sign_up(&session.access_token, &name, &shown).await?;
             // Last: it takes this page away, with its signals.
             session::begin(session);
@@ -65,6 +73,7 @@ pub(super) fn choose_name(newcomer: Signal<Option<Newcomer>>) -> impl IntoElemen
             .gap_4()
             .child(ui::hint("Bạn bè thấy tên hiển thị, và tìm bạn bằng tên người dùng."))
             .child(names(shown, username))
+            .child(consent(agreed, error))
             .child(ui::error_line(error))
             .child(ui::primary_button(
                 move || if busy.get() { "Đang xử lý…" } else { "Vào Wave" },

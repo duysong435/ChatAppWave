@@ -15,6 +15,7 @@ use nsh_core::{
     prelude::*,
 };
 
+use super::consent::open_policy;
 use crate::{
     secret,
     appearance, chat, chat_head, icons, lock,
@@ -165,6 +166,12 @@ pub(super) fn account() -> impl IntoElement {
                 || nav::push(Route::Kept),
             )))
             .child(ui::card().child(ui::setting(
+                icons::FILE_TEXT,
+                ui::tile::GRAY,
+                "Chính sách quyền riêng tư",
+                || "Wave lưu gì, giữ bao lâu".to_owned(),
+                move || open_policy(error),
+            )).child(ui::setting(
                 icons::SIGN_OUT_FILL,
                 ui::tile::GRAY,
                 "Đăng xuất",

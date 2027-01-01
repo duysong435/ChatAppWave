@@ -14,6 +14,7 @@ fn sign_up(app: &mut Headless) -> Result<(), String> {
     app.type_text(LOGIN, "091 234 5678")?;
     app.type_text("text:Tên hiển thị (ví dụ: Nguyễn Văn A)", "Nguyễn Văn A")?;
     app.type_text("text:Mật khẩu", "matkhau123")?;
+    agree(app)?;
     app.press("role:button[Tạo tài khoản]")
 }
 
