@@ -118,9 +118,14 @@ pub(crate) fn latest_waiting() -> Option<String> {
     untracked(|| from_friends(1)).pop().map(|one| one.created_at)
 }
 
-/// Until there is one newer than `latest`, or the app is started again.
+/// Until there is one newer than `latest`, the user brings them back, or the app is
+/// started again.
 pub(crate) fn put_away(latest: Option<String>) {
     global::<Away>().set(Away(Some(latest)));
+}
+
+pub(crate) fn bring_back() {
+    global::<Away>().set(Away::default());
 }
 
 /// The latest of the user's friends, unless they were put away.

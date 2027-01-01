@@ -130,10 +130,13 @@ const TILE: f32 = 108.0;
 const BEHIND: f32 = 36.0;
 /// How far the pile beside the conversations can be drawn, until it is gone.
 const GONE: f32 = 120.0;
+/// What is left of it then: this much is seen, and a finger finds more.
+const TAB: (f32, f32) = (20.0, 60.0);
+const TAB_PRESS: (f32, f32) = (44.0, 76.0);
 
 /// Beside the conversations: a pile that looks out from the edge of the screen, or
 /// a camera while no picture waits. A press opens what shows, and a drag to the edge
-/// puts it away.
+/// puts it away, but for a tab that brings it back.
 pub(super) fn beside_chats() -> impl IntoElement {
     // The server's events bring them too, but may be late.
     if !untracked(snaps::loaded) {
@@ -168,50 +171,83 @@ pub(super) fn beside_chats() -> impl IntoElement {
             ui::icon(icons::CAMERA_FILL, 30.0).text_color(move || theme().primary),
         )
     };
-    when(
-        move || latest.with(Option::is_some),
-        move || {
-            let x = animated_value(0.0);
-            let released = move |pan: &PanEvent| {
-                let moved = pan.value_x.unwrap_or(pan.translation.x.0);
-                if !pan.cancelled && (moved > GONE / 4.0 || pan.velocity_x > FLICK) {
-                    let end = x.timing(GONE, 160.0, Easing::EaseOut);
-                    // One that comes meanwhile was not put away.
-                    let latest = snaps::latest_waiting();
-                    spawn(async move {
-                        end.await;
-                        snaps::put_away(latest);
-                    });
-                } else {
-                    drop(x.spring(0.0, Spring::new(300.0).damping_ratio(1.0)));
-                }
-            };
-            view()
-                .absolute()
-                .right(px(-56.0))
-                .bottom(px(26.0))
-                .pan_activation(PanActivation::default().direction(PanDirection::Right))
-                .pan_values(Some(&x), None)
-                .on_pan_end(released)
-                .bind_translate_x(&x.interpolate(&[0.0, GONE], &[0.0, GONE]))
-                .child(
-                    button()
-                        .on_press(open)
-                        .accessibility_label(move || Some(SharedString::from(label())))
-                        .w(px(TILE + BEHIND))
-                        .h(px(TILE + 8.0))
-                        .active(|s| s.scale(0.94))
-                        .child(dynamic(move || {
-                            let latest = latest.get().unwrap_or_default();
-                            view()
-                                .size_full()
-                                .child(latest.get(1).map(|one| of(one, -20.0).left(px(0.0)).top(px(6.0)).scale(0.88)))
-                                .child(latest.first().map(|one| of(one, -9.0).left(px(BEHIND)).top(px(4.0))))
-                                .child(latest.is_empty().then(|| camera().left(px(BEHIND)).top(px(4.0))))
-                        })),
-                )
-        },
-    )
+    let brought_back = signal(false);
+    let pile = move || {
+        let comes = brought_back.get_untracked() && !reduce_motion();
+        brought_back.set(false);
+        let x = animated_value(if comes { GONE } else { 0.0 });
+        if comes {
+            drop(x.spring(0.0, Spring::new(300.0).damping_ratio(1.0)));
+        }
+        let released = move |pan: &PanEvent| {
+            let moved = pan.value_x.unwrap_or(pan.translation.x.0);
+            if !pan.cancelled && (moved > GONE / 4.0 || pan.velocity_x > FLICK) {
+                let end = x.timing(GONE, 160.0, Easing::EaseOut);
+                // One that comes meanwhile was not put away.
+                let latest = snaps::latest_waiting();
+                spawn(async move {
+                    end.await;
+                    snaps::put_away(latest);
+                });
+            } else {
+                drop(x.spring(0.0, Spring::new(300.0).damping_ratio(1.0)));
+            }
+        };
+        view()
+            .absolute()
+            .right(px(-56.0))
+            .bottom(px(26.0))
+            .pan_activation(PanActivation::default().direction(PanDirection::Right))
+            .pan_values(Some(&x), None)
+            .on_pan_end(released)
+            .bind_translate_x(&x.interpolate(&[0.0, GONE], &[0.0, GONE]))
+            .child(
+                button()
+                    .on_press(open)
+                    .accessibility_label(move || Some(SharedString::from(label())))
+                    .w(px(TILE + BEHIND))
+                    .h(px(TILE + 8.0))
+                    .active(|s| s.scale(0.94))
+                    .child(dynamic(move || {
+                        let latest = latest.get().unwrap_or_default();
+                        view()
+                            .size_full()
+                            .child(latest.get(1).map(|one| of(one, -20.0).left(px(0.0)).top(px(6.0)).scale(0.88)))
+                            .child(latest.first().map(|one| of(one, -9.0).left(px(BEHIND)).top(px(4.0))))
+                            .child(latest.is_empty().then(|| camera().left(px(BEHIND)).top(px(4.0))))
+                    })),
+            )
+    };
+    let tab = move || {
+        button()
+            .on_press(move || {
+                brought_back.set(true);
+                snaps::bring_back();
+            })
+            .accessibility_label(tr!("Hiện lại ảnh nhanh"))
+            .absolute()
+            .right(px(0.0))
+            // In the middle of where the pile was.
+            .bottom(px(26.0 + (TILE + 8.0 - TAB_PRESS.1) / 2.0))
+            .w(px(TAB_PRESS.0))
+            .h(px(TAB_PRESS.1))
+            .items_end()
+            .justify_center()
+            .active(|s| s.opacity(0.6))
+            .child(
+                view()
+                    .w(px(TAB.0))
+                    .h(px(TAB.1))
+                    .rounded_l(px(12.0))
+                    .items_center()
+                    .justify_center()
+                    .shadow_md()
+                    .bg(move || theme().accent)
+                    .child(ui::icon(icons::CARET_LEFT, 16.0).text_color(move || theme().primary)),
+            )
+    };
+    let away = computed(move || latest.with(Option::is_none));
+    dynamic(move || if away.get() { tab().into_element() } else { pile().into_element() })
 }
 
 /// Without what changes later, so that nothing is made again when it is seen, or

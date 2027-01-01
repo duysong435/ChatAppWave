@@ -684,6 +684,9 @@ fn a_picture_is_changed_before_friends_get_it() -> Result<(), String> {
     Ok(())
 }
 
+/// What is left of the pile beside the conversations once it was put away.
+const BRING_BACK: &str = "role:button[Hiện lại ảnh nhanh]";
+
 /// The pile beside the conversations; its name says how many are new.
 fn pile(app: &mut Headless) -> Result<String, String> {
     let names = ["", ", 1 ảnh mới", ", 2 ảnh mới", ", 3 ảnh mới"].map(|new| format!("role:button[Xem ảnh nhanh{new}]"));
@@ -707,13 +710,37 @@ fn friends_pictures_look_out_beside_the_conversations() -> Result<(), String> {
     let there = pile(&mut app)?;
     app.drag(&there, point(px(80.0), px(0.0)), DragOptions::default())?;
     app.wait_for_gone(&there, SOON)?;
+    app.wait_for(BRING_BACK)?;
     // A new one brings it back.
     let newest = NEWER.replace("000000000024", "000000000025").replace("T13:00", "T14:00").replace("Mới tinh", "Vừa xong");
     *list.lock().unwrap() = format!("[{newest},{NEWER},{ONE}]");
     app.open_with_url("chatwave://snaps/00000000-0000-4000-8000-000000000025")?;
     app.wait_for("text:Vừa xong")?;
     app.back()?;
-    pile(&mut app).map(drop)
+    pile(&mut app)?;
+    app.wait_for_gone(BRING_BACK, SOON)
+}
+
+#[test]
+fn what_was_put_away_beside_the_conversations_is_a_press_away() -> Result<(), String> {
+    let (mut app, _) = with_news(&format!("{NEWER},{ONE}"));
+    let there = pile(&mut app)?;
+    assert_eq!(app.screen().count(BRING_BACK)?, 0);
+    // More than once.
+    for _ in 0..2 {
+        app.drag(&there, point(px(80.0), px(0.0)), DragOptions::default())?;
+        app.wait_for_gone(&there, SOON)?;
+        // Nor is that over what is searched for.
+        app.type_text("text:Tìm kiếm", "Lan")?;
+        app.wait_for_gone(BRING_BACK, SOON)?;
+        app.back()?;
+        app.press(BRING_BACK)?;
+        app.wait_for_gone(BRING_BACK, SOON)?;
+        app.wait_for(&there)?;
+        app.settle();
+    }
+    app.press(&there)?;
+    app.wait_for("text:Mới tinh")
 }
 
 #[test]
@@ -728,7 +755,11 @@ fn a_camera_waits_beside_the_conversations_without_new_pictures() -> Result<(), 
     app.back()?;
     app.back()?;
     app.drag("role:button[Chụp cho bạn bè]", point(px(80.0), px(0.0)), DragOptions::default())?;
-    app.wait_for_gone("role:button[Chụp cho bạn bè]", SOON)
+    app.wait_for_gone("role:button[Chụp cho bạn bè]", SOON)?;
+    app.press(BRING_BACK)?;
+    app.settle();
+    app.press("role:button[Chụp cho bạn bè]")?;
+    app.wait_for(SHOOT)
 }
 
 #[test]

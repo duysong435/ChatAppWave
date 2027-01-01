@@ -380,6 +380,7 @@ pub(super) const TEXTS: &[(&str, &str)] = &[
     ("Hai mã PIN không giống nhau.", "The two PINs are not the same."),
     ("Hai mã giống nhau", "The two codes are the same"),
     ("Hiện cạnh tên của {name}, cả nhóm đều thấy. Để trống để bỏ nhãn.", "Shown next to {name}'s name, for the whole group. Leave it empty to remove the tag."),
+    ("Hiện lại ảnh nhanh", "Show quick pictures again"),
     ("Hiện mã khôi phục", "Show recovery code"),
     ("Hiện trên trang cá nhân. Mọi người dùng Wave đều xem được.", "Shown on your profile. Everyone on Wave can see it."),
     ("Hoa hồng", "Rose"),
