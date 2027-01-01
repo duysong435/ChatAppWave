@@ -1,4 +1,7 @@
-import { CONTACT } from "./config.js";
+import { CONTACT, OPERATOR } from "./config.js";
+
+const operator = document.getElementById("operator");
+if (operator && OPERATOR) operator.textContent = `Bên vận hành ứng dụng Wave và chịu trách nhiệm về dữ liệu của bạn: ${OPERATOR}.`;
 
 const place = document.getElementById("contact");
 if (place && CONTACT) {

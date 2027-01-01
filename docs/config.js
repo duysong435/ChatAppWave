@@ -3,4 +3,6 @@
 export const SERVER = "https://nkpcbelrqunnowhowvhz.supabase.co";
 export const KEY = "sb_publishable_Eh5S2rQ1-TXlB_4Fn1NTkQ_6K7vi81g";
 // Where people write about their data. Fill it in before publishing.
-export const CONTACT = "";
+export const CONTACT = "leduysong.work@gmail.com";
+// The person or organization that answers for the data, as the policy names them.
+export const OPERATOR = "Wave";
