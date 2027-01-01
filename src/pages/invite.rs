@@ -67,7 +67,7 @@ pub(crate) fn invite(group: String) -> NavPage {
         });
     }
     let (row, link, new) = (group.clone(), group.clone(), group);
-    ui::titled_page("Link mời").child(ui::grouped_body(
+    ui::titled_page(tr!("Link mời")).child(ui::grouped_body(
         view()
             .child(ui::error_line(status.error))
             .child(when(
@@ -76,7 +76,7 @@ pub(crate) fn invite(group: String) -> NavPage {
                     let row = row.clone();
                     view()
                         .gap_2()
-                        .child(ui::section(move || format!("Xin vào nhóm ({})", requests.with(Vec::len))))
+                        .child(ui::section(move || tr!("Xin vào nhóm ({0})", requests.with(Vec::len))))
                         .child(ui::card().px_4().py_2().child(each(
                             move || requests.get(),
                             |person: &Profile| person.id.clone(),
@@ -86,8 +86,8 @@ pub(crate) fn invite(group: String) -> NavPage {
             ))
             .child(dynamic(move || match shown.get() {
                 None if status.error.get().is_some() => view().into_element(),
-                None => ui::hint("Đang tải…").into_element(),
-                Some(None) => ui::hint("Nhóm chưa có link mời nào dùng được.").into_element(),
+                None => ui::hint(tr!("Đang tải…")).into_element(),
+                Some(None) => ui::hint(tr!("Nhóm chưa có link mời nào dùng được.")).into_element(),
                 Some(Some(invite)) => good(link.clone(), &invite, shown, admin, status).into_element(),
             }))
             .child(when(
@@ -108,11 +108,11 @@ fn good(
     let link = invite::link(&invite.code);
     let (copied, sent) = (link.clone(), link.clone());
     let done = signal(false);
-    let code = code(&link, "Mã QR của link mời");
+    let code = code(&link, tr!("Mã QR của link mời"));
     let revoke = move || {
         let group = group.clone();
         ui::attempt(busy, error, async move {
-            if ui::confirm("Hủy link này? Người có link sẽ không vào nhóm được nữa.", "Hủy link").await {
+            if ui::confirm(tr!("Hủy link này? Người có link sẽ không vào nhóm được nữa."), tr!("Hủy link")).await {
                 invites::revoke(&session::token().await?, &group).await?;
                 let _ = shown.try_set(Some(None));
             }
@@ -132,14 +132,14 @@ fn good(
                 .flex_wrap()
                 .justify_center()
                 .gap_2()
-                .child(ui::pill_button("Gửi vào trò chuyện", true, move || share::receive(&sent, Vec::new())))
-                .child(ui::pill_button("Sao chép", false, move || {
+                .child(ui::pill_button(tr!("Gửi vào trò chuyện"), true, move || share::receive(&sent, Vec::new())))
+                .child(ui::pill_button(tr!("Sao chép"), false, move || {
                     drop(set_clipboard_text(copied.clone()));
                     done.set(true);
                 })),
         )
-        .child(when(move || done.get(), || ui::hint("Đã sao chép.")))
-        .child(when(move || admin.get(), move || ui::text_button("Hủy link", revoke.clone())))
+        .child(when(move || done.get(), || ui::hint(tr!("Đã sao chép."))))
+        .child(when(move || admin.get(), move || ui::text_button(tr!("Hủy link"), revoke.clone())))
 }
 
 /// A link as a code to scan.
@@ -155,14 +155,14 @@ pub(super) fn code(link: &str, label: &'static str) -> Option<View> {
 /// Until when and for how many a link is good.
 fn told(invite: &Invite) -> String {
     let until = match &invite.expires_at {
-        Some(at) => format!("Hết hạn {}", ui::moment(at)),
-        None => "Không hết hạn".to_owned(),
+        Some(at) => tr!("Hết hạn {0}", ui::moment(at)),
+        None => tr!("Không hết hạn").to_owned(),
     };
     let uses = match invite.max_uses {
-        Some(most) => format!("{}/{most} người đã vào", invite.uses),
-        None => format!("{} người đã vào", invite.uses),
+        Some(most) => tr!("{0}/{most} người đã vào", invite.uses, most),
+        None => tr!("{0} người đã vào", invite.uses),
     };
-    let approval = if invite.approval { " · Phải được duyệt" } else { "" };
+    let approval = if invite.approval { tr!(" · Phải được duyệt") } else { "" };
     format!("{until} · {uses}{approval}")
 }
 
@@ -174,7 +174,7 @@ fn new_link(group: String, shown: Signal<Option<Option<Invite>>>, Status { busy,
     let make = move || {
         let group = group.clone();
         ui::attempt(busy, error, async move {
-            if untracked(there) && !ui::confirm("Tạo link mới? Link cũ sẽ không dùng được nữa.", "Tạo link").await {
+            if untracked(there) && !ui::confirm(tr!("Tạo link mới? Link cũ sẽ không dùng được nữa."), tr!("Tạo link")).await {
                 return Ok(());
             }
             let token = session::token().await?;
@@ -185,16 +185,16 @@ fn new_link(group: String, shown: Signal<Option<Option<Invite>>>, Status { busy,
             Ok(())
         });
     };
-    view().gap_2().child(ui::section("Link mới")).child(
+    view().gap_2().child(ui::section(tr!("Link mới"))).child(
         ui::card()
             .p_4()
             .gap_3()
-            .child(ui::hint("Hết hạn sau"))
+            .child(ui::hint(tr!("Hết hạn sau")))
             .child(chips(&TIMES, hours))
-            .child(ui::hint("Số người vào được"))
+            .child(ui::hint(tr!("Số người vào được")))
             .child(chips(&USES, uses))
-            .child(ui::switch_row("Phải được duyệt mới vào", move || approval.get(), move |on| approval.set(on)))
-            .child(ui::primary_button("Tạo link", move || !busy.get(), make)),
+            .child(ui::switch_row(tr!("Phải được duyệt mới vào"), move || approval.get(), move |on| approval.set(on)))
+            .child(ui::primary_button(tr!("Tạo link"), move || !busy.get(), make)),
     )
 }
 
@@ -203,7 +203,7 @@ fn chips(choices: &'static [(Option<u32>, &'static str)], chosen: Signal<Option<
         choices
             .iter()
             .map(|(value, label)| {
-                ui::chip(*label, move || chosen.get() == *value, move || chosen.set(*value)).into_element()
+                ui::chip(tr!(*label), move || chosen.get() == *value, move || chosen.set(*value)).into_element()
             })
             .collect::<Vec<_>>(),
     )
@@ -231,8 +231,8 @@ fn request_row(
         }
     };
     ui::person_row(&person, None)
-        .child(ui::pill_button("Từ chối", false, answer(false)))
-        .child(ui::pill_button("Duyệt", true, answer(true)))
+        .child(ui::pill_button(tr!("Từ chối"), false, answer(false)))
+        .child(ui::pill_button(tr!("Duyệt"), true, answer(true)))
 }
 
 /// Where a link leads: what the group is, and joining it.
@@ -248,12 +248,12 @@ pub(crate) fn join(code: String) -> NavPage {
         });
     }
     let busy = status.busy;
-    ui::titled_page("Vào nhóm").child(ui::scroll_body(
+    ui::titled_page(tr!("Vào nhóm")).child(ui::scroll_body(
         view()
             .child(ui::error_line(status.error))
             .child(when(
                 move || busy.get() && found.with(Option::is_none),
-                || ui::hint("Đang tải…"),
+                || ui::hint(tr!("Đang tải…")),
             ))
             .child(dynamic(move || match found.get() {
                 Some(group) => about(code.clone(), group, found, status).into_element(),
@@ -271,9 +271,9 @@ fn about(
     let Invited { title, description, avatar_path, member_count, joined, approval, requested, .. } = group.clone();
     let name = title.clone();
     let label = match (joined, approval) {
-        (true, _) => "Mở nhóm",
-        (_, true) => "Xin vào nhóm",
-        _ => "Vào nhóm",
+        (true, _) => tr!("Mở nhóm"),
+        (_, true) => tr!("Xin vào nhóm"),
+        _ => tr!("Vào nhóm"),
     };
     let enter = move || {
         let (code, group) = (code.clone(), group.clone());
@@ -299,10 +299,10 @@ fn about(
                 .text_center()
                 .text_color(move || theme().foreground),
         )
-        .child(ui::hint(format!("{member_count} thành viên")))
+        .child(ui::hint(tr!("{member_count} thành viên", member_count)))
         .child((!description.is_empty()).then(|| ui::hint(description).text_center()))
         .child(if requested && !joined {
-            ui::hint("Đã gửi yêu cầu. Nhóm sẽ hiện trong danh sách khi được duyệt.").text_center().into_element()
+            ui::hint(tr!("Đã gửi yêu cầu. Nhóm sẽ hiện trong danh sách khi được duyệt.")).text_center().into_element()
         } else {
             view().w_full().child(ui::primary_button(label, move || !busy.get(), enter)).into_element()
         })

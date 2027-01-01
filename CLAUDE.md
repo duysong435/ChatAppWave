@@ -48,7 +48,7 @@ src/pages/*  →  src/chat.rs, people.rs, call.rs…  →  src/supabase/*  →  
 - Control dùng chung ở `src/ui.rs`: xem ở đó trước khi tự vẽ. Màu lấy từ `theme()` (định nghĩa ở `theme.json`, có cả sáng và tối), không viết mã màu trong trang.
 - Icon là Phosphor: thêm SVG vào `src/icons/` và hằng vào `src/icons.rs`. Nút chỉ có icon phải có nhãn (`ui::icon_button`, `ui::round_button`).
 - Code riêng cho Android gọi JNI trong file `android.rs` hoặc `*_android.rs`, kèm bản thay thế (`none.rs`, `*_none.rs`) để Windows và test vẫn build được.
-- Chữ trên giao diện: tiếng Việt. Tên, comment, tên test và commit: tiếng Anh. Mỗi file mở đầu bằng `//!` nói nó làm gì; comment giải thích lý do, không kể lại code.
+- Chữ trên giao diện: viết tiếng Việt trong `tr!("…")` và thêm bản tiếng Anh vào `src/language/english.rs` (xem phần Ngôn ngữ trong `guide/README.md`). Dùng `tr!` thay `format!` khi câu có giá trị. Hằng thì bọc ở nơi hiển thị. Câu tiếng Việt do SQL viết ra thì dịch ở `src/language/server.rs`. Tên, comment, tên test và commit: tiếng Anh. Mỗi file mở đầu bằng `//!` nói nó làm gì; comment giải thích lý do, không kể lại code.
 - API của NSH ít tài liệu: đọc mã nguồn trong `~/.cargo/registry/src/*/nsh-core-0.11.0` và `nsh-base-0.11.0`. Đừng đọc nhầm 0.11.1 nếu máy có cả hai. Phiên bản crate phải trùng với lệnh `nsh`; nâng thì nâng cùng lúc.
 
 ### Thêm một màn hình

@@ -73,8 +73,8 @@ public final class RingActivity extends Activity {
         page.addView(what);
         page.addView(new View(this), new LinearLayout.LayoutParams(0, 0, 1));
         LinearLayout buttons = new LinearLayout(this);
-        buttons.addView(button("Từ chối", "✕", RED, this::decline), half());
-        buttons.addView(button("Nghe", "✆", GREEN, this::answer), half());
+        buttons.addView(button(Language.say(this, "Từ chối", "Decline"), "✕", RED, this::decline), half());
+        buttons.addView(button(Language.say(this, "Nghe", "Answer"), "✆", GREEN, this::answer), half());
         page.addView(buttons, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         setContentView(page);
     }

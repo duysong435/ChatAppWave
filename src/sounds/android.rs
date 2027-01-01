@@ -81,11 +81,11 @@ pub(super) fn address(path: &Path) -> Option<String> {
 /// The system's page of ringtones: the address and the name of the one the
 /// user picked there. An error: the phone has none.
 pub(super) async fn pick(kind: &str, now: Option<String>) -> Result<Option<(String, String)>, ()> {
-    let asked = with_sounds(|env, sounds, _| {
+    let asked = with_sounds(|env, sounds, context| {
         let kind = env.new_string(kind)?;
         let now = text(env, now.as_deref())?;
-        let arguments = [JValue::Object(&kind), JValue::Object(&now)];
-        let signature = "(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;";
+        let arguments = [JValue::Object(context), JValue::Object(&kind), JValue::Object(&now)];
+        let signature = "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;";
         let page = env.call_static_method(sounds, "picker", signature, &arguments)?.l()?;
         let answer: Answer = Box::pin(activity::start_for_result(env, &page));
         Ok(answer)

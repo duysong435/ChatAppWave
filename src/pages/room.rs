@@ -30,6 +30,7 @@ use crate::{
     call,
     chat::{self, Album, Delivery, Message},
     chat_head, icons, labels,
+    language,
     look::Look,
     nav::{self, Origin, Route},
     people::{self, Change},
@@ -299,10 +300,10 @@ pub(crate) fn room(conversation: String) -> NavPage {
                 return (seen, here);
             }
             if !chat::online() {
-                return ("Đang kết nối…".to_owned(), false);
+                return (tr!("Đang kết nối…").to_owned(), false);
             }
             let members = chat::conversation(&id).filter(|c| c.is_group).map(|c| c.member_count);
-            (members.map(|count| format!("{count} thành viên")).unwrap_or_default(), false)
+            (members.map(|count| tr!("{count} thành viên", count)).unwrap_or_default(), false)
         })
     };
     let heading = {
@@ -318,7 +319,7 @@ pub(crate) fn room(conversation: String) -> NavPage {
                 .items_center()
                 .child(floats.then(|| {
                     let id = id.clone();
-                    ui::icon_button(icons::ARROW_SQUARE_OUT, "Mở trong Wave", move || {
+                    ui::icon_button(icons::ARROW_SQUARE_OUT, tr!("Mở trong Wave"), move || {
                         dismiss_keyboard();
                         chat_head::open_app(&id);
                     })
@@ -327,8 +328,8 @@ pub(crate) fn room(conversation: String) -> NavPage {
                     view()
                         .flex_row()
                         .gap_1()
-                        .child(call_button(icons::PHONE, "Gọi thoại", look, call.clone(), false))
-                        .child(call_button(icons::VIDEO_CAMERA, "Gọi video", look, call.clone(), true))
+                        .child(call_button(icons::PHONE, tr!("Gọi thoại"), look, call.clone(), false))
+                        .child(call_button(icons::VIDEO_CAMERA, tr!("Gọi video"), look, call.clone(), true))
                 }))
                 .child(when(can_call_group, {
                     let call = group_call.clone();
@@ -336,11 +337,11 @@ pub(crate) fn room(conversation: String) -> NavPage {
                         view()
                             .flex_row()
                             .gap_1()
-                            .child(call_button(icons::PHONE, "Gọi thoại nhóm", look, call.clone(), false))
-                            .child(call_button(icons::VIDEO_CAMERA, "Gọi video nhóm", look, call.clone(), true))
+                            .child(call_button(icons::PHONE, tr!("Gọi thoại nhóm"), look, call.clone(), false))
+                            .child(call_button(icons::VIDEO_CAMERA, tr!("Gọi video nhóm"), look, call.clone(), true))
                     }
                 }))
-                .child(ui::icon_button(icons::INFO, "Chi tiết", move || {
+                .child(ui::icon_button(icons::INFO, tr!("Chi tiết"), move || {
                     nav::push(Route::Details(id.clone()));
                 }))
         }
@@ -402,7 +403,7 @@ pub(crate) fn room(conversation: String) -> NavPage {
                 .child(new_key_bar(id.clone()))
                 .child(when(move || request.get() == Some(Request::Sent), || {
                     strip(view()).px_4().py(px(12.0)).child(ui::hint(
-                        "Hai bạn chưa kết bạn. Người này chỉ thấy tin của bạn trong mục Tin nhắn từ người lạ, cho tới khi họ trả lời.",
+                        tr!("Hai bạn chưa kết bạn. Người này chỉ thấy tin của bạn trong mục Tin nhắn từ người lạ, cho tới khi họ trả lời."),
                     ))
                 }))
                 .child(when(
@@ -417,7 +418,7 @@ pub(crate) fn room(conversation: String) -> NavPage {
                             .py(px(4.0))
                             // A long one takes a second line.
                             .child(view().flex_shrink(1.0).child(ui::error_line(error)))
-                            .child(view().flex_shrink_0().child(ui::text_button("Thử lại", load.clone())))
+                            .child(view().flex_shrink_0().child(ui::text_button(tr!("Thử lại"), load.clone())))
                     },
                 ))
                 .child(when(
@@ -425,11 +426,11 @@ pub(crate) fn room(conversation: String) -> NavPage {
                     move || {
                         view().items_center().p_6().child(note(move || {
                             match (loading.get(), is_saved.get()) {
-                                (true, _) => "Đang tải…",
-                                _ if was_cleared.get() => "Không còn tin nhắn nào ở đây.",
-                                (_, true) => "Ghi chú, ảnh và file ở đây chỉ mình bạn thấy.",
-                                _ if is_secret.get() => "Tin ở đây được mã hóa. Chỉ hai bạn đọc được, máy chủ cũng không.",
-                                _ => "Hãy gửi lời chào đầu tiên 👋",
+                                (true, _) => tr!("Đang tải…"),
+                                _ if was_cleared.get() => tr!("Không còn tin nhắn nào ở đây."),
+                                (_, true) => tr!("Ghi chú, ảnh và file ở đây chỉ mình bạn thấy."),
+                                _ if is_secret.get() => tr!("Tin ở đây được mã hóa. Chỉ hai bạn đọc được, máy chủ cũng không."),
+                                _ => tr!("Hãy gửi lời chào đầu tiên 👋"),
                             }
                             .into()
                         }))
@@ -445,7 +446,7 @@ pub(crate) fn room(conversation: String) -> NavPage {
                     move || editing.with(Option::is_some),
                     move || {
                         composer_bar(
-                            ui::hint("Đang sửa tin nhắn"),
+                            ui::hint(tr!("Đang sửa tin nhắn")),
                             look,
                             move || stop_editing(draft, editing),
                         )
@@ -481,10 +482,10 @@ pub(crate) fn room(conversation: String) -> NavPage {
                                 }
                                 match request.get() {
                                     Some(Request::Received) => strangers::answer_bar(asked.clone()).into_element(),
-                                    Some(_) => ui::hint("Người này không nhận tin nhắn từ người lạ. Kết bạn để nhắn tiếp.")
+                                    Some(_) => ui::hint(tr!("Người này không nhận tin nhắn từ người lạ. Kết bạn để nhắn tiếp."))
                                         .text_center()
                                         .into_element(),
-                                    None => ui::hint("Chỉ trưởng nhóm và phó nhóm được nhắn tin.").into_element(),
+                                    None => ui::hint(tr!("Chỉ trưởng nhóm và phó nhóm được nhắn tin.")).into_element(),
                                 }
                             })),
                         )
@@ -520,7 +521,7 @@ fn new_key_bar(conversation: SharedString) -> impl IntoElement {
                 .py(px(12.0))
                 .active(|s| s.opacity(0.6))
                 .on_press(move || nav::push(Route::SafetyCode(conversation.to_string())))
-                .child(ui::icon_hint(|| icons::SHIELD_CHECK_FILL, || "Khóa của người này đã đổi. Chạm để so mã an toàn.".to_owned()))
+                .child(ui::icon_hint(|| icons::SHIELD_CHECK_FILL, || tr!("Khóa của người này đã đổi. Chạm để so mã an toàn.").to_owned()))
         },
     )
 }
@@ -531,9 +532,9 @@ fn blocked_bar(peer: Memo<Option<String>>) -> View {
     view()
         .items_center()
         .gap_2()
-        .child(ui::hint("Bạn đã chặn người này. Hai bạn không nhắn tin hay gọi cho nhau được.").text_center())
+        .child(ui::hint(tr!("Bạn đã chặn người này. Hai bạn không nhắn tin hay gọi cho nhau được.")).text_center())
         .child(ui::error_line(error))
-        .child(ui::pill_button("Bỏ chặn", true, move || {
+        .child(ui::pill_button(tr!("Bỏ chặn"), true, move || {
             if let Some(peer) = peer.get_untracked() {
                 ui::attempt(busy, error, async move { people::change(&peer, Change::Unblock).await });
             }
@@ -641,10 +642,10 @@ fn call_bar(conversation: SharedString) -> impl IntoElement {
                 .child(ui::icon_hint(
                     move || if ongoing.get() == Some(true) { icons::VIDEO_CAMERA_FILL } else { icons::PHONE_FILL },
                     move || {
-                        if ongoing.get() == Some(true) { "Đang có cuộc gọi video nhóm" } else { "Đang có cuộc gọi nhóm" }
+                        if ongoing.get() == Some(true) { tr!("Đang có cuộc gọi video nhóm") } else { tr!("Đang có cuộc gọi nhóm") }
                     },
                 ))
-                .child(ui::text_button("Tham gia", move || {
+                .child(ui::text_button(tr!("Tham gia"), move || {
                     if let Some(with) = untracked(|| chat::conversation(&conversation)) {
                         dismiss_keyboard();
                         call::start_group(&conversation, &with.title, false);
@@ -691,7 +692,7 @@ fn pinned_bar(conversation: SharedString) -> impl IntoElement {
             strip(view()).flex_row().items_center().child(bar).child(when(several, move || {
                 let all = all.clone();
                 ui::text_button(
-                    move || SharedString::from(format!("Xem {} tin", pins.with(Vec::len))),
+                    move || SharedString::from(tr!("Xem {0} tin", pins.with(Vec::len))),
                     move || nav::push(Route::Pins(all.to_string())),
                 )
             }))
@@ -714,7 +715,7 @@ fn requests_bar(conversation: SharedString) -> impl IntoElement {
                 .on_press(move || nav::push(Route::Invite(conversation.to_string())))
                 .child(ui::icon_hint(
                     || icons::USERS_FILL,
-                    move || format!("{} người xin vào nhóm", waiting.get()),
+                    move || tr!("{0} người xin vào nhóm", waiting.get()),
                 ))
         },
     )
@@ -773,7 +774,7 @@ fn follow_jumps(
             timer(Duration::from_millis(100)).await;
             let at = untracked(|| chat::message_ids(&id)).iter().position(|m| *m == jump.id);
             let Some(at) = at.and_then(|at| u32::try_from(at).ok()) else {
-                error.set(Some("Không tìm thấy tin nhắn này nữa."));
+                error.set(Some(tr!("Không tìm thấy tin nhắn này nữa.")));
                 return;
             };
             rows.scroll_to_index(at, percentage(0.4), px(0.0), false);
@@ -802,7 +803,7 @@ fn later_bar(conversation: SharedString, is_saved: Memo<bool>) -> impl IntoEleme
                 })
                 .child(ui::icon_hint(
                     move || if is_saved.get() { icons::ALARM } else { icons::CLOCK_COUNTDOWN },
-                    move || format!("{} {}", waiting.get(), if is_saved.get() { "nhắc hẹn" } else { "tin hẹn giờ" }),
+                    move || format!("{} {}", waiting.get(), if is_saved.get() { tr!("nhắc hẹn") } else { tr!("tin hẹn giờ") }),
                 ))
         },
     )
@@ -814,7 +815,7 @@ fn reply_bar(
     reply: Signal<Option<String>>,
     look: Memo<Look>,
 ) -> impl IntoElement {
-    let label = ui::hint(move || format!("Trả lời {}", quoted(&conversation, &reply.get().unwrap_or_default())));
+    let label = ui::hint(move || tr!("Trả lời {0}", quoted(&conversation, &reply.get().unwrap_or_default())));
     composer_bar(label, look, move || reply.set(None))
 }
 
@@ -831,7 +832,7 @@ fn composer_bar(label: Text, look: Memo<Look>, on_cancel: impl Fn() + 'static) -
         .child(
             button()
                 .on_press(on_cancel)
-                .accessibility_label("Bỏ")
+                .accessibility_label(tr!("Bỏ"))
                 .p(px(10.0))
                 .active(|s| s.opacity(0.6))
                 .child(ui::icon(icons::X, 20.0).text_color(move || theme().muted_foreground)),
@@ -842,10 +843,10 @@ fn composer_bar(label: Text, look: Memo<Look>, on_cancel: impl Fn() + 'static) -
 fn quoted(conversation: &str, id: &str) -> String {
     match chat::quote(conversation, id) {
         Some(quote) => {
-            let body = if quote.recalled { "Tin nhắn đã thu hồi" } else { &quote.body };
+            let body = if quote.recalled { tr!("Tin nhắn đã thu hồi") } else { &quote.body };
             format!("{}: {body}", chat::who(conversation, &quote.sender_id)).replace('\n', " ")
         }
-        None => "Tin nhắn không còn hiển thị".to_owned(),
+        None => tr!("Tin nhắn không còn hiển thị").to_owned(),
     }
 }
 
@@ -1034,7 +1035,7 @@ fn bubble(
             note(move || {
                 message.with(|m| {
                     m.as_ref()
-                        .map(|m| format!("{} {}", chat::who(&conversation, &m.sender_id), m.body))
+                        .map(|m| format!("{} {}", chat::who(&conversation, &m.sender_id), language::event(&m.body)))
                         .unwrap_or_default()
                         .into()
                 })
@@ -1123,7 +1124,7 @@ fn bubble(
                                     },
                                 ))
                                 .child(when(forwarded, move || {
-                                    text("Đã chuyển tiếp").text_sm().italic().opacity(0.8).pb_1().text_color(ui::ink(mine))
+                                    text(tr!("Đã chuyển tiếp")).text_sm().italic().opacity(0.8).pb_1().text_color(ui::ink(mine))
                                 }))
                                 .child(when(
                                     move || quote.with(Option::is_some),
@@ -1191,13 +1192,13 @@ fn bubble(
                             move || {
                                 text(move || {
                                     if shrinking.get() {
-                                        "Đang nén video…"
+                                        tr!("Đang nén video…")
                                     } else if !failed() {
-                                        "Chờ kết nối, sẽ tự gửi lại."
+                                        tr!("Chờ kết nối, sẽ tự gửi lại.")
                                     } else if too_large() {
-                                        "Video dài quá, nén rồi vẫn hơn 25 MB."
+                                        tr!("Video dài quá, nén rồi vẫn hơn 25 MB.")
                                     } else {
-                                        "Chưa gửi được. Chạm để gửi lại."
+                                        tr!("Chưa gửi được. Chạm để gửi lại.")
                                     }
                                 })
                                 .text_xs()
@@ -1221,7 +1222,7 @@ fn bubble(
                 .role(AccessibilityRole::Button)
                 .label(move || {
                     let says = message.with(|m| m.as_ref().map(chat::summary).unwrap_or_default());
-                    SharedString::from(format!("{}: {says}", if is_picked.get() { "Đã chọn" } else { "Chọn" }))
+                    SharedString::from(format!("{}: {says}", if is_picked.get() { tr!("Đã chọn") } else { tr!("Chọn") }))
                 })
                 .on_press(move || picking::toggle(shared.picked, &ids.get_untracked(), shared.notice))
                 .justify_center()
@@ -1282,10 +1283,10 @@ fn foot(
                 return String::new();
             };
             if m.delivery == Delivery::Sending {
-                return "Đang gửi…".to_owned();
+                return tr!("Đang gửi…").to_owned();
             }
             let mut line = ui::hour(&m.created_at);
-            let notes = [(m.edited && !m.recalled, " · Đã sửa"), (m.expires_at.is_some(), " · Tự xóa")];
+            let notes = [(m.edited && !m.recalled, tr!(" · Đã sửa")), (m.expires_at.is_some(), tr!(" · Tự xóa"))];
             line.extend(notes.iter().filter(|(shows, _)| *shows).map(|(_, note)| *note));
             line
         })
@@ -1310,11 +1311,11 @@ fn foot(
             _ => s,
         })
         .child(when(starred, move || {
-            view().label("Đánh dấu sao").child(ui::icon(icons::STAR_FILL, 12.0).text_color(ink))
+            view().label(tr!("Đánh dấu sao")).child(ui::icon(icons::STAR_FILL, 12.0).text_color(ink))
         }))
         .child(text(words).text_size(px(11.0)).text_color(ink))
         .child(when(sent, move || {
-            view().label(move || SharedString::from(if read.get() { "Đã xem" } else { "Đã gửi" })).child(
+            view().label(move || SharedString::from(if read.get() { tr!("Đã xem") } else { tr!("Đã gửi") })).child(
                 ui::changing_icon(move || if read.get() { icons::CHECKS } else { icons::CHECK }, 14.0).text_color(ink),
             )
         }))

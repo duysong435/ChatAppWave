@@ -51,13 +51,13 @@ pub(crate) async fn set(conversation: Option<&str>, minutes: Option<u32>) -> Res
 /// Asks for how long. `None`: the user changed their mind.
 pub(crate) async fn ask() -> Option<Option<u32>> {
     let answer = alert_dialog()
-        .title("Tắt thông báo")
+        .title(tr!("Tắt thông báo"))
         .action_sheet()
-        .action("10", "10 phút")
-        .action("30", "30 phút")
-        .action("60", "1 giờ")
-        .action("ever", "Đến khi tôi bật lại")
-        .cancel("cancel", "Hủy")
+        .action("10", tr!("10 phút"))
+        .action("30", tr!("30 phút"))
+        .action("60", tr!("1 giờ"))
+        .action("ever", tr!("Đến khi tôi bật lại"))
+        .cancel("cancel", tr!("Hủy"))
         .show()
         .await
         .ok()?;
@@ -69,8 +69,8 @@ pub(crate) async fn ask() -> Option<Option<u32>> {
 
 pub(crate) fn label(until: Option<&str>) -> String {
     match until {
-        Some(until) => format!("Đang tắt đến {}", ui::hour(until)),
-        None => "Đang tắt".to_owned(),
+        Some(until) => tr!("Đang tắt đến {0}", ui::hour(until)),
+        None => tr!("Đang tắt").to_owned(),
     }
 }
 

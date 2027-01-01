@@ -12,6 +12,7 @@ use nsh_core::{
 
 use crate::{
     icons, media, nav::{self, Origin}, posts, session,
+    language,
     supabase::posts::{Audience, Picture},
     ui,
 };
@@ -41,7 +42,7 @@ impl Drop for Page {
 /// `editing`: the user's post to change; its pictures stay as they are.
 pub(crate) fn write_post(editing: Option<String>) -> NavPage {
     let old = editing.as_ref().and_then(|id| untracked(|| posts::post(id)));
-    let title = if editing.is_some() { "Sửa bài đăng" } else { "Đăng bài" };
+    let title = if editing.is_some() { tr!("Sửa bài đăng") } else { tr!("Đăng bài") };
     let page = ui::titled_page(title);
     if editing.is_some() && old.is_none() {
         return page;
@@ -90,7 +91,7 @@ pub(crate) fn write_post(editing: Option<String>) -> NavPage {
     page.child(ui::scroll_body(
         view()
             .child(
-                ui::field("Bạn đang nghĩ gì?", words)
+                ui::field(tr!("Bạn đang nghĩ gì?"), words)
                     .multiline(true)
                     .max_length(MAX_LENGTH)
                     .min_h(px(120.0))
@@ -101,29 +102,29 @@ pub(crate) fn write_post(editing: Option<String>) -> NavPage {
                     move || pictures.with(|p| p.len() < MAX_PICTURES) && !busy.get(),
                     move || {
                         let chosen = chosen.clone();
-                        view().items_start().child(ui::text_button("Thêm ảnh", move || {
+                        view().items_start().child(ui::text_button(tr!("Thêm ảnh"), move || {
                             // The button goes once there are enough.
                             here.run(|| spawn(add(pictures, chosen.clone(), error)));
                         }))
                     },
                 ))
             }))
-            .child(has_pictures.then(|| ui::hint("Ảnh của bài giữ nguyên.")))
-            .child(ui::switch_row("Bạn bè xem được", move || friends.get(), move |on| friends.set(on)))
+            .child(has_pictures.then(|| ui::hint(tr!("Ảnh của bài giữ nguyên."))))
+            .child(ui::switch_row(tr!("Bạn bè xem được"), move || friends.get(), move |on| friends.set(on)))
             .child(ui::hint(move || {
                 if friends.get() {
-                    "Mọi bạn bè của bạn thấy, thích và bình luận được bài này."
+                    tr!("Mọi bạn bè của bạn thấy, thích và bình luận được bài này.")
                 } else {
-                    "Chỉ bạn thấy bài này."
+                    tr!("Chỉ bạn thấy bài này.")
                 }
             }))
             .child(ui::error_line(error))
             .child(ui::primary_button(
                 move || match (busy.get(), is_new) {
-                    (true, true) => "Đang đăng…",
-                    (true, _) => "Đang lưu…",
-                    (_, true) => "Đăng",
-                    _ => "Lưu",
+                    (true, true) => tr!("Đang đăng…"),
+                    (true, _) => tr!("Đang lưu…"),
+                    (_, true) => tr!("Đăng"),
+                    _ => tr!("Lưu"),
                 },
                 ready,
                 submit,
@@ -151,7 +152,7 @@ async fn add(pictures: Signal<Vec<Picture>>, chosen: Chosen, error: Signal<Optio
         pictures.update(|pictures| pictures.push(picture));
     }
     if !all {
-        let _ = error.try_set(Some("Có ảnh không dùng được: rỗng, hoặc lớn hơn 25 MB."));
+        let _ = error.try_set(Some(tr!("Có ảnh không dùng được: rỗng, hoặc lớn hơn 25 MB.")));
     }
 }
 
@@ -181,7 +182,7 @@ fn previews(pictures: Signal<Vec<Picture>>, busy: Signal<bool>) -> impl IntoElem
                             pictures.update(|pictures| pictures.retain(|other| other.id != picture.id));
                         })
                         .disabled(move || busy.get())
-                        .accessibility_label("Bỏ ảnh này")
+                        .accessibility_label(language::either("Bỏ ảnh này", "Remove this photo"))
                         .absolute()
                         .right(px(0.0))
                         .top(px(0.0))

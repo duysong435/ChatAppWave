@@ -49,25 +49,25 @@ where
     };
 
     frame(
-        "Xác minh hai bước",
+        tr!("Xác minh hai bước"),
         view()
             .gap_4()
-            .child(ui::hint("Nhập mã 6 số đang hiện trong ứng dụng xác thực của bạn."))
+            .child(ui::hint(tr!("Nhập mã 6 số đang hiện trong ứng dụng xác thực của bạn.")))
             .child(
-                code_field("Mã xác minh", code)
+                code_field(tr!("Mã xác minh"), code)
                     .disabled(move || passed.with(Option::is_some))
                     .return_key_type(ReturnKeyType::Go)
                     .on_submit(move |_: &str| submit()),
             )
             .child(ui::error_line(error))
             .child(ui::primary_button(
-                move || if busy.get() { "Đang xử lý…" } else { "Tiếp tục" },
+                move || if busy.get() { tr!("Đang xử lý…") } else { tr!("Tiếp tục") },
                 move || !busy.get() && code.with(|text| !text.is_empty()),
                 submit,
             ))
             .child(ui::hint(
-                "Mất điện thoại? Nhập mã khôi phục 20 số vào ô trên. Mã này tắt xác minh hai bước; vào được rồi thì bật lại trong tab Tài khoản.",
+                tr!("Mất điện thoại? Nhập mã khôi phục 20 số vào ô trên. Mã này tắt xác minh hai bước; vào được rồi thì bật lại trong tab Tài khoản."),
             ))
-            .child(view().items_center().child(ui::text_button("Quay lại", back))),
+            .child(view().items_center().child(ui::text_button(tr!("Quay lại"), back))),
     )
 }

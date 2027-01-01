@@ -17,8 +17,9 @@ use crate::{
     ui,
 };
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 enum Tab {
+    #[default]
     Chats,
     Feed,
     Friends,
@@ -30,10 +31,10 @@ impl Tab {
 
     fn label(self) -> &'static str {
         match self {
-            Self::Chats => "Trò chuyện",
-            Self::Feed => "Bảng tin",
-            Self::Friends => "Bạn bè",
-            Self::Account => "Tài khoản",
+            Self::Chats => tr!("Trò chuyện"),
+            Self::Feed => tr!("Bảng tin"),
+            Self::Friends => tr!("Bạn bè"),
+            Self::Account => tr!("Tài khoản"),
         }
     }
 
@@ -90,8 +91,14 @@ fn unread() -> i64 {
         .sum()
 }
 
+/// Whoever signs in starts there.
+pub(crate) fn first_tab() {
+    global::<Tab>().set(Tab::Chats);
+}
+
 pub(crate) fn home() -> NavPage {
-    let current = signal(Tab::Chats);
+    // Outlasts the page, which another language makes again.
+    let current = global::<Tab>();
     effect(move || {
         if nav::take_friends_asked() {
             select(current, Tab::Friends);
@@ -147,7 +154,7 @@ fn back_to_chats(current: Signal<Tab>) {
 }
 
 fn chat_actions() -> impl IntoElement {
-    ui::title_button(icons::USERS_THREE_FILL, "Tạo nhóm", || nav::push(Route::PickFriends(None)))
+    ui::title_button(icons::USERS_THREE_FILL, tr!("Tạo nhóm"), || nav::push(Route::PickFriends(None)))
 }
 
 fn select(current: Signal<Tab>, tab: Tab) {
@@ -185,7 +192,7 @@ fn bar(current: Signal<Tab>) -> impl IntoElement {
     view().px_4().pt(px(10.0)).pb_safe_area_plus(px(12.0)).child(fade()).child(
         tabs()
             .orientation(Axis::Horizontal)
-            .accessibility_label("Các tab")
+            .accessibility_label(tr!("Các tab"))
             .indicator_style(|s| ui::wave(s.top(px(8.0)).bottom(px(8.0)).rounded(px(24.0))))
             .flex_row()
             .p_2()

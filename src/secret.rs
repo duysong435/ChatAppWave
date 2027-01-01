@@ -199,7 +199,7 @@ pub(crate) fn learn(list: &mut [Conversation]) {
         });
         of.last_body = said.map(|said| match said {
             Some(said) => cards::in_line(&db::summary(&said.body, said.file.as_ref(), None)),
-            None => SHUT.to_owned(),
+            None => tr!(SHUT).to_owned(),
         });
     }
 }
@@ -257,7 +257,7 @@ fn open_row(key: Option<&ChatKey>, row: &mut Row) {
             row.body = said.body;
             row.reply_to = said.reply_to;
         }
-        None => SHUT.clone_into(&mut row.body),
+        None => tr!(SHUT).clone_into(&mut row.body),
     }
 }
 

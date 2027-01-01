@@ -12,6 +12,7 @@ pub(crate) use system::AVAILABLE;
 
 use crate::{
     chat::{self, cards, rows},
+    language,
     session,
     supabase::{
         ApiError,
@@ -39,7 +40,7 @@ pub(crate) async fn save(conversation: &str, so_far: Signal<usize>) -> Result<Op
         }
     }
     let now = Local::now();
-    let mut text = format!("Wave: {title}\nXuất lúc {}, {} tin\n\n", now.format("%H:%M %d/%m/%Y"), rows.len());
+    let mut text = tr!("Wave: {title}\nXuất lúc {0}, {1} tin\n\n", now.format(language::either("%H:%M %d/%m/%Y", "%-d %B %Y, %H:%M")), rows.len(), title);
     for row in rows.iter().rev() {
         text.push_str(&line(conversation, row));
         text.push('\n');
@@ -66,40 +67,40 @@ pub(crate) async fn file(name: &str, bytes: Vec<u8>) -> bool {
 
 fn line(conversation: &str, row: &Row) -> String {
     let at = DateTime::parse_from_rfc3339(&row.created_at)
-        .map(|at| at.with_timezone(&Local).format("%d/%m/%Y %H:%M").to_string())
+        .map(|at| at.with_timezone(&Local).format(language::either("%d/%m/%Y %H:%M", "%Y-%m-%d %H:%M")).to_string())
         .unwrap_or_default();
     let who = match untracked(|| chat::who(conversation, &row.sender_id)) {
         // They left the group, or their account is gone.
-        name if name.is_empty() => "Người dùng Wave".to_owned(),
+        name if name.is_empty() => tr!("Người dùng Wave").to_owned(),
         name => name,
     };
     if row.is_event {
-        return format!("[{at}] {who} {}", row.body);
+        return format!("[{at}] {who} {}", language::event(&row.body));
     }
     let said = said(row);
-    let edited = if row.edited_at.is_some() && row.deleted_at.is_none() { " (đã sửa)" } else { "" };
+    let edited = if row.edited_at.is_some() && row.deleted_at.is_none() { tr!(" (đã sửa)") } else { "" };
     format!("[{at}] {who}: {said}{edited}")
 }
 
 fn said(row: &Row) -> String {
     if row.deleted_at.is_some() {
-        return "(tin đã thu hồi)".to_owned();
+        return tr!("(tin đã thu hồi)").to_owned();
     }
     let what = match &row.attachment {
         _ if row.sticker.is_some() => "[Sticker]".to_owned(),
         None => String::new(),
-        Some(_) if row.once => "[Ảnh xem một lần]".to_owned(),
+        Some(_) if row.once => tr!("[Ảnh xem một lần]").to_owned(),
         Some(file) if file.is_sticker() => "[Sticker]".to_owned(),
         Some(file) => match file.kind {
-            Kind::Image => "[Ảnh]".to_owned(),
-            Kind::Voice => "[Tin thoại]".to_owned(),
-            Kind::File if file.is_round() => "[Video tròn]".to_owned(),
+            Kind::Image => tr!("[Ảnh]").to_owned(),
+            Kind::Voice => tr!("[Tin thoại]").to_owned(),
+            Kind::File if file.is_round() => tr!("[Video tròn]").to_owned(),
             Kind::File if file.is_video() => "[Video]".to_owned(),
             Kind::File => format!("[File: {}]", file.name),
         },
     };
     let words = if row.poll.is_some() {
-        format!("[Bình chọn] {}", row.body.replace('\n', " / "))
+        tr!("[Bình chọn] {0}", row.body.replace('\n', " / "))
     } else if cards::of(&row.body).is_some() {
         // Its link is what is of use later.
         row.body.replace('\n', " ")

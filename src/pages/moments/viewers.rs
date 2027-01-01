@@ -13,10 +13,10 @@ pub(crate) fn viewers(id: String) -> NavPage {
         let _ = found.try_set(Some(who));
         Ok(())
     });
-    ui::titled_page("Ai đã xem").child(ui::scroll_body(view().child(ui::error_line(error)).child(dynamic(move || {
+    ui::titled_page(tr!("Ai đã xem")).child(ui::scroll_body(view().child(ui::error_line(error)).child(dynamic(move || {
         match found.get() {
-            None => ui::hint(if busy.get() { "Đang tải…" } else { "" }).into_element(),
-            Some(who) if who.is_empty() => ui::hint("Chưa ai xem.").into_element(),
+            None => ui::hint(if busy.get() { tr!("Đang tải…") } else { "" }).into_element(),
+            Some(who) if who.is_empty() => ui::hint(tr!("Chưa ai xem.")).into_element(),
             Some(who) => view().children(who.into_iter().map(row).collect::<Vec<_>>()).into_element(),
         }
     }))))

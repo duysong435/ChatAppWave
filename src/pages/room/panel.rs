@@ -11,6 +11,7 @@ use crate::{
         words::{self, EVERYONE},
     },
     icons, media,
+    language,
     nav::{self, Route},
     pages::{chats::plain, quick::row},
     quick,
@@ -46,7 +47,7 @@ pub(super) fn people(conversation: SharedString, draft: Signal<String>) -> impl 
         };
         let people = chat::nameable(&conversation);
         // Everybody is more than one.
-        let everyone = (people.len() > 1).then(|| (String::new(), EVERYONE.to_owned()));
+        let everyone = (people.len() > 1).then(|| (String::new(), language::either(EVERYONE[0], EVERYONE[1]).to_owned()));
         let fits = |name: &str| {
             let name = plain(name);
             name.starts_with(&begun) || name.contains(&format!(" {begun}"))
@@ -66,7 +67,7 @@ pub(super) fn people(conversation: SharedString, draft: Signal<String>) -> impl 
                         let (user, name) = person.get_untracked();
                         let (shown, chosen) = (name.clone(), name.clone());
                         button()
-                            .accessibility_label(format!("Nhắc {name}"))
+                            .accessibility_label(tr!("Nhắc {name}", name))
                             .flex_row()
                             .items_center()
                             .gap_3()
@@ -114,7 +115,7 @@ pub(super) fn quick(draft: Signal<String>) -> impl IntoElement {
     });
     view()
         .child(when(none, || {
-            super::strip(view()).px_2().child(ui::text_button("Tạo tin nhắn nhanh", || nav::push(Route::QuickMessage(None))))
+            super::strip(view()).px_2().child(ui::text_button(tr!("Tạo tin nhắn nhanh"), || nav::push(Route::QuickMessage(None))))
         }))
         .child(when(
             move || fitting.with(|fitting| !fitting.is_empty()),
@@ -158,7 +159,7 @@ pub(super) fn emoji(
                 .pt_3()
                 // The server would know which sticker it is.
                 .child(when(move || !is_secret.get(), move || {
-                    view().flex_row().gap_2().child(choice("Của tôi", Tab::Own)).child(choice("Sticker", Tab::Stickers))
+                    view().flex_row().gap_2().child(choice(tr!("Của tôi"), Tab::Own)).child(choice("Sticker", Tab::Stickers))
                 }))
                 .child(choice("Emoji", Tab::Emoji)),
         )
@@ -184,7 +185,7 @@ fn own_pictures(error: Signal<Option<&'static str>>, send: impl Fn(&str) + Clone
     };
     load();
     let add = button()
-        .accessibility_label("Tạo sticker")
+        .accessibility_label(tr!("Tạo sticker"))
         .on_press(|| nav::push(Route::NewSticker))
         .p(px(6.0))
         .active(|s| s.opacity(0.5))
@@ -199,10 +200,10 @@ fn own_pictures(error: Signal<Option<&'static str>>, send: impl Fn(&str) + Clone
         );
     let none = move || own::all().is_none_or(|own| own.is_empty());
     let state = move || match own::all() {
-        None if failed.get() => "Không tải được sticker của bạn.",
-        None => "Đang tải…",
-        Some(own) if own.is_empty() => "Chạm dấu cộng để tạo sticker từ ảnh của bạn.",
-        Some(_) => "Nhấn giữ sticker để xóa.",
+        None if failed.get() => tr!("Không tải được sticker của bạn."),
+        None => tr!("Đang tải…"),
+        Some(own) if own.is_empty() => tr!("Chạm dấu cộng để tạo sticker từ ảnh của bạn."),
+        Some(_) => tr!("Nhấn giữ sticker để xóa."),
     };
     scroll().h(px(HEIGHT)).keyboard_taps(KeyboardTaps::Handled).child(
         view()
@@ -217,7 +218,7 @@ fn own_pictures(error: Signal<Option<&'static str>>, send: impl Fn(&str) + Clone
             .child(view().px_4().pt_1().child(ui::hint(state)))
             .child(when(
                 move || none() && failed.get(),
-                move || view().items_start().px_2().child(ui::text_button("Thử lại", load)),
+                move || view().items_start().px_2().child(ui::text_button(tr!("Thử lại"), load)),
             )),
     )
 }
@@ -231,7 +232,7 @@ fn own_picture(id: String, error: Signal<Option<&'static str>>, send: impl Fn(&s
     // A button knows no long press.
     view()
         .role(AccessibilityRole::Button)
-        .label("Sticker của tôi")
+        .label(tr!("Sticker của tôi"))
         .p(px(6.0))
         .active(|s| s.opacity(0.5))
         .on_press(move || {
@@ -246,7 +247,7 @@ fn own_picture(id: String, error: Signal<Option<&'static str>>, send: impl Fn(&s
             haptic(Haptic::Impact(HapticImpact::Medium));
             let id = removed.clone();
             spawn(async move {
-                if ui::confirm("Xóa sticker này? Tin nhắn đã gửi vẫn giữ sticker.", "Xóa").await
+                if ui::confirm(tr!("Xóa sticker này? Tin nhắn đã gửi vẫn giữ sticker."), tr!("Xóa")).await
                     && let Err(problem) = own::remove(&id).await
                 {
                     let _ = error.try_set(Some(problem.message()));

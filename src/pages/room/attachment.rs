@@ -69,16 +69,16 @@ pub(in crate::pages) fn press(attachment: &Attachment, from: &Origin, error: Sig
 
 /// Saves a file of a secret chat: no other app could open it where it is.
 async fn take_out(file: &Attachment) -> Result<(), ApiError> {
-    let question = format!("Lưu {} vào mục Tải xuống? Ở đó file không còn được mã hóa.", file.name);
-    if !ui::confirm(&question, "Lưu").await {
+    let question = tr!("Lưu {0} vào mục Tải xuống? Ở đó file không còn được mã hóa.", file.name);
+    if !ui::confirm(&question, tr!("Lưu")).await {
         return Ok(());
     }
     let (title, told) = if export::file(&file.name, media::bytes(file).await?).await {
-        ("Đã lưu vào Tải xuống", file.name.clone())
+        (tr!("Đã lưu vào Tải xuống"), file.name.clone())
     } else {
-        ("Máy này không lưu được", "Cần Android 10 trở lên và còn chỗ trống.".to_owned())
+        (tr!("Máy này không lưu được"), tr!("Cần Android 10 trở lên và còn chỗ trống.").to_owned())
     };
-    let _ = alert_dialog().title(title).description(told).action("ok", "Đóng").show().await;
+    let _ = alert_dialog().title(title).description(told).action("ok", tr!("Đóng")).show().await;
     Ok(())
 }
 
@@ -106,7 +106,7 @@ fn picture(attachment: Attachment) -> impl IntoElement {
         .items_center()
         .justify_center()
         .bg(move || theme().accent)
-        .label("Ảnh")
+        .label(tr!("Ảnh"))
         .child(
             when(
                 move || file.with(|file| matches!(file, File::Here(_))),
@@ -122,8 +122,8 @@ fn picture(attachment: Attachment) -> impl IntoElement {
             )
             .otherwise(move || {
                 ui::hint(move || match file.get() {
-                    File::Failed => "Không tải được. Chạm để thử lại.",
-                    _ => "Đang tải ảnh…",
+                    File::Failed => tr!("Không tải được. Chạm để thử lại."),
+                    _ => tr!("Đang tải ảnh…"),
                 })
             }),
         )
@@ -151,8 +151,8 @@ fn sticker(attachment: Attachment) -> impl IntoElement {
             )
             .otherwise(move || {
                 ui::hint(move || match file.get() {
-                    File::Failed => "Không tải được. Chạm để thử lại.",
-                    _ => "Đang tải…",
+                    File::Failed => tr!("Không tải được. Chạm để thử lại."),
+                    _ => tr!("Đang tải…"),
                 })
             }),
         )
@@ -221,9 +221,9 @@ fn tile(
     let state = computed(move || {
         let delivery = message.with(|m| m.as_ref().map(|m| m.delivery));
         match (delivery, file.with(|file| matches!(file, File::Failed))) {
-            (Some(Delivery::Failed), _) => "Gửi lại",
-            (Some(Delivery::Sending | Delivery::Waiting), _) => "Đang gửi…",
-            (_, true) => "Tải lại",
+            (Some(Delivery::Failed), _) => tr!("Gửi lại"),
+            (Some(Delivery::Sending | Delivery::Waiting), _) => tr!("Đang gửi…"),
+            (_, true) => tr!("Tải lại"),
             _ => "",
         }
     });
@@ -237,7 +237,7 @@ fn tile(
         .items_center()
         .justify_center()
         .bg(move || theme().accent)
-        .label("Ảnh")
+        .label(tr!("Ảnh"))
         .on_press(move || match message.get_untracked() {
             Some(message) if message.delivery == Delivery::Failed => chat::retry(&conversation, &message.id),
             Some(message) => {
@@ -305,8 +305,8 @@ fn video(attachment: Attachment) -> impl IntoElement {
     let length = ui::clock(attachment.duration.unwrap_or(0.0));
     let about = move || match file.get() {
         File::Here(_) => length.clone(),
-        File::Failed => "Không tải được".to_owned(),
-        File::Loading if media::asked(&attachment) => format!("{length} · Đang tải…"),
+        File::Failed => tr!("Không tải được").to_owned(),
+        File::Loading if media::asked(&attachment) => tr!("{length} · Đang tải…", length),
         File::Loading => format!("{length} · {}", bytes(attachment.size)),
     };
     let white = rgb(0x00ff_ffff);
@@ -397,11 +397,11 @@ fn round(attachment: Attachment) -> impl IntoElement {
     let shows = computed(move || now.get().is_some() && !broken.get() && file.with(|file| matches!(file, File::Here(_))));
     let length = ui::clock(attachment.duration.unwrap_or(0.0));
     let about = move || match file.get() {
-        _ if broken.get() => "Máy này không phát được".to_owned(),
+        _ if broken.get() => tr!("Máy này không phát được").to_owned(),
         File::Here(_) if shows.get() => format!("{} / {length}", ui::clock(at.get())),
         File::Here(_) => length.clone(),
-        File::Failed => "Không tải được".to_owned(),
-        File::Loading if media::asked(&attachment) => format!("{length} · Đang tải…"),
+        File::Failed => tr!("Không tải được").to_owned(),
+        File::Loading if media::asked(&attachment) => tr!("{length} · Đang tải…", length),
         File::Loading => format!("{length} · {}", bytes(attachment.size)),
     };
     let white = rgb(0x00ff_ffff);
@@ -412,7 +412,7 @@ fn round(attachment: Attachment) -> impl IntoElement {
         .items_center()
         .justify_center()
         .bg(rgb(0x001f_2937))
-        .label("Video tròn")
+        .label(tr!("Video tròn"))
         .child(when(
             move || poster.with(Option::is_some),
             move || {
@@ -497,9 +497,9 @@ fn voice(attachment: &Attachment, mine: Memo<bool>, look: Memo<Look>) -> impl In
     };
     let (attachment, playing) = (attachment.clone(), id.clone());
     let words = move || match (media::file(&attachment), media::played(&id)) {
-        (File::Failed, _) => "Không tải được. Chạm để thử lại.".to_owned(),
-        (File::Loading, _) => format!("{length} · Đang tải…"),
-        (_, None) => format!("Tin thoại {length}"),
+        (File::Failed, _) => tr!("Không tải được. Chạm để thử lại.").to_owned(),
+        (File::Loading, _) => tr!("{length} · Đang tải…", length),
+        (_, None) => tr!("Tin thoại {length}", length),
         (_, Some(now)) => format!("{} / {length}", ui::clock(now.position.as_secs_f64())),
     };
     view()
@@ -512,7 +512,7 @@ fn voice(attachment: &Attachment, mine: Memo<bool>, look: Memo<Look>) -> impl In
             let ink = ui::ink(mine);
             button()
                 .on_press(media::next_speed)
-                .accessibility_label("Tốc độ phát")
+                .accessibility_label(tr!("Tốc độ phát"))
                 .h(px(30.0))
                 .min_w(px(44.0))
                 .items_center()
@@ -541,9 +541,9 @@ pub(super) fn once(message: Memo<Option<Message>>, mine: Memo<bool>, look: Memo<
         media::discard(file.message_id());
     }
     let state = move || match (opened.get(), mine.get()) {
-        (true, _) => "Đã xem",
-        (false, true) => "Chưa xem",
-        (false, false) => "Chạm để xem",
+        (true, _) => tr!("Đã xem"),
+        (false, true) => tr!("Chưa xem"),
+        (false, false) => tr!("Chạm để xem"),
     };
     view()
         .flex_row()
@@ -553,7 +553,7 @@ pub(super) fn once(message: Memo<Option<Message>>, mine: Memo<bool>, look: Memo<
         .child(
             view()
                 .flex_shrink(1.0)
-                .child(line("Ảnh xem một lần".to_owned(), mine))
+                .child(line(tr!("Ảnh xem một lần").to_owned(), mine))
                 .child(text(state).text_sm().opacity(0.75).text_color(ink(mine))),
         )
 }
@@ -568,7 +568,7 @@ fn file(attachment: &Attachment, mine: Memo<bool>, look: Memo<Look>) -> impl Int
             view()
                 .flex_shrink(1.0)
                 .child(line(attachment.name.clone(), mine).number_of_lines(2))
-                .child(line(format!("{} · Chạm để tải", bytes(attachment.size)), mine).text_sm().opacity(0.75)),
+                .child(line(tr!("{0} · Chạm để tải", bytes(attachment.size)), mine).text_sm().opacity(0.75)),
         )
 }
 

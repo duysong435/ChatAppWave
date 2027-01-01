@@ -7,6 +7,7 @@ use nsh_core::{element::NavPage, prelude::*};
 
 use crate::{
     chat, icons,
+    language,
     nav,
     supabase::db::Scheduled,
     ui,
@@ -24,6 +25,8 @@ const REPEATS: [(Option<&str>, &str); 5] = [
     (Some("month"), "Hằng tháng"),
     (Some("year"), "Hằng năm"),
 ];
+
+const WEEKDAYS: [&str; 7] = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
 
 /// A moment as the page's controls have it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -51,25 +54,32 @@ impl Moment {
     }
 
     fn label(self, today: NaiveDate) -> String {
-        format!("{:02}:{:02}, {}", self.hour, self.minute, day_label(self.day, today).to_lowercase())
+        format!("{:02}:{:02}, {}", self.hour, self.minute, in_words(self.day, today))
     }
 }
 
 /// "Hôm nay", "Ngày mai", "T4 31/12".
 fn day_label(day: NaiveDate, today: NaiveDate) -> String {
     match (day - today).num_days() {
-        0 => "Hôm nay".to_owned(),
-        1 => "Ngày mai".to_owned(),
+        0 => tr!("Hôm nay").to_owned(),
+        1 => tr!("Ngày mai").to_owned(),
         _ => {
-            let name = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"][day.weekday().num_days_from_sunday() as usize];
-            format!("{name} {}", day.format("%d/%m"))
+            let name = WEEKDAYS[day.weekday().num_days_from_sunday() as usize];
+            format!("{} {}", tr!(name), day.format(language::either("%d/%m", "%-d %b")))
         }
     }
 }
 
+/// As [`day_label`], in the middle of a sentence: days and months are names in
+/// English.
+fn in_words(day: NaiveDate, today: NaiveDate) -> String {
+    let label = day_label(day, today);
+    if language::is_english() && (day - today).num_days() > 1 { label } else { label.to_lowercase() }
+}
+
 pub(crate) fn schedule(conversation: String, begun: Option<String>) -> NavPage {
     let reminds = untracked(|| chat::conversation(&conversation)).is_some_and(|c| c.is_saved);
-    let title = if reminds { "Nhắc hẹn" } else { "Hẹn giờ gửi" };
+    let title = if reminds { tr!("Nhắc hẹn") } else { tr!("Hẹn giờ gửi") };
     let id = SharedString::from(conversation);
     let now = Local::now();
     let today = now.date_naive();
@@ -87,7 +97,7 @@ pub(crate) fn schedule(conversation: String, begun: Option<String>) -> NavPage {
         move || {
             dismiss_keyboard();
             let Some(at) = moment.get_untracked().time().filter(|at| *at > Utc::now()) else {
-                error.set(Some("Giờ này đã qua. Chọn giờ khác."));
+                error.set(Some(tr!("Giờ này đã qua. Chọn giờ khác.")));
                 return;
             };
             let id = id.clone();
@@ -116,9 +126,9 @@ pub(crate) fn schedule(conversation: String, begun: Option<String>) -> NavPage {
         .flex_row()
         .flex_wrap()
         .gap_2()
-        .child(preset("Sau 1 giờ", Moment::from(now + TimeDelta::hours(1))))
-        .child((now.hour() < 20).then(|| preset("Tối nay 20:00", Moment::at(today, 20))))
-        .child(preset("Sáng mai 8:00", Moment::at(tomorrow, 8)));
+        .child(preset(tr!("Sau 1 giờ"), Moment::from(now + TimeDelta::hours(1))))
+        .child((now.hour() < 20).then(|| preset(tr!("Tối nay 20:00"), Moment::at(today, 20))))
+        .child(preset(tr!("Sáng mai 8:00"), Moment::at(tomorrow, 8)));
     let days = (0..DAYS).map(|after| {
         let day = today + Days::new(after);
         ui::chip(
@@ -128,17 +138,17 @@ pub(crate) fn schedule(conversation: String, begun: Option<String>) -> NavPage {
         )
     });
     let often = REPEATS.map(|(how, label)| {
-        ui::chip(label, move || repeats.get() == how, move || repeats.set(how))
+        ui::chip(tr!(label), move || repeats.get() == how, move || repeats.set(how))
     });
     ui::titled_page(title).child(ui::scroll_body(
         view()
             .child(
-                ui::field(if reminds { "Nhắc tôi về…" } else { "Nội dung tin nhắn" }, words)
+                ui::field(if reminds { tr!("Nhắc tôi về…") } else { tr!("Nội dung tin nhắn") }, words)
                     .multiline(true)
                     .max_length(4000_u32)
                     .max_h(px(160.0)),
             )
-            .child(ui::section("Lúc nào"))
+            .child(ui::section(tr!("Lúc nào")))
             .child(presets)
             .child(
                 scroll()
@@ -152,28 +162,28 @@ pub(crate) fn schedule(conversation: String, begun: Option<String>) -> NavPage {
                     .justify_center()
                     .items_center()
                     .gap_4()
-                    .child(stepper("giờ", move || moment.with(|m| m.hour), move |up| {
+                    .child(stepper(tr!("giờ"), move || moment.with(|m| m.hour), move |up| {
                         moment.update(|m| m.hour = turned(m.hour, 1, 24, up));
                     }))
                     .child(text(":").text_size(px(28.0)).text_color(move || theme().foreground))
-                    .child(stepper("phút", move || moment.with(|m| m.minute), move |up| {
+                    .child(stepper(tr!("phút"), move || moment.with(|m| m.minute), move |up| {
                         moment.update(|m| m.minute = turned(m.minute, STEP, 60, up));
                     })),
             )
-            .child(ui::section("Lặp lại"))
+            .child(ui::section(tr!("Lặp lại")))
             .child(view().flex_row().flex_wrap().gap_2().children(often))
             .child(ui::error_line(error))
             .child(ui::primary_button(
                 move || {
                     let when = moment.get().label(today);
-                    if reminds { format!("Nhắc lúc {when}") } else { format!("Gửi lúc {when}") }
+                    if reminds { tr!("Nhắc lúc {when}", when) } else { tr!("Gửi lúc {when}", when) }
                 },
                 move || !busy.get() && words.with(|words| !words.trim().is_empty()),
                 submit,
             ))
             .child(when(
                 move || waiting.with(|waiting| !waiting.is_empty()),
-                move || ui::section(move || format!("Đang chờ ({})", waiting.with(Vec::len))),
+                move || ui::section(move || tr!("Đang chờ ({0})", waiting.with(Vec::len))),
             ))
             .child(each(
                 move || waiting.get(),
@@ -209,7 +219,7 @@ fn stepper(
         .flex_row()
         .items_center()
         .gap_2()
-        .child(round(icons::MINUS, format!("Bớt {of}"), false))
+        .child(round(icons::MINUS, tr!("Bớt {of}", of), false))
         .child(
             text(move || format!("{:02}", value()))
                 .w(px(44.0))
@@ -217,7 +227,7 @@ fn stepper(
                 .text_size(px(28.0))
                 .text_color(move || theme().foreground),
         )
-        .child(round(icons::PLUS, format!("Thêm {of}"), true))
+        .child(round(icons::PLUS, tr!("Thêm {of}", of), true))
 }
 
 fn waiting_row(
@@ -228,10 +238,10 @@ fn waiting_row(
     error: Signal<Option<&'static str>>,
 ) -> impl IntoElement {
     let when = if one.failed {
-        "Không gửi được. Có thể bạn không còn quyền nhắn ở đây.".to_owned()
+        tr!("Không gửi được. Có thể bạn không còn quyền nhắn ở đây.").to_owned()
     } else {
         let often = REPEATS.iter().find(|(how, _)| how.is_some() && one.repeats.as_deref() == *how);
-        untracked(|| at_label(&one.send_at)) + &often.map(|(_, label)| format!(" · {label}")).unwrap_or_default()
+        untracked(|| at_label(&one.send_at)) + &often.map(|(_, label)| format!(" · {}", tr!(*label))).unwrap_or_default()
     };
     // Sent now, one that repeats would be gone afterwards.
     let once = one.repeats.is_none();
@@ -267,8 +277,8 @@ fn waiting_row(
                 .items_center()
                 .gap_2()
                 .child(ui::hint(when).flex_1())
-                .child((!reminds && once).then(|| ui::text_button("Gửi ngay", send)))
-                .child(ui::text_button("Hủy", cancel)),
+                .child((!reminds && once).then(|| ui::text_button(tr!("Gửi ngay"), send)))
+                .child(ui::text_button(tr!("Hủy"), cancel)),
         )
 }
 
@@ -278,7 +288,7 @@ fn at_label(timestamp: &str) -> String {
         |_| String::new(),
         |at| {
             let at = at.with_timezone(&Local);
-            let day = day_label(at.date_naive(), Local::now().date_naive()).to_lowercase();
+            let day = in_words(at.date_naive(), Local::now().date_naive());
             format!("{}, {day}", at.format("%H:%M"))
         },
     )

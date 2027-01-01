@@ -85,7 +85,7 @@ impl Tray {
         });
         spawn(async move {
             if all.recv().await == Ok(false) {
-                let _ = error.try_set(Some("Có ảnh hoặc video không gửi được: không đọc được, hoặc quá lớn (video đến 100 MB, ảnh GIF đến 25 MB)."));
+                let _ = error.try_set(Some(tr!("Có ảnh hoặc video không gửi được: không đọc được, hoặc quá lớn (video đến 100 MB, ảnh GIF đến 25 MB).")));
             }
         });
     }
@@ -109,7 +109,7 @@ fn change(conversation: SharedString, Composer { tray, error, .. }: Composer) {
         let _ = tray.copying.try_set(false);
         let Some(copied) = copied else {
             media::discard(&id);
-            let _ = error.try_set(Some("Không đọc được ảnh này."));
+            let _ = error.try_set(Some(tr!("Không đọc được ảnh này.")));
             return;
         };
         let picture = media::describe(&conversation, &id, Kind::Image, &item.name, &copied.mime, media::size(&id));
@@ -138,7 +138,7 @@ fn send_changed(conversation: SharedString, Composer { reply, error, tray, .. }:
             tray.open.set(false);
             reply.set(None);
             if !sent {
-                error.set(Some("Không gửi được ảnh. Có thể máy hết chỗ trống."));
+                error.set(Some(tr!("Không gửi được ảnh. Có thể máy hết chỗ trống.")));
             }
         });
     });
@@ -245,7 +245,7 @@ pub(super) fn tray(conversation: SharedString, state: Composer) -> impl IntoElem
 
     let handle = button()
         .on_press(change)
-        .accessibility_label(move || Some(if up.get() { "Thu nhỏ khay ảnh" } else { "Mở rộng khay ảnh" }.into()))
+        .accessibility_label(move || Some(if up.get() { tr!("Thu nhỏ khay ảnh") } else { tr!("Mở rộng khay ảnh") }.into()))
         .items_center()
         .pt(px(8.0))
         .pb(px(6.0))
@@ -324,16 +324,16 @@ fn others(conversation: SharedString, state: Composer) -> impl IntoElement {
                 state.rounding.set(true);
             });
         });
-        row = row.child(choice(icons::USER_FOCUS_FILL, "Video tròn", start));
+        row = row.child(choice(icons::USER_FOCUS_FILL, tr!("Video tròn"), start));
     }
     if nearby::AVAILABLE {
-        row = row.child(choice(icons::MAP_PIN_FILL, "Vị trí", page(Route::SendPlace)));
+        row = row.child(choice(icons::MAP_PIN_FILL, tr!("Vị trí"), page(Route::SendPlace)));
     }
-    row = row.child(choice(icons::IDENTIFICATION_CARD_FILL, "Danh thiếp", page(Route::SendPerson)));
+    row = row.child(choice(icons::IDENTIFICATION_CARD_FILL, tr!("Danh thiếp"), page(Route::SendPerson)));
     if state.is_group.get_untracked() {
-        row = row.child(choice(icons::CHECK_CIRCLE_FILL, "Bình chọn", page(Route::NewPoll)));
+        row = row.child(choice(icons::CHECK_CIRCLE_FILL, tr!("Bình chọn"), page(Route::NewPoll)));
     }
-    let later = if saved { "Nhắc hẹn" } else { "Hẹn giờ gửi" };
+    let later = if saved { tr!("Nhắc hẹn") } else { tr!("Hẹn giờ gửi") };
     // The server would have to know the words.
     if !state.is_secret.get_untracked() {
         row = row.child(choice(icons::CLOCK_COUNTDOWN, later, page(|conversation| Route::Schedule(conversation, None))));
@@ -349,8 +349,8 @@ fn more() -> impl IntoElement {
         .justify_between()
         .pl_4()
         .pr_2()
-        .child(ui::hint("Bạn chỉ cho Wave xem một số ảnh.").flex_shrink(1.0))
-        .child(ui::text_button("Chọn thêm", || drop(spawn(gallery::read(true)))))
+        .child(ui::hint(tr!("Bạn chỉ cho Wave xem một số ảnh.")).flex_shrink(1.0))
+        .child(ui::text_button(tr!("Chọn thêm"), || drop(spawn(gallery::read(true)))))
 }
 
 /// In the place of the pictures the app may not see: the ways to let it, and the
@@ -367,10 +367,10 @@ fn without(conversation: SharedString, state: Composer) -> impl IntoElement {
         .px_6()
         .pt_4()
         .child(when(move || matches!(access(), Access::Refused | Access::ForGood) && gallery::AVAILABLE, || {
-            ui::hint("Cho phép Wave xem ảnh và video trên máy để chọn ngay tại đây.").text_center()
+            ui::hint(tr!("Cho phép Wave xem ảnh và video trên máy để chọn ngay tại đây.")).text_center()
         }))
         .child(when(move || access() == Access::Refused, || {
-            ui::pill_button("Cho phép", true, || drop(spawn(gallery::read(true))))
+            ui::pill_button(tr!("Cho phép"), true, || drop(spawn(gallery::read(true))))
         }))
         .child(when(move || access() == Access::ForGood && gallery::AVAILABLE, settings_button))
         .child(when(move || access() != Access::Unasked || !gallery::AVAILABLE, move || {
@@ -379,10 +379,10 @@ fn without(conversation: SharedString, state: Composer) -> impl IntoElement {
                 .flex_wrap()
                 .justify_center()
                 .gap_2()
-                .child(pick("Chọn ảnh", What::Pictures))
-                .child(pick("Chọn video", What::Videos))
+                .child(pick(tr!("Chọn ảnh"), What::Pictures))
+                .child(pick(tr!("Chọn video"), What::Videos))
                 // Notes to oneself have nobody to see a picture once.
-                .child(when(move || !is_saved.get() && !is_secret.get(), move || pick("Ảnh xem một lần", What::Once)))
+                .child(when(move || !is_saved.get() && !is_secret.get(), move || pick(tr!("Ảnh xem một lần"), What::Once)))
         }))
 }
 
@@ -407,9 +407,9 @@ fn grid(tray: Tray, look: Memo<Look>) -> impl IntoElement {
         .child(when(move || gallery::items().is_some() && count.get() == 0, || {
             view().items_center().p_6().child(ui::hint(|| {
                 if gallery::access() == Access::Picked {
-                    "Chưa có ảnh nào được chọn cho Wave xem."
+                    tr!("Chưa có ảnh nào được chọn cho Wave xem.")
                 } else {
-                    "Không có ảnh hay video nào trên máy."
+                    tr!("Không có ảnh hay video nào trên máy.")
                 }
             }))
         }))
@@ -431,7 +431,7 @@ fn cell(item: Item, side: Memo<f32>, tray: Tray, look: Memo<Look>) -> impl IntoE
     let length = item.seconds.map(ui::clock);
     let name: SharedString = match &length {
         Some(length) => format!("Video {}, {length}", item.name),
-        None => format!("Ảnh {}", item.name),
+        None => tr!("Ảnh {0}", item.name),
     }
     .into();
     let press = move || {
@@ -446,7 +446,7 @@ fn cell(item: Item, side: Memo<f32>, tray: Tray, look: Memo<Look>) -> impl IntoE
     button()
         .on_press(press)
         .accessibility_label(move || {
-            Some(if is_chosen.get() { format!("{name}, đang chọn").into() } else { name.clone() })
+            Some(if is_chosen.get() { tr!("{name}, đang chọn", name).into() } else { name.clone() })
         })
         .size(move || px(side.get()))
         .overflow_hidden()
@@ -506,7 +506,7 @@ fn send_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
     let one = move || tray.chosen.with(|chosen| can_be_once(chosen) && chosen[0].mime != "image/gif");
     let label = move || {
         let count = count.get();
-        if count >= MAX { format!("Gửi {count} (tối đa)") } else { format!("Gửi {count}") }
+        if count >= MAX { tr!("Gửi {count} (tối đa)", count) } else { tr!("Gửi {count}", count) }
     };
     view()
         .flex_row()
@@ -519,7 +519,7 @@ fn send_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
             let conversation = conversation.clone();
             move || {
                 let conversation = conversation.clone();
-                view().rounded(px(24.0)).shadow_md().child(ui::round_button(icons::PENCIL_SIMPLE, "Chỉnh sửa ảnh", move || {
+                view().rounded(px(24.0)).shadow_md().child(ui::round_button(icons::PENCIL_SIMPLE, tr!("Chỉnh sửa ảnh"), move || {
                     change(conversation.clone(), state);
                 }))
             }
@@ -528,7 +528,7 @@ fn send_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
             view()
                 .rounded(px(24.0))
                 .shadow_md()
-                .child(ui::chip("Xem một lần", move || tray.once.get(), move || tray.once.update(|once| *once = !*once)))
+                .child(ui::chip(tr!("Xem một lần"), move || tray.once.get(), move || tray.once.update(|once| *once = !*once)))
         }))
         .child(view().flex_1())
         .child(
@@ -561,11 +561,11 @@ pub(super) fn waiting(tray: Tray) -> impl IntoElement {
             .pr_1()
             .child(
                 view().flex_1().items_start().child(ui::text_button(
-                    move || format!("Đã chọn {} ảnh, video", tray.chosen.with(Vec::len)),
+                    move || tr!("Đã chọn {0} ảnh, video", tray.chosen.with(Vec::len)),
                     move || tray.toggle(),
                 )),
             )
-            .child(ui::icon_button(icons::X, "Bỏ chọn ảnh", move || tray.clear()))
+            .child(ui::icon_button(icons::X, tr!("Bỏ chọn ảnh"), move || tray.clear()))
     })
 }
 

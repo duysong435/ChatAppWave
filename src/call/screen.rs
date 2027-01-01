@@ -19,6 +19,12 @@ use crate::{
 };
 
 const PAGE: &str = include_str!("page.html");
+
+/// [`PAGE`] in the language that shows.
+fn in_words() -> String {
+    PAGE.replace("Camera đang tắt", tr!("Camera đang tắt")).replace("đang kết nối…", tr!("đang kết nối…"))
+}
+
 /// The page's origin: `https`, or it gets no microphone. Nothing is there.
 pub(crate) const ORIGIN: &str = "https://call.chatwave.invalid/";
 /// How long two devices look for each other.
@@ -139,7 +145,7 @@ fn calling(call: Call) -> impl IntoElement {
             spawn(async move {
                 match async { db::answer_call(&session::token().await?, &id).await }.await {
                     Ok(()) => set_phase(&id, Phase::Connecting),
-                    Err(ApiError::Refused { .. }) => finish("Cuộc gọi đã kết thúc."),
+                    Err(ApiError::Refused { .. }) => finish(tr!("Cuộc gọi đã kết thúc.")),
                     Err(error) => finish(error.message()),
                 }
             });
@@ -252,7 +258,7 @@ pub(super) fn layout(
             let says = says.clone();
             let need = if video { Need::CameraAndMicrophone } else { Need::Microphone };
             permit::asking(need);
-            web_view_html(PAGE, Some(ORIGIN))
+            web_view_html(in_words(), Some(ORIGIN))
                 .element_ref(&page)
                 .flex_1()
                 .on_message(move |text: &str| match serde_json::from_str(text) {
@@ -285,8 +291,8 @@ pub(super) fn layout(
                     let hang_up = hang_up.clone();
                     move || {
                         buttons()
-                            .child(round(|| icons::PHONE_DISCONNECT_FILL, "Từ chối", || RED, hang_up.clone()))
-                            .child(round(|| icons::PHONE_FILL, "Nghe", || GREEN, answer.clone()))
+                            .child(round(|| icons::PHONE_DISCONNECT_FILL, tr!("Từ chối"), || RED, hang_up.clone()))
+                            .child(round(|| icons::PHONE_FILL, tr!("Nghe"), || GREEN, answer.clone()))
                     }
                 },
             )
@@ -302,19 +308,19 @@ pub(super) fn layout(
                     .child(round(on_off(mic, icons::MICROPHONE_FILL, icons::MICROPHONE_SLASH_FILL), "Micro", shade(mic), toggle(mic, "mic")))
                     .child(video.then(|| round(on_off(camera, icons::VIDEO_CAMERA_FILL, icons::VIDEO_CAMERA_SLASH_FILL), "Camera", shade(camera), toggle(camera, "camera"))))
                     .child(video.then(|| {
-                        round(|| icons::CAMERA_ROTATE_FILL, "Đổi camera", || 0x0033_4f4c, move || {
+                        round(|| icons::CAMERA_ROTATE_FILL, tr!("Đổi camera"), || 0x0033_4f4c, move || {
                             page.post_message(json!({ "flip": true }).to_string());
                         })
                     }))
                     .child(system::HAS_SPEAKER.then(|| {
                         let lit = move || if speaker.get() { 0x009a_a5a4 } else { 0x0033_4f4c };
-                        round(|| icons::SPEAKER_HIGH_FILL, "Loa ngoài", lit, move || {
+                        round(|| icons::SPEAKER_HIGH_FILL, tr!("Loa ngoài"), lit, move || {
                             chosen.set(true);
                             speaker.update(|on| *on = !*on);
                             spawn(route());
                         })
                     }))
-                    .child(round(|| icons::PHONE_DISCONNECT_FILL, "Kết thúc", || RED, hang_up.clone()))
+                    .child(round(|| icons::PHONE_DISCONNECT_FILL, tr!("Kết thúc"), || RED, hang_up.clone()))
             }),
         )
 }
@@ -341,7 +347,7 @@ async fn follow(
         if phase == Some(Phase::Connecting) {
             if unix_ms() - *connecting_since.get_or_insert_with(unix_ms) > CONNECTING_MS {
                 end(End::Call(id.to_owned()));
-                finish("Không kết nối được hai máy.");
+                finish(tr!("Không kết nối được hai máy."));
                 return;
             }
         } else {
@@ -358,7 +364,7 @@ async fn follow(
             Ok(call) if call.state == "ended" => {
                 // It may have rung out: the server is told, for the missed call.
                 end(End::Call(id.to_owned()));
-                finish(if phase == Some(Phase::Calling) { "Không trả lời." } else { "Cuộc gọi đã kết thúc." });
+                finish(if phase == Some(Phase::Calling) { tr!("Không trả lời.") } else { tr!("Cuộc gọi đã kết thúc.") });
                 return;
             }
             Ok(call) => {
@@ -368,7 +374,7 @@ async fn follow(
                         Some(Phase::Calling) => set_phase(id, Phase::Connecting),
                         // Another device of the user's has it.
                         Some(Phase::Incoming) if !answering.get_untracked() => {
-                            finish("Đã nghe trên máy khác.");
+                            finish(tr!("Đã nghe trên máy khác."));
                             return;
                         }
                         _ => {}
@@ -456,9 +462,9 @@ fn seats(mine: bool) -> (i64, i64) {
 
 pub(super) fn no_media(error: &str) -> &'static str {
     if error == "NotAllowedError" {
-        "Cần quyền micro và camera. Bật trong Cài đặt của máy."
+        tr!("Cần quyền micro và camera. Bật trong Cài đặt của máy.")
     } else {
-        "Không mở được micro hoặc camera."
+        tr!("Không mở được micro hoặc camera.")
     }
 }
 
@@ -518,11 +524,11 @@ pub(super) fn ticking(phase: Memo<Option<Phase>>) -> Signal<f64> {
 fn status(phase: Memo<Option<Phase>>, rings: Signal<bool>, video: bool) -> impl IntoElement {
     let now = ticking(phase);
     light(move || match phase.get() {
-        Some(Phase::Incoming) if video => "Gọi video cho bạn".to_owned(),
-        Some(Phase::Incoming) => "Gọi cho bạn".to_owned(),
-        Some(Phase::Calling) if rings.get() => "Đang đổ chuông…".to_owned(),
-        Some(Phase::Calling) => "Đang gọi…".to_owned(),
-        Some(Phase::Connecting) => "Đang kết nối…".to_owned(),
+        Some(Phase::Incoming) if video => tr!("Gọi video cho bạn").to_owned(),
+        Some(Phase::Incoming) => tr!("Gọi cho bạn").to_owned(),
+        Some(Phase::Calling) if rings.get() => tr!("Đang đổ chuông…").to_owned(),
+        Some(Phase::Calling) => tr!("Đang gọi…").to_owned(),
+        Some(Phase::Connecting) => tr!("Đang kết nối…").to_owned(),
         Some(Phase::Connected(since)) => ui::clock((now.get() - since) / 1000.0),
         Some(Phase::Over(why)) => why.to_owned(),
         None => String::new(),

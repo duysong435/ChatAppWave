@@ -71,13 +71,13 @@ pub(crate) fn write_moment() -> NavPage {
     };
     let shown = move || {
         let said = words.get();
-        if said.trim().is_empty() { "Bạn đang nghĩ gì?".to_owned() } else { said }
+        if said.trim().is_empty() { tr!("Bạn đang nghĩ gì?").to_owned() } else { said }
     };
     let colors = (0..LOOKS.len()).map(move |at| {
         button()
             .accessibility_label(move || {
-                let chosen = if color.get() == at { ", đang chọn" } else { "" };
-                Some(SharedString::from(format!("Màu {}{chosen}", LOOKS[at].label)))
+                let chosen = if color.get() == at { tr!(", đang chọn") } else { "" };
+                Some(SharedString::from(tr!("Màu {0}{chosen}", LOOKS[at].label, chosen)))
             })
             .on_press(move || color.set(at))
             .p(px(3.0))
@@ -88,7 +88,7 @@ pub(crate) fn write_moment() -> NavPage {
             })
             .child(colored(at).size(px(34.0)).rounded(px(17.0)))
     });
-    ui::titled_page("Khoảnh khắc mới").child(ui::scroll_body(
+    ui::titled_page(tr!("Khoảnh khắc mới")).child(ui::scroll_body(
         view()
             .child(dynamic(move || match picture.get() {
                 Some(picture) => preview(&picture).into_element(),
@@ -106,24 +106,24 @@ pub(crate) fn write_moment() -> NavPage {
                 move || picture.with(Option::is_none),
                 move || view().flex_row().flex_wrap().gap_1().children(colors.clone()),
             ))
-            .child(ui::field("Viết gì đó…", words).multiline(true).max_length(MAX_LENGTH).max_h(px(160.0)))
+            .child(ui::field(tr!("Viết gì đó…"), words).multiline(true).max_length(MAX_LENGTH).max_h(px(160.0)))
             .child(
                 view()
                     .flex_row()
                     .gap_3()
                     .child(ui::text_button(
-                        move || if picture.with(Option::is_some) { "Đổi ảnh" } else { "Chọn ảnh" },
+                        move || if picture.with(Option::is_some) { tr!("Đổi ảnh") } else { tr!("Chọn ảnh") },
                         choose,
                     ))
                     .child(when(
                         move || picture.with(Option::is_some) && !busy.get(),
-                        move || ui::text_button("Bỏ ảnh", move || picture.set(None)),
+                        move || ui::text_button(tr!("Bỏ ảnh"), move || picture.set(None)),
                     )),
             )
-            .child(ui::hint("Bạn bè của bạn thấy trong 24 giờ, và bạn biết ai đã xem."))
+            .child(ui::hint(tr!("Bạn bè của bạn thấy trong 24 giờ, và bạn biết ai đã xem.")))
             .child(ui::error_line(error))
             .child(ui::primary_button(
-                move || if busy.get() { "Đang đăng…" } else { "Đăng" },
+                move || if busy.get() { tr!("Đang đăng…") } else { tr!("Đăng") },
                 ready,
                 submit,
             )),
@@ -141,7 +141,7 @@ async fn pick(id: &str) -> Result<Option<Picture>, &'static str> {
     let bytes = file.data.bytes();
     let fits = !bytes.is_empty() && bytes.len() as u64 <= media::MAX_BYTES;
     if file.status != PickedStatus::Read || !fits || !media::keep(id, bytes) {
-        return Err("Ảnh không dùng được: rỗng, hoặc lớn hơn 25 MB.");
+        return Err(tr!("Ảnh không dùng được: rỗng, hoặc lớn hơn 25 MB."));
     }
     let side = |side: DevicePixels| u32::try_from(side.0).unwrap_or(1).clamp(1, 20_000);
     Ok(Some(Picture { id: id.to_owned(), width: side(file.size.width), height: side(file.size.height) }))
@@ -154,6 +154,6 @@ fn preview(picture: &Picture) -> impl IntoElement + use<> {
         _ => String::new(),
     });
     view().h(px(320.0)).rounded(px(20.0)).overflow_hidden().bg(rgb(0x0000_0000)).child(
-        image(move || path.get()).flex_1().object_fit(ResizeMode::Contain).label("Ảnh đã chọn"),
+        image(move || path.get()).flex_1().object_fit(ResizeMode::Contain).label(tr!("Ảnh đã chọn")),
     )
 }

@@ -19,7 +19,7 @@ pub(crate) fn birthday() -> NavPage {
         });
     };
     let months = (1..=12).map(|at| {
-        ui::chip(format!("Tháng {at}"), move || month.get() == Some(at), move || {
+        ui::chip(tr!("Tháng {at}", at), move || month.get() == Some(at), move || {
             batch(|| {
                 month.set(Some(at));
                 if day.get_untracked().is_some_and(|day| day > days_of(at)) {
@@ -28,9 +28,9 @@ pub(crate) fn birthday() -> NavPage {
             });
         })
     });
-    ui::titled_page("Sinh nhật").child(ui::scroll_body(
+    ui::titled_page(tr!("Sinh nhật")).child(ui::scroll_body(
         view()
-            .child(ui::hint("Chỉ bạn bè thấy ngày và tháng. Gần đến ngày, họ được nhắc trong tab Bạn bè."))
+            .child(ui::hint(tr!("Chỉ bạn bè thấy ngày và tháng. Gần đến ngày, họ được nhắc trong tab Bạn bè.")))
             .child(view().flex_row().flex_wrap().gap_2().children(months))
             .child(dynamic(move || match month.get() {
                 Some(month) => view()
@@ -42,11 +42,11 @@ pub(crate) fn birthday() -> NavPage {
             }))
             .child(ui::error_line(error))
             .child(ui::primary_button(
-                "Lưu",
+                tr!("Lưu"),
                 move || !busy.get() && chosen().is_some(),
                 move || store(untracked(chosen)),
             ))
-            .child(known.is_some().then(|| ui::text_button("Gỡ ngày sinh nhật", move || store(None)))),
+            .child(known.is_some().then(|| ui::text_button(tr!("Gỡ ngày sinh nhật"), move || store(None)))),
     ))
 }
 
@@ -63,7 +63,7 @@ fn day_button(at: u32, day: Signal<Option<u32>>) -> impl IntoElement {
     view().w(percentage(1.0 / 7.0)).h(px(46.0)).items_center().justify_center().child(
         button()
             .accessibility_label(move || {
-                Some(SharedString::from(format!("Ngày {at}{}", if chosen() { ", đang chọn" } else { "" })))
+                Some(SharedString::from(tr!("Ngày {at}{0}", if chosen() { tr!(", đang chọn") } else { "" }, at)))
             })
             .on_press(move || day.set(Some(at)))
             .size(px(42.0))
@@ -90,7 +90,7 @@ pub(super) fn soon(open_chat: impl Fn(&str) + Copy + 'static) -> impl IntoElemen
     when(
         || !birthdays::soon().is_empty(),
         move || {
-            view().gap_3().child(ui::section("Sinh nhật")).child(ui::card().child(each(
+            view().gap_3().child(ui::section(tr!("Sinh nhật"))).child(ui::card().child(each(
                 birthdays::soon,
                 Clone::clone,
                 move |one, _| {
@@ -107,9 +107,9 @@ fn row(user: String, left: i64, open_chat: impl Fn(&str) + 'static) -> impl Into
     let name = move || chat::name_of(&named);
     let shown = name.clone();
     let when = match left {
-        0 => "Hôm nay. Nhắn một lời chúc!".to_owned(),
-        1 => "Ngày mai".to_owned(),
-        left => format!("Còn {left} ngày"),
+        0 => tr!("Hôm nay. Nhắn một lời chúc!").to_owned(),
+        1 => tr!("Ngày mai").to_owned(),
+        left => tr!("Còn {left} ngày", left),
     };
     button()
         .on_press(move || open_chat(&user))

@@ -88,10 +88,10 @@ enum Look {
 impl Look {
     fn name(self) -> &'static str {
         match self {
-            Self::Shadow => "Bóng",
-            Self::Outline => "Viền",
-            Self::Plate => "Nền",
-            Self::Plain => "Trơn",
+            Self::Shadow => tr!("Bóng"),
+            Self::Outline => tr!("Viền"),
+            Self::Plate => tr!("Nền"),
+            Self::Plain => tr!("Trơn"),
         }
     }
 
@@ -301,7 +301,7 @@ impl Editor {
                         self.tool.set(None);
                         self.add(Step::Words(Pixels(Arc::new(words.into_rgba8()))));
                     }
-                    None => self.notice.set(Some("Máy này không viết được chữ lên ảnh.")),
+                    None => self.notice.set(Some(tr!("Máy này không viết được chữ lên ảnh."))),
                 }
             });
         });
@@ -429,7 +429,7 @@ pub(crate) fn edit_picture(attachment: Attachment, goes: Goes) -> NavPage {
             nav::pop();
         } else {
             spawn(async {
-                if ui::confirm("Bỏ các chỉnh sửa? Ảnh gốc vẫn còn.", "Bỏ").await {
+                if ui::confirm(tr!("Bỏ các chỉnh sửa? Ảnh gốc vẫn còn."), tr!("Bỏ")).await {
                     nav::pop();
                 }
             });
@@ -468,7 +468,7 @@ fn top(editor: Editor, this: Route, leave: impl Fn() + Copy + 'static) -> impl I
         return view();
     };
     let idle = move || editor.tool.get().is_none() && editor.changed();
-    let label = if goes == Goes::Snap { "Xong" } else { "Gửi" };
+    let label = if goes == Goes::Snap { tr!("Xong") } else { tr!("Gửi") };
     let may_send = {
         let to = match &goes {
             Goes::To(id) | Goes::Tray(id) => Some(SharedString::from(id.clone())),
@@ -481,7 +481,7 @@ fn top(editor: Editor, this: Route, leave: impl Fn() + Copy + 'static) -> impl I
         ui::attempt(editor.working, editor.notice, async move {
             let Changed { bytes, .. } = editor.result().await.ok_or(ApiError::Unexpected)?;
             let saved = export::picture(bytes).await;
-            let _ = editor.notice.try_set(Some(if saved { SAVED } else { NOT_SAVED }));
+            let _ = editor.notice.try_set(Some(tr!(if saved { SAVED } else { NOT_SAVED })));
             Ok(())
         });
     };
@@ -512,15 +512,15 @@ fn top(editor: Editor, this: Route, leave: impl Fn() + Copy + 'static) -> impl I
                 .flex_row()
                 .items_center()
                 .px_1()
-                .child(tool(icons::X, "Đóng", leave))
+                .child(tool(icons::X, tr!("Đóng"), leave))
                 .child(view().flex_1())
                 .child(when(
                     move || editor.changed() && matches!(editor.tool.get(), None | Some(Tool::Draw)),
-                    move || tool(icons::ARROW_U_UP_LEFT, "Hoàn tác", move || editor.undo()),
+                    move || tool(icons::ARROW_U_UP_LEFT, tr!("Hoàn tác"), move || editor.undo()),
                 ))
                 .child(when(
                     move || export::AVAILABLE && idle(),
-                    move || tool(icons::DOWNLOAD_SIMPLE, "Lưu ảnh về máy", save),
+                    move || tool(icons::DOWNLOAD_SIMPLE, tr!("Lưu ảnh về máy"), save),
                 ))
                 .child(when(
                     move || may_send.get() && idle(),
@@ -569,7 +569,7 @@ fn stage(editor: Editor) -> impl IntoElement {
         ))
         .child(when(
             move || editor.whole.with(Option::is_none),
-            move || said(move || if editor.broken.get() { "Không đọc được ảnh này." } else { "Đang mở ảnh…" }),
+            move || said(move || if editor.broken.get() { tr!("Không đọc được ảnh này.") } else { tr!("Đang mở ảnh…") }),
         ))
 }
 
@@ -620,10 +620,10 @@ fn surface(editor: Editor, sides: Memo<(f32, f32)>) -> impl IntoElement {
         .inset_0()
         .label(move || {
             SharedString::from(match editor.tool.get() {
-                None => "Ảnh đang sửa",
-                Some(Tool::Cut) => "Khung cắt",
-                Some(Tool::Draw) => "Vẽ lên ảnh",
-                Some(Tool::Write) => "Chỗ của chữ",
+                None => tr!("Ảnh đang sửa"),
+                Some(Tool::Cut) => tr!("Khung cắt"),
+                Some(Tool::Draw) => tr!("Vẽ lên ảnh"),
+                Some(Tool::Write) => tr!("Chỗ của chữ"),
             })
         })
         .on_touch(pinch)
@@ -748,11 +748,11 @@ fn tools(editor: Editor) -> View {
     };
     view()
         .flex_row()
-        .child(one(icons::CROP, "Cắt", Box::new(move || editor.take(Tool::Cut))))
-        .child(one(icons::ARROW_COUNTER_CLOCKWISE, "Xoay", Box::new(move || editor.add(Step::Turn))))
-        .child(one(icons::FLIP_HORIZONTAL, "Lật", Box::new(move || editor.add(Step::Mirror))))
-        .child(one(icons::SCRIBBLE_LOOP, "Vẽ", Box::new(move || editor.take(Tool::Draw))))
-        .child(one(icons::TEXT_T, "Chữ", Box::new(move || editor.take(Tool::Write))))
+        .child(one(icons::CROP, tr!("Cắt"), Box::new(move || editor.take(Tool::Cut))))
+        .child(one(icons::ARROW_COUNTER_CLOCKWISE, tr!("Xoay"), Box::new(move || editor.add(Step::Turn))))
+        .child(one(icons::FLIP_HORIZONTAL, tr!("Lật"), Box::new(move || editor.add(Step::Mirror))))
+        .child(one(icons::SCRIBBLE_LOOP, tr!("Vẽ"), Box::new(move || editor.take(Tool::Draw))))
+        .child(one(icons::TEXT_T, tr!("Chữ"), Box::new(move || editor.take(Tool::Write))))
 }
 
 /// Gives a tool up, or takes what it did.
@@ -760,7 +760,7 @@ fn ends(editor: Editor, label: &'static str, done: impl Fn() + 'static, between:
     view()
         .flex_row()
         .items_center()
-        .child(button().on_press(move || editor.tool.set(None)).p_3().active(|s| s.opacity(0.5)).child(said("Hủy")))
+        .child(button().on_press(move || editor.tool.set(None)).p_3().active(|s| s.opacity(0.5)).child(said(tr!("Hủy"))))
         .child(view().flex_1().items_center().child(between))
         .child(ui::pill_button(label, true, done))
 }
@@ -768,17 +768,18 @@ fn ends(editor: Editor, label: &'static str, done: impl Fn() + 'static, between:
 fn cutting(editor: Editor) -> View {
     view()
         .gap_2()
-        .child(said("Kéo góc hoặc cạnh để chọn phần giữ lại").text_size(px(13.0)).text_center().opacity(0.7))
-        .child(ends(editor, "Cắt ảnh", move || editor.cut(), None))
+        .child(said(tr!("Kéo góc hoặc cạnh để chọn phần giữ lại")).text_size(px(13.0)).text_center().opacity(0.7))
+        .child(ends(editor, tr!("Cắt ảnh"), move || editor.cut(), None))
 }
 
 fn inks(editor: Editor) -> impl IntoElement {
     along().child(view().flex_row().children(INKS.map(|(ink, name)| {
+        let name = tr!(name);
         let chosen = computed(move || editor.ink.get() == ink);
         button()
             .on_press(move || editor.ink.set(ink))
             .accessibility_label(move || {
-                Some(if chosen.get() { format!("{name}, đang chọn").into() } else { SharedString::from(name) })
+                Some(if chosen.get() { tr!("{name}, đang chọn", name).into() } else { SharedString::from(name) })
             })
             .size(px(44.0))
             .items_center()
@@ -809,7 +810,7 @@ fn faces(editor: Editor) -> impl IntoElement {
         button()
             .on_press(move || face.set(at))
             .accessibility_label(move || {
-                Some(if chosen.get() { format!("Phông {name}, đang chọn") } else { format!("Phông {name}") }.into())
+                Some(if chosen.get() { tr!("Phông {name}, đang chọn", name) } else { tr!("Phông {name}", name) }.into())
             })
             .h(px(40.0))
             .px(px(14.0))
@@ -831,11 +832,12 @@ fn faces(editor: Editor) -> impl IntoElement {
 
 fn drawing(editor: Editor) -> View {
     let pens = PENS.map(|(pen, name)| {
+        let name = tr!(name);
         let chosen = computed(move || editor.pen.get().to_bits() == pen.to_bits());
         button()
             .on_press(move || editor.pen.set(pen))
             .accessibility_label(move || {
-                Some(if chosen.get() { format!("{name}, đang chọn").into() } else { SharedString::from(name) })
+                Some(if chosen.get() { tr!("{name}, đang chọn", name).into() } else { SharedString::from(name) })
             })
             .size(px(44.0))
             .rounded(px(22.0))
@@ -852,7 +854,7 @@ fn drawing(editor: Editor) -> View {
             .gap_2()
             .children(pens)
             .child(view().flex_1())
-            .child(ui::pill_button("Xong", true, move || editor.tool.set(None))),
+            .child(ui::pill_button(tr!("Xong"), true, move || editor.tool.set(None))),
     )
 }
 
@@ -868,16 +870,16 @@ fn writing(editor: Editor) -> View {
                 .items_center()
                 .gap_2()
                 .child(
-                    ui::field("Viết chữ, rồi kéo tới chỗ muốn đặt", editor.words.text)
+                    ui::field(tr!("Viết chữ, rồi kéo tới chỗ muốn đặt"), editor.words.text)
                         .multiline(true)
                         .max_length(LONGEST_WORDS)
                         .auto_focus(true)
                         .flex_1(),
                 )
-                .child(round(icons::MINUS, "Chữ nhỏ hơn", (WHITE, DARK), move || sized(1.0 / 1.2)))
-                .child(round(icons::PLUS, "Chữ lớn hơn", (WHITE, DARK), move || sized(1.2))),
+                .child(round(icons::MINUS, tr!("Chữ nhỏ hơn"), (WHITE, DARK), move || sized(1.0 / 1.2)))
+                .child(round(icons::PLUS, tr!("Chữ lớn hơn"), (WHITE, DARK), move || sized(1.2))),
         )
-        .child(ends(editor, "Xong", move || editor.write(), Some(looks(editor))))
+        .child(ends(editor, tr!("Xong"), move || editor.write(), Some(looks(editor))))
 }
 
 /// How the words look; a press takes the next way.
@@ -886,7 +888,7 @@ fn looks(editor: Editor) -> View {
     view().child(
         button()
             .on_press(move || look.update(|look| *look = look.next()))
-            .accessibility_label(move || Some(format!("Kiểu chữ: {}", look.get().name()).into()))
+            .accessibility_label(move || Some(tr!("Kiểu chữ: {0}", look.get().name()).into()))
             .flex_row()
             .items_center()
             .gap_2()

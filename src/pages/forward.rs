@@ -11,11 +11,11 @@ use crate::{chat, icons, nav::{self, Route}, secret, share, ui};
 pub(crate) fn forward(from: &str, ids: &[String]) -> NavPage {
     let messages: Vec<_> = ids.iter().filter_map(|id| untracked(|| chat::message(from, id))).collect();
     let says = match messages.as_slice() {
-        [] => return ui::titled_page("Chuyển tiếp"),
+        [] => return ui::titled_page(tr!("Chuyển tiếp")),
         [message] => chat::summary(message).replace('\n', " "),
-        several => format!("{} tin nhắn", several.len()),
+        several => tr!("{0} tin nhắn", several.len()),
     };
-    choose("Chuyển tiếp", ui::hint(says).number_of_lines(2), move |to| {
+    choose(tr!("Chuyển tiếp"), ui::hint(says).number_of_lines(2), move |to| {
         for message in &messages {
             chat::forward(message, &to);
         }
@@ -31,11 +31,11 @@ pub(crate) fn shared() -> NavPage {
         .child(ui::hint(share::says).number_of_lines(3))
         .child(when(
             || share::unfit() > 0,
-            || text(|| format!("{} file không gửi được: rỗng, hoặc lớn hơn 25 MB.", share::unfit()))
+            || text(|| tr!("{0} file không gửi được: rỗng, hoặc lớn hơn 25 MB.", share::unfit()))
                 .text_sm()
                 .text_color(move || theme().destructive),
         ));
-    choose("Gửi đến", words, |to| {
+    choose(tr!("Gửi đến"), words, |to| {
         let (text, files) = share::take();
         chat::send_shared(&to, &text, &files);
         match to.as_slice() {
@@ -65,11 +65,11 @@ fn choose(title: &'static str, what: impl IntoElement, send: impl Fn(Vec<String>
     page.child(ui::scroll_body(
         view()
             .child(what)
-            .child(ui::search_field("Tìm người hoặc nhóm", query))
+            .child(ui::search_field(tr!("Tìm người hoặc nhóm"), query))
             .child(ui::primary_button(
                 move || match picked.with(BTreeSet::len) {
-                    0 => "Chọn nơi gửi đến".to_owned(),
-                    count => format!("Gửi đến {count} nơi"),
+                    0 => tr!("Chọn nơi gửi đến").to_owned(),
+                    count => tr!("Gửi đến {count} nơi", count),
                 },
                 move || picked.with(|picked| !picked.is_empty()),
                 submit,
@@ -86,7 +86,7 @@ pub(super) fn row(id: String, picked: Signal<BTreeSet<String>>) -> impl IntoElem
     let name = move || conversation.with(|c| c.as_ref().map(|c| c.title.clone()).unwrap_or_default());
     button()
         .accessibility_label(move || {
-            Some(SharedString::from(if chosen.get() { format!("{}, đã chọn", name()) } else { name() }))
+            Some(SharedString::from(if chosen.get() { tr!("{0}, đã chọn", name()) } else { name() }))
         })
         .flex_row()
         .items_center()

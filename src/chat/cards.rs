@@ -2,7 +2,7 @@
 //! link, so that versions without cards show something that can be opened.
 
 use super::words;
-use crate::{invite, nearby::Place};
+use crate::{invite, language, nearby::Place};
 
 const PLACE: &str = "📍 Vị trí";
 /// Google's documented address of a place: its app opens it, or any browser.
@@ -46,8 +46,9 @@ pub(crate) fn of(body: &str) -> Option<Card> {
 /// A message's words in one line: without marks, and of a card its title.
 pub(crate) fn in_line(body: &str) -> String {
     match of(body) {
+        Some(Card::Place(_)) => tr!(PLACE).to_owned(),
         Some(_) => body.lines().next().unwrap_or_default().to_owned(),
-        None => words::unmarked(body),
+        None => language::line(&words::unmarked(body)),
     }
 }
 

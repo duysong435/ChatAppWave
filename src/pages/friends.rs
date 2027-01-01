@@ -66,7 +66,7 @@ async fn find(prefix: &str, phone: Option<String>) -> Result<Vec<Found>, ApiErro
         Some(phone) => phones::find(&token, &[phone])
             .await?
             .into_iter()
-            .map(|found| (found.profile, Some("số chưa xác minh".to_owned())))
+            .map(|found| (found.profile, Some(tr!("số chưa xác minh").to_owned())))
             .collect(),
         None => Vec::new(),
     };
@@ -142,7 +142,7 @@ pub(crate) fn friends() -> impl IntoElement {
     ui::tab_body(
         view()
             .child(
-                ui::search_field("Tên người dùng hoặc số điện thoại", query),
+                ui::search_field(tr!("Tên người dùng hoặc số điện thoại"), query),
             )
             .child(ui::error_line(error))
             .child(
@@ -150,7 +150,7 @@ pub(crate) fn friends() -> impl IntoElement {
                     view()
                         .child(when(
                             move || found.with(|f| f.as_ref().is_some_and(Vec::is_empty)),
-                            || ui::hint("Không tìm thấy ai."),
+                            || ui::hint(tr!("Không tìm thấy ai.")),
                         ))
                         .child(when(
                             move || found.with(|f| f.as_ref().is_some_and(|f| !f.is_empty())),
@@ -170,8 +170,8 @@ pub(crate) fn friends() -> impl IntoElement {
                         .child(ui::card().child(ui::setting(
                             icons::QR_CODE_FILL,
                             ui::tile::BLUE,
-                            "Mã QR của tôi",
-                            || "Đưa người khác quét để kết bạn".to_owned(),
+                            tr!("Mã QR của tôi"),
+                            || tr!("Đưa người khác quét để kết bạn").to_owned(),
                             || nav::push(Route::MyCode),
                         )).child(when(
                             || address_book::AVAILABLE,
@@ -179,8 +179,8 @@ pub(crate) fn friends() -> impl IntoElement {
                                 ui::setting(
                                     icons::ADDRESS_BOOK_FILL,
                                     ui::tile::GREEN,
-                                    "Tìm bạn từ danh bạ",
-                                    || "Xem ai trong danh bạ đã dùng Wave".to_owned(),
+                                    tr!("Tìm bạn từ danh bạ"),
+                                    || tr!("Xem ai trong danh bạ đã dùng Wave").to_owned(),
                                     || nav::push(Route::Contacts),
                                 )
                             },
@@ -190,20 +190,20 @@ pub(crate) fn friends() -> impl IntoElement {
                                 ui::setting(
                                     icons::MAP_PIN_FILL,
                                     ui::tile::ORANGE,
-                                    "Tìm quanh đây",
-                                    || "Kết bạn với người ở gần bạn".to_owned(),
+                                    tr!("Tìm quanh đây"),
+                                    || tr!("Kết bạn với người ở gần bạn").to_owned(),
                                     || nav::push(Route::Nearby),
                                 )
                             },
                         )))
                         .child(birthday::soon(move |user| actions.open_chat(user)))
-                        .child(group("Lời mời kết bạn", Relation::Incoming, actions))
-                        .child(group("Bạn bè", Relation::Friend, actions))
-                        .child(group("Đã gửi lời mời", Relation::Outgoing, actions))
-                        .child(group("Đã chặn", Relation::Blocked, actions))
+                        .child(group(tr!("Lời mời kết bạn"), Relation::Incoming, actions))
+                        .child(group(tr!("Bạn bè"), Relation::Friend, actions))
+                        .child(group(tr!("Đã gửi lời mời"), Relation::Outgoing, actions))
+                        .child(group(tr!("Đã chặn"), Relation::Blocked, actions))
                         .child(when(
                             || people::loaded() && people::all(Relation::Friend).is_empty(),
-                            || ui::hint("Chưa có bạn bè. Tìm bằng tên người dùng hoặc số điện thoại ở trên."),
+                            || ui::hint(tr!("Chưa có bạn bè. Tìm bằng tên người dùng hoặc số điện thoại ở trên.")),
                         ))
                 }),
             ),
@@ -228,7 +228,7 @@ fn group(title: &'static str, relation: Relation, actions: Actions) -> impl Into
                     let row = ui::person_row(&person, None);
                     let row = if relation == Relation::Friend {
                         let user = person.id.clone();
-                        row.label(SharedString::from(format!("Trang của {}", person.display_name)))
+                        row.label(SharedString::from(tr!("Trang của {0}", person.display_name)))
                             .on_press(move || nav::push(Route::Wall(user.clone())))
                     } else {
                         row
@@ -247,12 +247,12 @@ fn found_row(person: Profile, note: Option<String>, actions: Actions) -> impl In
     view().child(dynamic(move || {
         let relation = relation.get();
         let note = match relation {
-            Some(Relation::Outgoing) => Some("đã gửi lời mời"),
+            Some(Relation::Outgoing) => Some(tr!("đã gửi lời mời")),
             _ => note.as_deref(),
         };
         let user = person.id.clone();
         let row = ui::person_row(&person, note)
-            .label(SharedString::from(format!("Trang của {}", person.display_name)))
+            .label(SharedString::from(tr!("Trang của {0}", person.display_name)))
             .on_press(move || nav::push(Route::Wall(user.clone())));
         buttons(row, person.id.clone(), relation, actions).into_element()
     }))
@@ -264,14 +264,14 @@ fn buttons(row: View, id: String, relation: Option<Relation>, actions: Actions) 
         ui::pill_button(label, main, move || actions.change(&id, change))
     };
     match relation {
-        None => row.child(change("Kết bạn", true, Change::Add)),
+        None => row.child(change(tr!("Kết bạn"), true, Change::Add)),
         Some(Relation::Incoming) => {
-            row.child(change("Từ chối", false, Change::Remove)).child(change("Đồng ý", true, Change::Add))
+            row.child(change(tr!("Từ chối"), false, Change::Remove)).child(change(tr!("Đồng ý"), true, Change::Add))
         }
-        Some(Relation::Outgoing) => row.child(change("Hủy", false, Change::Remove)),
-        Some(Relation::Blocked) => row.child(change("Bỏ chặn", false, Change::Unblock)),
+        Some(Relation::Outgoing) => row.child(change(tr!("Hủy"), false, Change::Remove)),
+        Some(Relation::Blocked) => row.child(change(tr!("Bỏ chặn"), false, Change::Unblock)),
         Some(Relation::Friend) => {
-            row.child(ui::round_button(icons::CHAT_CIRCLE_FILL, "Nhắn tin", move || actions.open_chat(&id)))
+            row.child(ui::round_button(icons::CHAT_CIRCLE_FILL, tr!("Nhắn tin"), move || actions.open_chat(&id)))
         }
     }
 }

@@ -9,7 +9,7 @@ use crate::{
 };
 
 pub(crate) fn readers(conversation: String, message: &str) -> NavPage {
-    let page = ui::titled_page("Ai đã xem");
+    let page = ui::titled_page(tr!("Ai đã xem"));
     let Some((seq, summary)) =
         untracked(|| chat::message(&conversation, message)).and_then(|m| Some((m.seq?, chat::summary(&m))))
     else {
@@ -31,7 +31,7 @@ pub(crate) fn readers(conversation: String, message: &str) -> NavPage {
             .child(dynamic(move || match people.get() {
                 Some(people) => told(people, seq).into_element(),
                 None if error.get().is_some() => view().into_element(),
-                None => ui::hint("Đang tải…").into_element(),
+                None => ui::hint(tr!("Đang tải…")).into_element(),
             })),
     ))
 }
@@ -46,5 +46,5 @@ fn told(people: Vec<Reader>, seq: i64) -> impl IntoElement {
             people.iter().map(|p| ui::person_row(&p.profile, None).into_element()).collect::<Vec<_>>(),
         )
     };
-    view().gap_3().child(part("Đã xem", seen)).child(part("Chưa xem", not))
+    view().gap_3().child(part(tr!("Đã xem"), seen)).child(part(tr!("Chưa xem"), not))
 }

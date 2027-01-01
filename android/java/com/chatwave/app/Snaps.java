@@ -27,9 +27,10 @@ final class Snaps {
 
     private Snaps() {}
 
-    /** Making a channel that exists changes nothing the user set. */
+    /** Making a channel that exists changes nothing the user set, only its name. */
     static void channel(Context context) {
-        NotificationChannel channel = new NotificationChannel(CHANNEL, "Ảnh nhanh", NotificationManager.IMPORTANCE_HIGH);
+        NotificationChannel channel = new NotificationChannel(
+                CHANNEL, Language.say(context, "Ảnh nhanh", "Quick pictures"), NotificationManager.IMPORTANCE_HIGH);
         Sounds.own(channel, context);
         context.getSystemService(NotificationManager.class).createNotificationChannel(channel);
     }
@@ -48,7 +49,7 @@ final class Snaps {
 
         channel(context);
         // Without an address nothing is to be said of whose it is, or it could not be made.
-        String words = said.isEmpty() ? "📸 Có ảnh nhanh mới" : "📸 " + said;
+        String words = said.isEmpty() ? Language.say(context, "📸 Có ảnh nhanh mới", "📸 New quick picture") : "📸 " + said;
         Notification.Builder builder = new Notification.Builder(context, CHANNEL)
                 .setSmallIcon(context.getResources().getIdentifier("ic_notification", "drawable", context.getPackageName()))
                 .setContentTitle(title)

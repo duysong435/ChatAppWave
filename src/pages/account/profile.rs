@@ -76,14 +76,14 @@ pub(crate) fn profile() -> NavPage {
         let typed = phone_text.with_untracked(|text| text.trim().to_owned());
         let number = phone::normalize(&typed);
         if number.is_none() && !typed.is_empty() {
-            error.set(Some("Số điện thoại không đúng. Ví dụ: 0912 345 678."));
+            error.set(Some(tr!("Số điện thoại không đúng. Ví dụ: 0912 345 678.")));
             return;
         }
         let known = untracked(me::username);
         let found_by = username.with_untracked(|name| name.trim().to_lowercase());
         let renamed = !known.is_empty() && found_by != known;
         if renamed && !valid_username(&found_by) {
-            error.set(Some(BAD_USERNAME));
+            error.set(Some(tr!(BAD_USERNAME)));
             return;
         }
         let before = phone_saved.get_untracked();
@@ -111,39 +111,39 @@ pub(crate) fn profile() -> NavPage {
         });
     };
 
-    ui::titled_page("Hồ sơ").child(ui::scroll_body(
+    ui::titled_page(tr!("Hồ sơ")).child(ui::scroll_body(
         view()
             .child(
                 view()
                     .items_center()
                     .child(ui::disc(move || name.get(), picture, 120.0, || false))
                     .child(ui::text_button(
-                        move || if picture.with(Option::is_some) { "Đổi ảnh đại diện" } else { "Chọn ảnh đại diện" },
+                        move || if picture.with(Option::is_some) { tr!("Đổi ảnh đại diện") } else { tr!("Chọn ảnh đại diện") },
                         move || ui::attempt(busy, error, choose_picture()),
                     ))
                     .child(when(
                         move || picture.with(Option::is_some),
                         move || {
-                            ui::text_button("Gỡ ảnh", move || ui::attempt(busy, error, set_picture(None)))
+                            ui::text_button(tr!("Gỡ ảnh"), move || ui::attempt(busy, error, set_picture(None)))
                         },
                     )),
             )
-            .child(ui::section("Tên hiển thị"))
-            .child(ui::field("Tên hiển thị", name).max_length(50_u32))
+            .child(ui::section(tr!("Tên hiển thị")))
+            .child(ui::field(tr!("Tên hiển thị"), name).max_length(50_u32))
             .child(when(
                 || !me::username().is_empty(),
                 move || {
                     view()
                         .gap_3()
-                        .child(ui::section("Tên người dùng"))
+                        .child(ui::section(tr!("Tên người dùng")))
                         .child(
-                            ui::field("Tên người dùng", username)
+                            ui::field(tr!("Tên người dùng"), username)
                                 .auto_capitalize(AutoCapitalize::None)
                                 .auto_correct(false)
                                 .max_length(20_u32),
                         )
                         .child(ui::hint(
-                            "Người khác tìm bạn bằng tên này. Đổi tên thì mã QR và link cũ của bạn hết dùng được.",
+                            tr!("Người khác tìm bạn bằng tên này. Đổi tên thì mã QR và link cũ của bạn hết dùng được."),
                         ))
                 },
             ))
@@ -152,31 +152,31 @@ pub(crate) fn profile() -> NavPage {
                 move || {
                     view()
                         .gap_3()
-                        .child(ui::section("Giới thiệu"))
-                        .child(ui::field("Vài dòng về bạn", bio).multiline(true).max_length(BIO_LENGTH).max_h(px(110.0)))
-                        .child(ui::hint("Hiện trên trang cá nhân. Mọi người dùng Wave đều xem được."))
+                        .child(ui::section(tr!("Giới thiệu")))
+                        .child(ui::field(tr!("Vài dòng về bạn"), bio).multiline(true).max_length(BIO_LENGTH).max_h(px(110.0)))
+                        .child(ui::hint(tr!("Hiện trên trang cá nhân. Mọi người dùng Wave đều xem được.")))
                 },
             ))
             .child(when(birthdays::loaded, || {
-                let now = || birthdays::mine().map_or("Chưa đặt".to_owned(), |(month, day)| format!("{day} tháng {month}"));
-                ui::card().child(ui::setting(icons::CAKE_FILL, ui::tile::ORANGE, "Sinh nhật", now, || nav::push(Route::Birthday)))
+                let now = || birthdays::mine().map_or(tr!("Chưa đặt").to_owned(), |(month, day)| tr!("{day} tháng {month}", day, month));
+                ui::card().child(ui::setting(icons::CAKE_FILL, ui::tile::ORANGE, tr!("Sinh nhật"), now, || nav::push(Route::Birthday)))
             }))
             .child(when(
                 move || phone_saved.with(Option::is_some),
                 move || {
                     view()
                         .gap_3()
-                        .child(ui::section("Số điện thoại"))
-                        .child(ui::field("Số điện thoại", phone_text).keyboard_type(KeyboardType::Phone).max_length(24_u32))
+                        .child(ui::section(tr!("Số điện thoại")))
+                        .child(ui::field(tr!("Số điện thoại"), phone_text).keyboard_type(KeyboardType::Phone).max_length(24_u32))
                         .child(ui::hint(
-                            "Không bắt buộc. Ai có số này sẽ tìm được bạn; người khác không thấy số. Để trống nếu không muốn.",
+                            tr!("Không bắt buộc. Ai có số này sẽ tìm được bạn; người khác không thấy số. Để trống nếu không muốn."),
                         ))
                 },
             ))
             .child(ui::error_line(error))
-            .child(when(saved, || ui::hint("Đã lưu.")))
+            .child(when(saved, || ui::hint(tr!("Đã lưu."))))
             .child(ui::primary_button(
-                "Lưu",
+                tr!("Lưu"),
                 move || !busy.get() && name.with(|name| !name.trim().is_empty()),
                 save,
             )),

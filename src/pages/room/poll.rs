@@ -8,6 +8,7 @@ use nsh_core::prelude::*;
 use crate::{
     chat::{self, Message},
     icons,
+    language,
     ui::{self, ink},
 };
 
@@ -145,29 +146,29 @@ pub(super) fn content(
 fn state(poll: &Shown) -> String {
     let mut notes = Vec::new();
     if poll.closed {
-        notes.push("Đã kết thúc".to_owned());
+        notes.push(tr!("Đã kết thúc").to_owned());
     }
     if let Some(answer) = poll.answer
         && let Some((_, _, right)) = poll.options.get(answer)
         && poll.options.iter().any(|(_, _, chosen)| *chosen)
     {
-        notes.push(if *right { "Bạn trả lời đúng" } else { "Bạn trả lời sai" }.to_owned());
+        notes.push(if *right { tr!("Bạn trả lời đúng") } else { tr!("Bạn trả lời sai") }.to_owned());
     }
     notes.push(match poll.voters {
-        0 if !poll.closed => "Chưa ai chọn".to_owned(),
-        voters => format!("{voters} người đã chọn"),
+        0 if !poll.closed => tr!("Chưa ai chọn").to_owned(),
+        voters => tr!("{voters} người đã chọn", voters),
     });
     if poll.quiz {
-        notes.push("Đố vui".to_owned());
+        notes.push(tr!("Đố vui").to_owned());
     }
     if poll.multiple {
-        notes.push("Chọn nhiều đáp án".to_owned());
+        notes.push(tr!("Chọn nhiều đáp án").to_owned());
     }
     if poll.hidden {
-        notes.push("Ẩn người chọn".to_owned());
+        notes.push(tr!("Ẩn người chọn").to_owned());
     }
     if let Some(until) = poll.until.filter(|_| !poll.closed).and_then(|until| DateTime::from_timestamp(until, 0)) {
-        notes.push(format!("Đến {}", until.with_timezone(&Local).format("%H:%M %d/%m")));
+        notes.push(tr!("Đến {0}", until.with_timezone(&Local).format(language::either("%H:%M %d/%m", "%-d %b, %H:%M"))));
     }
     notes.join(" · ")
 }
@@ -177,13 +178,13 @@ fn line(Line { label, count, chosen, right, counted }: Line, voters: usize, mine
     let share = if voters == 0 || !counted { 0.0 } else { count as f32 / voters as f32 };
     let mut says = label.clone();
     if counted {
-        says += &format!(", {count} người chọn");
+        says += &tr!(", {count} người chọn", count);
     }
     if right == Some(true) {
-        says += ", đáp án đúng";
+        says += tr!(", đáp án đúng");
     }
     if chosen {
-        says += ", bạn đã chọn";
+        says += tr!(", bạn đã chọn");
     }
     let mark = match (right, chosen) {
         (Some(true), _) | (None, true) => icons::CHECK_CIRCLE_FILL,

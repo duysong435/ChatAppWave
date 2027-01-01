@@ -41,7 +41,7 @@ final class Messages {
         int number = conversation.hashCode();
         Intent app = ChatHead.app(context, conversation);
         int flags = PendingIntent.FLAG_UPDATE_CURRENT;
-        String body = unsent == null ? message.getString(BODY) : "Chưa gửi được: " + unsent;
+        String body = unsent == null ? message.getString(BODY) : Language.say(context, "Chưa gửi được: ", "Not sent: ") + unsent;
         Bundle extras = new Bundle();
         extras.putString(MESSAGE, id);
         Notification.Builder builder = new Notification.Builder(context, Sounds.channel(context, Sounds.MESSAGES, conversation))
@@ -58,12 +58,12 @@ final class Messages {
             // The system writes the text into this one.
             int open = Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0;
             Notification.Action.Builder reply = new Notification.Action.Builder(
-                            null, "Trả lời", PendingIntent.getBroadcast(context, number, to(context, REPLY, message), flags | open))
-                    .addRemoteInput(new RemoteInput.Builder(TEXT).setLabel("Tin nhắn").build());
+                            null, Language.say(context, "Trả lời", "Reply"), PendingIntent.getBroadcast(context, number, to(context, REPLY, message), flags | open))
+                    .addRemoteInput(new RemoteInput.Builder(TEXT).setLabel(Language.say(context, "Tin nhắn", "Message")).build());
             // Not by whoever holds a locked phone.
             if (Build.VERSION.SDK_INT >= 31) reply.setAuthenticationRequired(true);
             builder.addAction(reply.build());
-            builder.addAction(new Notification.Action.Builder(null, "Đã đọc", PendingIntent.getBroadcast(
+            builder.addAction(new Notification.Action.Builder(null, Language.say(context, "Đã đọc", "Mark as read"), PendingIntent.getBroadcast(
                             context, number, to(context, READ, message), flags | PendingIntent.FLAG_IMMUTABLE))
                     .build());
             ChatHead.dress(context, builder, conversation, message.getString(TITLE), body, false);

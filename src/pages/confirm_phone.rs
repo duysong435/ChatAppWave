@@ -37,7 +37,7 @@ pub(super) fn confirm_phone(pending: Signal<Option<Pending>>) -> impl IntoElemen
         };
         let digits = code.get_untracked().trim().to_owned();
         if digits.is_empty() {
-            error.set(Some("Nhập mã trong tin nhắn SMS."));
+            error.set(Some(tr!("Nhập mã trong tin nhắn SMS.")));
             return;
         }
         dismiss_keyboard();
@@ -77,12 +77,12 @@ pub(super) fn confirm_phone(pending: Signal<Option<Pending>>) -> impl IntoElemen
     };
 
     frame(
-        "Xác nhận số điện thoại",
+        tr!("Xác nhận số điện thoại"),
         view()
             .gap_4()
-            .child(ui::hint(format!("Đã gửi mã xác nhận qua SMS đến {}.", Login::Phone(phone))))
+            .child(ui::hint(tr!("Đã gửi mã xác nhận qua SMS đến {0}.", Login::Phone(phone))))
             .child(
-                ui::field("Mã trong SMS", code)
+                ui::field(tr!("Mã trong SMS"), code)
                     .disabled(move || verified.with(Option::is_some))
                     .keyboard_type(KeyboardType::Number)
                     .auto_correct(false)
@@ -90,9 +90,9 @@ pub(super) fn confirm_phone(pending: Signal<Option<Pending>>) -> impl IntoElemen
                     .max_length(10_u32),
             )
             .child(ui::error_line(error))
-            .child(when(again, || ui::hint("Đã gửi lại mã.")))
+            .child(when(again, || ui::hint(tr!("Đã gửi lại mã."))))
             .child(ui::primary_button(
-                move || if busy.get() { "Đang xử lý…" } else { "Xác nhận" },
+                move || if busy.get() { tr!("Đang xử lý…") } else { tr!("Xác nhận") },
                 move || !busy.get(),
                 submit,
             ))
@@ -101,9 +101,9 @@ pub(super) fn confirm_phone(pending: Signal<Option<Pending>>) -> impl IntoElemen
                     .items_center()
                     .child(when(
                         move || verified.with(Option::is_none),
-                        move || ui::text_button("Gửi lại mã", resend),
+                        move || ui::text_button(tr!("Gửi lại mã"), resend),
                     ))
-                    .child(ui::text_button("Quay lại", move || pending.set(None))),
+                    .child(ui::text_button(tr!("Quay lại"), move || pending.set(None))),
             ),
     )
 }

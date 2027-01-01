@@ -48,7 +48,7 @@ pub(crate) fn new_sticker() -> NavPage {
                     }
                 }
                 Some(None) => {
-                    let _ = error.try_set(Some("Không đọc được ảnh này. Chọn ảnh khác."));
+                    let _ = error.try_set(Some(tr!("Không đọc được ảnh này. Chọn ảnh khác.")));
                 }
                 None => {}
             }
@@ -69,7 +69,7 @@ pub(crate) fn new_sticker() -> NavPage {
             Ok(())
         });
     };
-    ui::titled_page("Tạo sticker").child(ui::scroll_body(
+    ui::titled_page(tr!("Tạo sticker")).child(ui::scroll_body(
         view()
             .child(
                 view()
@@ -81,30 +81,30 @@ pub(crate) fn new_sticker() -> NavPage {
             .child(when(has_picture, move || {
                 view()
                     .gap_3()
-                    .child(view().items_center().child(ui::text_button("Chọn ảnh khác", choose)))
-                    .child(ui::section("Hình cắt"))
+                    .child(view().items_center().child(ui::text_button(tr!("Chọn ảnh khác"), choose)))
+                    .child(ui::section(tr!("Hình cắt")))
                     .child(
                         view()
                             .flex_row()
                             .flex_wrap()
                             .gap_2()
-                            .child(shape("Vuông", Shape::Square, cut))
-                            .child(shape("Tròn", Shape::Circle, cut))
-                            .child(shape("Trái tim", Shape::Heart, cut))
-                            .child(shape("Cả ảnh", Shape::Whole, cut)),
+                            .child(shape(tr!("Vuông"), Shape::Square, cut))
+                            .child(shape(tr!("Tròn"), Shape::Circle, cut))
+                            .child(shape(tr!("Trái tim"), Shape::Heart, cut))
+                            .child(shape(tr!("Cả ảnh"), Shape::Whole, cut)),
                     )
                     .child(
                         when(move || cut.get().shape == Shape::Whole, || {
-                            ui::hint("Giữ nguyên cả ảnh. Ảnh PNG đã xóa nền thì viền ôm theo hình.")
+                            ui::hint(tr!("Giữ nguyên cả ảnh. Ảnh PNG đã xóa nền thì viền ôm theo hình."))
                         })
                         .otherwise(move || zoom(picture, cut)),
                     )
                     .child(ui::switch_row(
-                        "Viền trắng",
+                        tr!("Viền trắng"),
                         move || cut.get().edge,
                         move |edge| cut.update(|cut| cut.edge = edge),
                     ))
-                    .child(ui::primary_button("Thêm vào sticker của tôi", move || !busy.get(), add))
+                    .child(ui::primary_button(tr!("Thêm vào sticker của tôi"), move || !busy.get(), add))
             })),
     ))
 }
@@ -127,7 +127,7 @@ async fn pick() -> Option<Option<Picture>> {
 fn empty(choose: impl Fn() + 'static) -> impl IntoElement {
     nsh_base::button()
         .on_press(choose)
-        .accessibility_label("Chọn ảnh")
+        .accessibility_label(tr!("Chọn ảnh"))
         .size(px(SHOWN))
         .rounded(px(32.0))
         .items_center()
@@ -136,7 +136,7 @@ fn empty(choose: impl Fn() + 'static) -> impl IntoElement {
         .bg(move || theme().accent)
         .active(|s| s.opacity(0.6))
         .child(ui::icon(icons::IMAGE, 40.0).text_color(move || theme().primary))
-        .child(ui::hint("Chọn ảnh"))
+        .child(ui::hint(tr!("Chọn ảnh")))
 }
 
 impl PartialEq for Picture {
@@ -158,7 +158,7 @@ fn stage(picture: Signal<Option<Picture>>, cut: Signal<Cut>) -> impl IntoElement
         .size(px(SHOWN))
         .rounded(px(32.0))
         .bg(move || theme().accent)
-        .label("Xem trước sticker")
+        .label(tr!("Xem trước sticker"))
         .claim_touches(TouchClaim::on_start())
         .on_responder_grant(move |_: &ResponderEvent| begun.set(cut.get_untracked()))
         .on_responder_move(move |touch: &ResponderEvent| {
@@ -187,12 +187,12 @@ fn zoom(picture: Signal<Option<Picture>>, cut: Signal<Cut>) -> impl IntoElement 
         change(picture, cut, |cut, of| cut.moved(of, zoom, (0.0, 0.0)));
     };
     view()
-        .child(ui::hint("Kéo ảnh để chọn phần muốn giữ, kéo thanh dưới để phóng to."))
+        .child(ui::hint(tr!("Kéo ảnh để chọn phần muốn giữ, kéo thanh dưới để phóng to.")))
         // Its start is off the edge of the screen: there Android takes a drag
         // for its own way back.
         .child(view().px(px(20.0)).child(
             slider()
-                .accessibility_label("Phóng to")
+                .accessibility_label(tr!("Phóng to"))
                 .value(move || Some(SliderValue::Single(percent())))
                 .on_change(move |value: &SliderValue| closer(value.end()))
                 .track_style(|s| s.h(px(44.0)).px(px(12.0)).justify_center())

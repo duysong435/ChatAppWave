@@ -65,7 +65,7 @@ pub(crate) fn wallpaper(conversation: String) -> NavPage {
         }
         nav::pop();
     };
-    ui::titled_page("Hình nền").child(view().flex_1().child(ui::grouped_body(
+    ui::titled_page(tr!("Hình nền")).child(view().flex_1().child(ui::grouped_body(
         view()
             .child(preview(look, shown))
             .child(ui::error_line(error))
@@ -81,7 +81,7 @@ pub(crate) fn wallpaper(conversation: String) -> NavPage {
                         .active(|s| s.bg(move || theme().muted))
                         .child(ui::icon(icons::IMAGE, 22.0).text_color(move || theme().primary))
                         .child(
-                            text("Chọn ảnh từ máy")
+                            text(tr!("Chọn ảnh từ máy"))
                                 .flex_1()
                                 .text_size(px(16.0))
                                 .font_weight(FontWeight::MEDIUM)
@@ -91,7 +91,7 @@ pub(crate) fn wallpaper(conversation: String) -> NavPage {
                             move || shown.with(|shown| matches!(shown.of, Wallpaper::Picture(_))),
                             || {
                                 view()
-                                    .label("Đang chọn")
+                                    .label(tr!("Đang chọn"))
                                     .child(ui::icon(icons::CHECK, 22.0).text_color(move || theme().primary))
                             },
                         )),
@@ -100,7 +100,7 @@ pub(crate) fn wallpaper(conversation: String) -> NavPage {
             .child(
                 ui::card().px_2().py_2().child(
                     radio_group()
-                        .accessibility_label("Hình nền")
+                        .accessibility_label(tr!("Hình nền"))
                         .flex_row()
                         .flex_wrap()
                         .children(choices.collect::<Vec<_>>()),
@@ -110,16 +110,16 @@ pub(crate) fn wallpaper(conversation: String) -> NavPage {
                 move || shown.with(|shown| !shown.is_plain()),
                 move || blur_card(shown, move |chosen| blur.set(Some(chosen))),
             ))
-            .child(ui::hint("Chỉ bạn thấy hình nền này, trên máy này. Đăng xuất sẽ xóa nó.")),
+            .child(ui::hint(tr!("Chỉ bạn thấy hình nền này, trên máy này. Đăng xuất sẽ xóa nó."))),
     )).child({
         let one = apply.clone();
-        confirm_bar().child(ui::primary_button("Áp dụng", changed, move || one(false))).child(when(
+        confirm_bar().child(ui::primary_button(tr!("Áp dụng"), changed, move || one(false))).child(when(
             move || changed() || !for_all.get(),
             move || {
                 let all = apply.clone();
                 view()
                     .items_center()
-                    .child(ui::text_button("Áp dụng cho mọi cuộc trò chuyện", move || all(true)))
+                    .child(ui::text_button(tr!("Áp dụng cho mọi cuộc trò chuyện"), move || all(true)))
             },
         ))
     }))

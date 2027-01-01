@@ -12,7 +12,9 @@ use super::{
     recover::recover,
 };
 use crate::{
-    google, icons, session,
+    google, icons,
+    language::{self, Language},
+    session,
     supabase::{
         ApiError,
         auth::{self as api, Entry, Login, Session},
@@ -106,6 +108,16 @@ async fn from_google(
 }
 
 /// The way in with Google, where the server has it.
+/// The way to the other language, in its own words: who cannot read this one has
+/// no settings yet.
+fn other_language() -> impl IntoElement {
+    let (other, name) = match language::is_english() {
+        true => (Language::Vietnamese, "Tiếng Việt"),
+        false => (Language::English, "English"),
+    };
+    ui::text_button(name, move || language::choose(Some(other)))
+}
+
 fn with_google(busy: Signal<bool>, error: Signal<Option<&'static str>>) -> impl IntoElement {
     let offered = signal(false);
     spawn(async move {
@@ -115,8 +127,8 @@ fn with_google(busy: Signal<bool>, error: Signal<Option<&'static str>>) -> impl 
         let line = || view().flex_1().h(px(1.0)).bg(move || theme().border);
         view()
             .gap_4()
-            .child(view().flex_row().items_center().gap_3().child(line()).child(ui::hint("hoặc")).child(line()))
-            .child(google_button("Tiếp tục với Google", move || !busy.get(), move || {
+            .child(view().flex_row().items_center().gap_3().child(line()).child(ui::hint(tr!("hoặc"))).child(line()))
+            .child(google_button(tr!("Tiếp tục với Google"), move || !busy.get(), move || {
                 dismiss_keyboard();
                 ui::attempt(busy, error, google::ask(None));
             }))
@@ -155,7 +167,7 @@ pub(super) fn google_button(
 
 /// An e-mail address or a phone number, as the user likes.
 pub(super) fn login_field(login: Signal<String>) -> Input {
-    ui::field("Email hoặc số điện thoại", login)
+    ui::field(tr!("Email hoặc số điện thoại"), login)
         .keyboard_type(KeyboardType::Email)
         .auto_capitalize(AutoCapitalize::None)
         .auto_correct(false)
@@ -227,15 +239,15 @@ fn sign_in(
         let secret = password.get_untracked();
         let new = signing_up.get_untracked();
         let problem = if to.is_none() {
-            Some(NO_LOGIN)
+            Some(tr!(NO_LOGIN))
         } else if new && shown.is_empty() {
-            Some("Nhập tên hiển thị, ví dụ Nguyễn Văn A.")
+            Some(tr!("Nhập tên hiển thị, ví dụ Nguyễn Văn A."))
         } else if new && secret.chars().count() < MIN_PASSWORD {
-            Some("Mật khẩu cần ít nhất 8 ký tự.")
+            Some(tr!("Mật khẩu cần ít nhất 8 ký tự."))
         } else if new && !agreed.get_untracked() {
-            Some(consent::MISSING)
+            Some(tr!(consent::MISSING))
         } else if secret.is_empty() {
-            Some("Nhập mật khẩu.")
+            Some(tr!("Nhập mật khẩu."))
         } else {
             None
         };
@@ -272,7 +284,7 @@ fn sign_in(
                 })),
                 Ok(None) => {
                     signing_up.set(false);
-                    notice.set(Some("Đã gửi email xác nhận. Mở email rồi đăng nhập."));
+                    notice.set(Some(tr!("Đã gửi email xác nhận. Mở email rồi đăng nhập.")));
                 }
                 Err(problem) => error.set(Some(problem.message())),
             }
@@ -280,7 +292,7 @@ fn sign_in(
     };
 
     frame(
-        move || if signing_up.get() { "Tạo tài khoản mới" } else { "Đăng nhập để trò chuyện" },
+        move || if signing_up.get() { tr!("Tạo tài khoản mới") } else { tr!("Đăng nhập để trò chuyện") },
         view()
                         .gap_4()
                         .child(
@@ -290,15 +302,15 @@ fn sign_in(
                             view()
                                 .gap_2()
                                 .child(
-                                    ui::field("Tên hiển thị (ví dụ: Nguyễn Văn A)", shown)
+                                    ui::field(tr!("Tên hiển thị (ví dụ: Nguyễn Văn A)"), shown)
                                         .auto_capitalize(AutoCapitalize::Words)
                                         .auto_correct(false)
                                         .max_length(50_u32),
                                 )
-                                .child(ui::hint("Tên người dùng được tạo tự động từ tên này. Bạn đổi được sau, trong Hồ sơ."))
+                                .child(ui::hint(tr!("Tên người dùng được tạo tự động từ tên này. Bạn đổi được sau, trong Hồ sơ.")))
                         }))
                         .child(
-                            ui::field("Mật khẩu", password)
+                            ui::field(tr!("Mật khẩu"), password)
                                 .masked(true)
                                 .return_key_type(ReturnKeyType::Go)
                                 .on_submit(move |_: &str| submit()),
@@ -311,9 +323,9 @@ fn sign_in(
                         ))
                         .child(ui::primary_button(
                             move || match (busy.get(), signing_up.get()) {
-                                (true, _) => "Đang xử lý…",
-                                (_, true) => "Tạo tài khoản",
-                                _ => "Đăng nhập",
+                                (true, _) => tr!("Đang xử lý…"),
+                                (_, true) => tr!("Tạo tài khoản"),
+                                _ => tr!("Đăng nhập"),
                             },
                             move || !busy.get(),
                             submit,
@@ -324,7 +336,7 @@ fn sign_in(
                                 .items_center()
                                 .child(ui::text_button(
                                     move || {
-                                        if signing_up.get() { "Đã có tài khoản" } else { "Chưa có tài khoản" }
+                                        if signing_up.get() { tr!("Đã có tài khoản") } else { tr!("Chưa có tài khoản") }
                                     },
                                     move || {
                                         error.set(None);
@@ -337,8 +349,9 @@ fn sign_in(
                                     move || {
                                         view()
                                             .items_center()
-                                            .child(ui::text_button("Quên mật khẩu", move || recovering.set(true)))
+                                            .child(ui::text_button(tr!("Quên mật khẩu"), move || recovering.set(true)))
                                             .child(policy_link(error))
+                                            .child(other_language())
                                     },
                                 )),
                         ),

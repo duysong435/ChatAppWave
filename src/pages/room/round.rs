@@ -97,7 +97,7 @@ pub(super) fn recorder(conversation: SharedString, state: Composer) -> impl Into
         move || {
             let seconds = elapsed.get_untracked();
             if seconds < 1.0 {
-                close(Some("Video quá ngắn."));
+                close(Some(tr!("Video quá ngắn.")));
                 return;
             }
             clip.file.take();
@@ -106,7 +106,7 @@ pub(super) fn recorder(conversation: SharedString, state: Composer) -> impl Into
             if sent {
                 reply.set(None);
             }
-            close((!sent).then_some("Không quay được video."));
+            close((!sent).then_some(tr!("Không quay được video.")));
         }
     };
     let hear: Rc<dyn Fn(Said)> = {
@@ -117,7 +117,7 @@ pub(super) fn recorder(conversation: SharedString, state: Composer) -> impl Into
             Said::Ready => {
                 stage.set(Stage::Ready);
                 // That was the last time.
-                if matches!(error.get_untracked(), Some(REFUSED | NO_CAMERA)) {
+                if matches!(error.get_untracked(), Some(said) if [REFUSED, NO_CAMERA].map(|of| tr!(of)).contains(&said)) {
                     error.set(None);
                 }
             }
@@ -128,7 +128,7 @@ pub(super) fn recorder(conversation: SharedString, state: Composer) -> impl Into
             }
             Said::Part { data } => {
                 if !camera::bytes(&data).is_some_and(|bytes| clip.add(&bytes)) {
-                    close(Some("Không lưu được video. Có thể máy hết chỗ trống."));
+                    close(Some(tr!("Không lưu được video. Có thể máy hết chỗ trống.")));
                 }
             }
             Said::Done => {
@@ -141,9 +141,9 @@ pub(super) fn recorder(conversation: SharedString, state: Composer) -> impl Into
                 log::warn!("round: the camera failed: {name}");
                 close(Some(if name == "NotAllowedError" {
                     permit::refused(Need::CameraAndMicrophone);
-                    REFUSED
+                    tr!(REFUSED)
                 } else {
-                    NO_CAMERA
+                    tr!(NO_CAMERA)
                 }));
             }
         })
@@ -162,7 +162,7 @@ pub(super) fn recorder(conversation: SharedString, state: Composer) -> impl Into
                 spawn(async move {
                     timer(ENDING).await;
                     if stage.try_get() == Some(Stage::Ending) {
-                        close(Some("Không quay được video."));
+                        close(Some(tr!("Không quay được video.")));
                     }
                 })
             });
@@ -218,9 +218,9 @@ pub(super) fn recorder(conversation: SharedString, state: Composer) -> impl Into
         move || camera::ask(page, &hear, Ask::Flip)
     };
     let words = move || match stage.get() {
-        Stage::Opening => "Đang mở camera…".to_owned(),
-        Stage::Ready => "Chạm nút đỏ để quay, tối đa 1 phút".to_owned(),
-        Stage::Ending if sending.get() => "Đang gửi…".to_owned(),
+        Stage::Opening => tr!("Đang mở camera…").to_owned(),
+        Stage::Ready => tr!("Chạm nút đỏ để quay, tối đa 1 phút").to_owned(),
+        Stage::Ending if sending.get() => tr!("Đang gửi…").to_owned(),
         _ => format!("{} / {}", ui::clock(elapsed.get()), ui::clock(MAX)),
     };
     let turns = move || matches!(stage.get(), Stage::Ready | Stage::Recording);
@@ -238,13 +238,13 @@ pub(super) fn recorder(conversation: SharedString, state: Composer) -> impl Into
                 .flex_row()
                 .items_center()
                 .gap(px(36.0))
-                .child(side(icons::X, "Hủy", move || close(None)))
+                .child(side(icons::X, tr!("Hủy"), move || close(None)))
                 .child(
                     dynamic(move || {
                         let act = act.clone();
                         let (icon, label, shade) = match stage.get() {
-                            Stage::Opening | Stage::Ready => (icons::RECORD_FILL, "Bắt đầu quay", RED),
-                            _ => (icons::PAPER_PLANE_RIGHT_FILL, "Gửi video tròn", 0x000f_766e),
+                            Stage::Opening | Stage::Ready => (icons::RECORD_FILL, tr!("Bắt đầu quay"), RED),
+                            _ => (icons::PAPER_PLANE_RIGHT_FILL, tr!("Gửi video tròn"), 0x000f_766e),
                         };
                         disc(icon, label, 76.0, shade, act).into_element()
                     }),
@@ -252,7 +252,7 @@ pub(super) fn recorder(conversation: SharedString, state: Composer) -> impl Into
                 .child(
                     view()
                         .style_when(move || !turns(), |s| s.opacity(0.4))
-                        .child(side(icons::CAMERA_ROTATE_FILL, "Đổi camera", move || {
+                        .child(side(icons::CAMERA_ROTATE_FILL, tr!("Đổi camera"), move || {
                             if untracked(turns) {
                                 flip();
                             }

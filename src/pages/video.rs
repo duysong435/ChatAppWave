@@ -26,9 +26,9 @@ pub(crate) fn video(attachment: Attachment) -> NavPage {
                         .flex_1()
                         .into_element();
                 }
-                File::Here(_) => "Máy này không phát được video.",
-                File::Loading => "Đang tải video…",
-                File::Failed => "Không tải được video.",
+                File::Here(_) => tr!("Máy này không phát được video."),
+                File::Loading => tr!("Đang tải video…"),
+                File::Failed => tr!("Không tải được video."),
             };
             text(words).text_color(rgb(0x00ff_ffff)).into_element()
         })),

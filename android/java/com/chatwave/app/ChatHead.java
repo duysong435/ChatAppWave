@@ -238,7 +238,7 @@ public final class ChatHead {
             int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
             builder.setShortcutId(conversation)
                     .setLocusId(locus)
-                    .setStyle(new Notification.MessagingStyle(new Person.Builder().setName("Bạn").build())
+                    .setStyle(new Notification.MessagingStyle(new Person.Builder().setName(Language.say(context, "Bạn", "You")).build())
                             .addMessage(body == null ? "" : body, System.currentTimeMillis(), person))
                     .setBubbleMetadata(new Notification.BubbleMetadata.Builder(
                                     PendingIntent.getActivity(context, conversation.hashCode(), head, flags), face)

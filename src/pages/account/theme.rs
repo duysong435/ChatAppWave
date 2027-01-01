@@ -7,6 +7,7 @@ use crate::{appearance, icons, ui};
 
 pub(crate) fn theme_choice() -> NavPage {
     let choices = appearance::CHOICES.map(|(choice, _, label)| {
+        let label = tr!(label);
         radio()
             .checked(move || appearance::chosen() == choice)
             .accessibility_label(SharedString::from(label))
@@ -18,11 +19,11 @@ pub(crate) fn theme_choice() -> NavPage {
             .child(when(
                 move || appearance::chosen() == choice,
                 || {
-                    view().label("Đang chọn").child(ui::icon(icons::CHECK, 22.0).text_color(move || theme().primary))
+                    view().label(tr!("Đang chọn")).child(ui::icon(icons::CHECK, 22.0).text_color(move || theme().primary))
                 },
             ))
     });
-    ui::titled_page("Giao diện").child(ui::grouped_body(
-        view().child(ui::card().px_4().py_1().child(radio_group().accessibility_label("Giao diện").children(choices))),
+    ui::titled_page(tr!("Giao diện")).child(ui::grouped_body(
+        view().child(ui::card().px_4().py_1().child(radio_group().accessibility_label(tr!("Giao diện")).children(choices))),
     ))
 }

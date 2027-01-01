@@ -34,7 +34,7 @@ pub(super) fn toggle(picked: Signal<Picked>, ids: &[String], notice: Signal<Opti
         new > 0 && picked.len() + new > MAX
     });
     if full {
-        notice.set(Some("Chọn được tối đa 30 tin."));
+        notice.set(Some(tr!("Chọn được tối đa 30 tin.")));
         return;
     }
     picked.update(|picked| {
@@ -94,14 +94,14 @@ pub(super) fn bar(conversation: SharedString, Shared { picked, error, notice, ..
             list.iter().map(|m| m.body.to_string()).filter(|body| !body.is_empty()).collect::<Vec<_>>().join("\n")
         });
         drop(set_clipboard_text(words));
-        notice.set(Some("Đã sao chép."));
+        notice.set(Some(tr!("Đã sao chép.")));
         done();
     };
     let recall = move || {
         let conversation = conversation.clone();
         let ids: Vec<String> = list.with_untracked(|list| list.iter().map(|m| m.id.clone()).collect());
         ui::attempt(busy, error, async move {
-            if !ui::confirm(&format!("Thu hồi {} tin nhắn này với mọi người?", ids.len()), "Thu hồi").await {
+            if !ui::confirm(&tr!("Thu hồi {0} tin nhắn này với mọi người?", ids.len()), tr!("Thu hồi")).await {
                 return Ok(());
             }
             for id in &ids {
@@ -118,28 +118,28 @@ pub(super) fn bar(conversation: SharedString, Shared { picked, error, notice, ..
             .gap_1()
             .px_2()
             .py_1()
-            .child(ui::icon_button(icons::X, "Thôi chọn", done))
+            .child(ui::icon_button(icons::X, tr!("Thôi chọn"), done))
             .child(
-                text(move || format!("{} tin", list.with(Vec::len)))
+                text(move || tr!("{0} tin", list.with(Vec::len)))
                     .flex_1()
                     .text_size(px(16.0))
                     .text_color(move || theme().foreground),
             )
             .child(act(
                 icons::COPY,
-                "Sao chép",
+                tr!("Sao chép"),
                 computed(move || list.with(|list| list.iter().any(|m| !m.body.is_empty()))),
                 Box::new(copy),
             ))
             .child(act(
                 icons::ARROW_BEND_UP_RIGHT,
-                "Chuyển tiếp",
+                tr!("Chuyển tiếp"),
                 computed(move || any(|m| !m.once) && !secret::is(&shut)),
                 Box::new(forward),
             ))
             .child(act(
                 icons::TRASH,
-                "Thu hồi",
+                tr!("Thu hồi"),
                 computed(move || any(|m| m.sender_id == session::user_id())),
                 Box::new(recall),
             )),

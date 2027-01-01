@@ -37,6 +37,7 @@ use words::{EVERYONE, Piece};
 
 use crate::{
     call, chat_head, hidden, labels,
+    language,
     look::Look,
     media, nav,
     nearby::Place,
@@ -165,9 +166,9 @@ pub(crate) fn typing(conversation: &str) -> String {
         writing.iter().map(|user| who(conversation, user)).filter(|name| !name.is_empty()).collect();
     match names.as_slice() {
         [] => String::new(),
-        [one] => format!("{one} đang nhập…"),
-        [one, two] => format!("{one} và {two} đang nhập…"),
-        _ => format!("{} người đang nhập…", names.len()),
+        [one] => tr!("{one} đang nhập…", one),
+        [one, two] => tr!("{one} và {two} đang nhập…", one, two),
+        _ => tr!("{0} người đang nhập…", names.len()),
     }
 }
 
@@ -328,7 +329,7 @@ pub(crate) fn names_in(message: &Message) -> Vec<String> {
     if message.mentions.is_empty() {
         return Vec::new();
     }
-    message.mentions.iter().map(|user| own_name(user)).chain([EVERYONE.to_owned()]).collect()
+    message.mentions.iter().map(|user| own_name(user)).chain(EVERYONE.map(str::to_owned)).collect()
 }
 
 /// Who can be named in a group, by id and own name: all but the user.
@@ -344,7 +345,7 @@ fn mentioned_in(conversation: &str, body: &str) -> Vec<String> {
         return Vec::new();
     }
     let people = untracked(|| nameable(conversation));
-    let names: Vec<String> = people.iter().map(|(_, name)| name.clone()).chain([EVERYONE.to_owned()]).collect();
+    let names: Vec<String> = people.iter().map(|(_, name)| name.clone()).chain(EVERYONE.map(str::to_owned)).collect();
     let named: Vec<String> = words::pieces(body, &names)
         .into_iter()
         .filter_map(|piece| match piece {
@@ -352,14 +353,14 @@ fn mentioned_in(conversation: &str, body: &str) -> Vec<String> {
             _ => None,
         })
         .collect();
-    let everyone = named.iter().any(|name| name == EVERYONE);
+    let everyone = named.iter().any(|name| EVERYONE.contains(&name.as_str()));
     people.into_iter().filter(|(_, name)| everyone || named.contains(name)).map(|(user, _)| user).collect()
 }
 
 /// How a conversation calls one of its people.
 pub(crate) fn who(conversation: &str, user_id: &str) -> String {
     if user_id == session::user_id() {
-        return "Bạn".to_owned();
+        return tr!("Bạn").to_owned();
     }
     match name_of(user_id) {
         name if !name.is_empty() => name,
@@ -372,6 +373,7 @@ pub(crate) fn who(conversation: &str, user_id: &str) -> String {
 pub(crate) async fn refresh_conversations() -> Result<(), ApiError> {
     let token = session::token().await?;
     let mut list = db::conversations(&token).await?;
+    list.iter_mut().for_each(|c| language::title(&mut c.title));
     if session::signed_in() {
         secret::learn(&mut list);
         people::learn_pictures(list.iter().filter_map(|c| Some((c.peer_id.clone()?, c.peer_avatar.clone()))));
@@ -1103,13 +1105,25 @@ fn save_unsent() {
     });
 }
 
+/// What the list keeps is worded when it comes.
+fn follow_language() {
+    let before = std::cell::Cell::new(None);
+    effect(move || {
+        let now = language::shows();
+        if before.replace(Some(now)).is_some_and(|was| was != now) {
+            spawn(refresh_conversations());
+        }
+    });
+}
+
 /// Shows what an earlier run left, and queues what it could not send.
 fn restore() {
     hidden::restore();
     // Before the list: a chat is known to be secret by it.
     secret::restore();
     labels::restore();
-    if let Some(list) = cache::list() {
+    if let Some(mut list) = cache::list() {
+        list.iter_mut().for_each(|c| language::title(&mut c.title));
         chats().update(|chats| chats.conversations = Some(list));
     }
     resume(cache::unsent());
@@ -1229,6 +1243,7 @@ pub(crate) fn unsent_files() -> Vec<String> {
 
 /// Sends queued messages and follows the server while its owner lives.
 pub(crate) fn run() {
+    follow_language();
     let (outbox, queued) = async_channel::unbounded::<(String, String)>();
     chats().update(|chats| chats.outbox = Some(outbox));
     let whole = !chat_head::here();

@@ -140,13 +140,13 @@ pub(crate) fn last_seen(user_id: &str) -> String {
     let ago = unix_ms() - at;
     let minutes = (ago / 60_000.0).round();
     if ago < ONLINE_MS {
-        "Đang hoạt động".to_owned()
+        tr!("Đang hoạt động").to_owned()
     } else if minutes < 60.0 {
-        format!("Hoạt động {minutes} phút trước")
+        tr!("Hoạt động {minutes} phút trước", minutes)
     } else if minutes < 48.0 * 60.0 {
-        format!("Hoạt động {} giờ trước", (minutes / 60.0).round())
+        tr!("Hoạt động {0} giờ trước", (minutes / 60.0).round())
     } else {
-        format!("Hoạt động {} ngày trước", (minutes / 1440.0).round())
+        tr!("Hoạt động {0} ngày trước", (minutes / 1440.0).round())
     }
 }
 

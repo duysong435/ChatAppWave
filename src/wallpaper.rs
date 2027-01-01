@@ -57,9 +57,9 @@ pub(crate) enum Wallpaper {
 impl Wallpaper {
     pub(crate) fn label(&self) -> &'static str {
         match self {
-            Self::Plain => "Không có",
-            Self::Pattern(pattern) => pattern.label,
-            Self::Picture(_) => "Ảnh của bạn",
+            Self::Plain => tr!("Không có"),
+            Self::Pattern(pattern) => tr!(pattern.label),
+            Self::Picture(_) => tr!("Ảnh của bạn"),
         }
     }
 
@@ -118,7 +118,7 @@ impl Paper {
 
     pub(crate) fn label(&self) -> String {
         let of = self.of.label();
-        if self.blur == Blur::NONE { of.to_owned() } else { format!("{of} · Mờ {}%", self.blur.0) }
+        if self.blur == Blur::NONE { of.to_owned() } else { tr!("{of} · Mờ {0}%", self.blur.0, of) }
     }
 
     /// As it is saved.
@@ -202,7 +202,7 @@ pub(crate) async fn pick() -> Result<Option<Wallpaper>, &'static str> {
     };
     let bytes = file.data.bytes();
     if file.status != PickedStatus::Read || bytes.is_empty() {
-        return Err("Không đọc được ảnh này.");
+        return Err(tr!("Không đọc được ảnh này."));
     }
     let path = folder().map(|folder| folder.join(uuid::Uuid::new_v4().to_string()));
     let kept = path.filter(|path| {
@@ -210,7 +210,7 @@ pub(crate) async fn pick() -> Result<Option<Wallpaper>, &'static str> {
     });
     match kept {
         Some(path) => Ok(Some(Wallpaper::Picture(path.to_string_lossy().into_owned()))),
-        None => Err("Không lưu được ảnh này. Máy còn chỗ trống không?"),
+        None => Err(tr!("Không lưu được ảnh này. Máy còn chỗ trống không?")),
     }
 }
 

@@ -38,11 +38,11 @@ pub(super) fn choose_name(newcomer: Signal<Option<Newcomer>>) -> impl IntoElemen
         let name = username.get_untracked().trim().to_lowercase();
         let shown = shown.get_untracked().trim().to_owned();
         let problem = if shown.is_empty() {
-            Some("Nhập tên hiển thị, ví dụ Nguyễn Văn A.")
+            Some(tr!("Nhập tên hiển thị, ví dụ Nguyễn Văn A."))
         } else if !valid_username(&name) {
-            Some("Tên người dùng: 3-20 ký tự, chỉ gồm a-z, 0-9 và _.")
+            Some(tr!("Tên người dùng: 3-20 ký tự, chỉ gồm a-z, 0-9 và _."))
         } else if !agreed.get_untracked() {
-            Some(consent::MISSING)
+            Some(tr!(consent::MISSING))
         } else {
             None
         };
@@ -68,19 +68,19 @@ pub(super) fn choose_name(newcomer: Signal<Option<Newcomer>>) -> impl IntoElemen
     };
 
     frame(
-        "Chọn tên của bạn",
+        tr!("Chọn tên của bạn"),
         view()
             .gap_4()
-            .child(ui::hint("Bạn bè thấy tên hiển thị, và tìm bạn bằng tên người dùng."))
+            .child(ui::hint(tr!("Bạn bè thấy tên hiển thị, và tìm bạn bằng tên người dùng.")))
             .child(names(shown, username))
             .child(consent(agreed, error))
             .child(ui::error_line(error))
             .child(ui::primary_button(
-                move || if busy.get() { "Đang xử lý…" } else { "Vào Wave" },
+                move || if busy.get() { tr!("Đang xử lý…") } else { tr!("Vào Wave") },
                 move || !busy.get(),
                 submit,
             ))
-            .child(view().items_center().child(ui::text_button("Quay lại", back))),
+            .child(view().items_center().child(ui::text_button(tr!("Quay lại"), back))),
     )
 }
 
@@ -89,13 +89,13 @@ pub(super) fn names(shown: Signal<String>, username: Signal<String>) -> View {
     view()
         .gap_4()
         .child(
-            ui::field("Tên hiển thị (ví dụ: Nguyễn Văn A)", shown)
+            ui::field(tr!("Tên hiển thị (ví dụ: Nguyễn Văn A)"), shown)
                 .auto_capitalize(AutoCapitalize::Words)
                 .auto_correct(false)
                 .max_length(50_u32),
         )
         .child(
-            ui::field("Tên người dùng (để bạn bè tìm)", username)
+            ui::field(tr!("Tên người dùng (để bạn bè tìm)"), username)
                 .auto_capitalize(AutoCapitalize::None)
                 .auto_correct(false),
         )

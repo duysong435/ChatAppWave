@@ -3,7 +3,7 @@
 use nsh_base::{alert_dialog, button, theme};
 use nsh_core::{element::NavPage, prelude::*};
 
-use crate::{chat, icons, nav, supabase::db::Poll, ui};
+use crate::{chat, icons, language, nav, supabase::db::Poll, ui};
 
 const MAX_OPTIONS: usize = 10;
 /// The server takes 300; the text of a whole message is at most 4000.
@@ -51,10 +51,10 @@ pub(crate) fn new_poll(conversation: String) -> NavPage {
         chat::send_poll(&conversation, &question.get_untracked(), &untracked(written), poll);
         nav::pop();
     };
-    ui::titled_page("Tạo bình chọn").child(ui::scroll_body(
+    ui::titled_page(tr!("Tạo bình chọn")).child(ui::scroll_body(
         view()
-            .child(ui::field("Câu hỏi", question).max_length(LONGEST))
-            .child(ui::section("Lựa chọn"))
+            .child(ui::field(tr!("Câu hỏi"), question).max_length(LONGEST))
+            .child(ui::section(tr!("Lựa chọn")))
             .child(each(
                 move || (0..fields.get()).collect::<Vec<_>>(),
                 |at: &usize| *at,
@@ -65,7 +65,7 @@ pub(crate) fn new_poll(conversation: String) -> NavPage {
                         .items_center()
                         .gap_2()
                         .child(when(move || quiz.get(), move || right_mark(at, right)))
-                        .child(view().flex_1().child(ui::field(LABELS[at], options[at]).max_length(LONGEST)))
+                        .child(view().flex_1().child(ui::field(tr!(LABELS[at]), options[at]).max_length(LONGEST)))
                 },
             ))
             .child(when(
@@ -73,18 +73,18 @@ pub(crate) fn new_poll(conversation: String) -> NavPage {
                 move || {
                     view()
                         .items_start()
-                        .child(ui::text_button("Thêm lựa chọn", move || fields.update(|fields| *fields += 1)))
+                        .child(ui::text_button(tr!("Thêm lựa chọn"), move || fields.update(|fields| *fields += 1)))
                 },
             ))
-            .child(ui::switch_row("Đố vui: có một đáp án đúng", move || quiz.get(), move |on| quiz.set(on)))
-            .child(when(move || quiz.get(), || ui::hint("Đánh dấu đáp án đúng ở đầu dòng. Mỗi người trả lời một lần, rồi mới thấy đáp án.")))
+            .child(ui::switch_row(tr!("Đố vui: có một đáp án đúng"), move || quiz.get(), move |on| quiz.set(on)))
+            .child(when(move || quiz.get(), || ui::hint(tr!("Đánh dấu đáp án đúng ở đầu dòng. Mỗi người trả lời một lần, rồi mới thấy đáp án."))))
             .child(when(
                 move || !quiz.get(),
-                move || ui::switch_row("Cho chọn nhiều đáp án", move || multiple.get(), move |on| multiple.set(on)),
+                move || ui::switch_row(tr!("Cho chọn nhiều đáp án"), move || multiple.get(), move |on| multiple.set(on)),
             ))
-            .child(ui::switch_row("Ẩn người chọn", move || hidden.get(), move |on| hidden.set(on)))
+            .child(ui::switch_row(tr!("Ẩn người chọn"), move || hidden.get(), move |on| hidden.set(on)))
             .child(end_row(end))
-            .child(ui::primary_button("Gửi bình chọn", ready, submit)),
+            .child(ui::primary_button(tr!("Gửi bình chọn"), ready, submit)),
     ))
 }
 
@@ -94,7 +94,7 @@ fn right_mark(at: usize, right: Signal<Option<usize>>) -> impl IntoElement {
     button()
         .on_press(move || right.set(Some(at)))
         .accessibility_label(move || {
-            Some(SharedString::from(format!("{} đúng{}", LABELS[at], if chosen() { ", đã chọn" } else { "" })))
+            Some(SharedString::from(tr!("{0} đúng{1}", tr!(LABELS[at]), if chosen() { tr!(", đã chọn") } else { "" })))
         })
         .p_2()
         .active(|s| s.opacity(0.6))
@@ -105,15 +105,15 @@ fn right_mark(at: usize, right: Signal<Option<usize>>) -> impl IntoElement {
 }
 
 fn end_row(end: Signal<usize>) -> impl IntoElement {
-    let now = move || ENDS[end.get()].1;
+    let now = move || tr!(ENDS[end.get()].1);
     button()
-        .accessibility_label(move || Some(SharedString::from(format!("Kết thúc: {}", now()))))
+        .accessibility_label(move || Some(SharedString::from(tr!("Kết thúc: {0}", now()))))
         .on_press(move || {
             dismiss_keyboard();
             spawn(async move {
-                let sheet = alert_dialog().title("Kết thúc bình chọn").action_sheet();
-                let sheet = ENDS.iter().fold(sheet, |sheet, (_, label)| sheet.action(*label, *label));
-                let Ok(answer) = sheet.cancel("cancel", "Hủy").show().await else {
+                let sheet = alert_dialog().title(language::either("Kết thúc bình chọn", "When the poll ends")).action_sheet();
+                let sheet = ENDS.iter().fold(sheet, |sheet, (_, label)| sheet.action(*label, tr!(*label)));
+                let Ok(answer) = sheet.cancel("cancel", tr!("Hủy")).show().await else {
                     return;
                 };
                 if let Some(at) = ENDS.iter().position(|(_, label)| answer.action.as_deref() == Some(*label)) {
@@ -126,7 +126,7 @@ fn end_row(end: Signal<usize>) -> impl IntoElement {
         .gap_3()
         .py_3()
         .active(|s| s.opacity(0.6))
-        .child(text("Kết thúc").flex_1().text_size(px(16.0)).text_color(move || theme().foreground))
+        .child(text(language::either("Kết thúc", "Ends")).flex_1().text_size(px(16.0)).text_color(move || theme().foreground))
         .child(ui::hint(now))
         .child(ui::icon(icons::CARET_RIGHT, 16.0).text_color(move || theme().muted_foreground))
 }

@@ -29,15 +29,15 @@ pub(crate) fn starred() -> NavPage {
         list.retain(|hit| stars::on(&hit.id) && !hidden::shut(&hit.conversation_id));
         list
     });
-    ui::titled_page("Tin đánh dấu sao").child(ui::scroll_body(
+    ui::titled_page(tr!("Tin đánh dấu sao")).child(ui::scroll_body(
         view()
             .gap_3()
             .child(ui::error_line(error))
-            .child(when(move || error.get().is_some(), move || ui::text_button("Thử lại", load)))
-            .child(when(move || found.with(Option::is_none) && error.get().is_none(), || ui::hint("Đang tải…")))
+            .child(when(move || error.get().is_some(), move || ui::text_button(tr!("Thử lại"), load)))
+            .child(when(move || found.with(Option::is_none) && error.get().is_none(), || ui::hint(tr!("Đang tải…"))))
             .child(when(
                 move || found.with(Option::is_some) && shown.with(Vec::is_empty),
-                || ui::hint("Chưa có tin nào. Nhấn giữ một tin nhắn rồi chọn \"Đánh dấu sao\"."),
+                || ui::hint(tr!("Chưa có tin nào. Nhấn giữ một tin nhắn rồi chọn \"Đánh dấu sao\".")),
             ))
             .child(each(move || shown.get(), |hit: &Hit| hit.id.clone(), |hit, _| result(hit.get_untracked(), true))),
     ))

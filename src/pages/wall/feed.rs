@@ -35,7 +35,7 @@ pub(crate) fn feed() -> impl IntoElement {
         });
     };
     load();
-    let empty = || "Chưa có bài đăng nào. Đăng bài đầu tiên, hoặc kết bạn để thấy bài của họ.";
+    let empty = || tr!("Chưa có bài đăng nào. Đăng bài đầu tiên, hoặc kết bạn để thấy bài của họ.");
     let page = ui::grouped_tab(view().child(faces()).child(entry()).child(prompt()).child(list(Of::Friends, Place::Feed, loading, error, empty)));
     ui::pulled(page, loading, load)
 }

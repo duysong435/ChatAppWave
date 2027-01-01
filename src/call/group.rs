@@ -110,14 +110,14 @@ pub(super) fn calling(call: Call) -> impl IntoElement {
     let of = computed(move || chat::conversation(&conversation));
     let now = ticking(phase);
     let status = light(move || match phase.get() {
-        Some(Phase::Incoming) if video => format!("{starter} gọi video nhóm"),
-        Some(Phase::Incoming) => format!("{starter} gọi nhóm"),
-        Some(Phase::Calling) if met.get() => "Đang chờ người khác…".to_owned(),
-        Some(Phase::Calling) if rings.get() => "Đang đổ chuông…".to_owned(),
-        Some(Phase::Calling) => "Đang gọi…".to_owned(),
-        Some(Phase::Connecting) => "Đang kết nối…".to_owned(),
+        Some(Phase::Incoming) if video => tr!("{starter} gọi video nhóm", starter),
+        Some(Phase::Incoming) => tr!("{starter} gọi nhóm", starter),
+        Some(Phase::Calling) if met.get() => tr!("Đang chờ người khác…").to_owned(),
+        Some(Phase::Calling) if rings.get() => tr!("Đang đổ chuông…").to_owned(),
+        Some(Phase::Calling) => tr!("Đang gọi…").to_owned(),
+        Some(Phase::Connecting) => tr!("Đang kết nối…").to_owned(),
         Some(Phase::Connected(since)) => {
-            format!("{} người · {}", others.get() + 1, ui::clock((now.get() - since) / 1000.0))
+            tr!("{0} người · {1}", others.get() + 1, ui::clock((now.get() - since) / 1000.0))
         }
         Some(Phase::Over(why)) => why.to_owned(),
         None => String::new(),
@@ -161,7 +161,7 @@ async fn follow(
         match answer {
             // Or the user was taken out of the group, or is there on another
             // device.
-            Ok(call) if call.state == "ended" => return over(id, "Cuộc gọi đã kết thúc."),
+            Ok(call) if call.state == "ended" => return over(id, tr!("Cuộc gọi đã kết thúc.")),
             Ok(call) => {
                 others.set(call.people.len());
                 rings.set(call.rings);
@@ -189,7 +189,7 @@ async fn follow(
         }
         if alone_since.is_some_and(|since| unix_ms() - since > ALONE_MS) {
             end(End::Seat(seat));
-            return over(id, if met.get_untracked() { "Mọi người đã rời cuộc gọi." } else { "Không có ai trả lời." });
+            return over(id, if met.get_untracked() { tr!("Mọi người đã rời cuộc gọi.") } else { tr!("Không có ai trả lời.") });
         }
         let wait = if matches!(now(), Some(Phase::Connected(_))) { 10 } else { 3 };
         let _ = select(pin!(timer(Duration::from_secs(wait))), pin!(nudged.recv())).await;

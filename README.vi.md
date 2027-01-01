@@ -28,7 +28,7 @@ Wave là một app chat đầy đủ: phần app Android và phần server đề
 - **App** viết bằng Rust trên [Native Shell](https://nsh.dev), thêm một ít Java cho những việc Android bắt buộc, như thông báo và chuông cuộc gọi.
 - **Server** là [Supabase](https://supabase.com): Postgres, Realtime, Storage và vài Edge Function. Không có máy chủ nào khác phải tự viết hay trông coi.
 
-Giao diện hiện chỉ có tiếng Việt.
+Giao diện có tiếng Việt và tiếng Anh. App theo ngôn ngữ của máy, và bạn có thể chọn ngôn ngữ khác trong app.
 
 > [!IMPORTANT]
 > Trò chuyện thường và nhóm **không** được mã hóa đầu cuối. Tin nhắn được mã hóa khi lưu trên server, nhưng server giải mã được để tìm kiếm và gửi thông báo, nên người điều hành server đọc được tin.

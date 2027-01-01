@@ -6,6 +6,7 @@ use nsh_core::{element::NavPage, prelude::*, time::unix_ms};
 
 use super::{Actions, contacts::settings_button, found_row, people_card};
 use crate::{
+    language,
     nearby::{self, Refused},
     people, session,
     supabase::nearby::{self as server, Near},
@@ -17,7 +18,7 @@ const SHOWN_MS: f64 = 3_600_000.0;
 
 fn distance(km: u32) -> String {
     // The server tells no closer than this.
-    if km <= 2 { "trong khoảng 2 km".to_owned() } else { format!("cách khoảng {km} km") }
+    if km <= 2 { tr!("trong khoảng 2 km").to_owned() } else { tr!("cách khoảng {km} km", km) }
 }
 
 pub(crate) fn nearby() -> NavPage {
@@ -76,7 +77,7 @@ pub(crate) fn nearby() -> NavPage {
         });
     };
 
-    ui::titled_page("Tìm quanh đây").child(ui::scroll_body(
+    ui::titled_page(tr!("Tìm quanh đây")).child(ui::scroll_body(
         view()
             .gap_3()
             .child(ui::error_line(error))
@@ -84,9 +85,9 @@ pub(crate) fn nearby() -> NavPage {
                 move || refused.get().is_some(),
                 move || {
                     ui::hint(move || match refused.get() {
-                        Some(Refused::Off) => "Vị trí trên máy đang tắt. Bật lên rồi thử lại.",
-                        Some(Refused::Failed) => "Máy chưa biết đang ở đâu. Thử lại sau ít phút.",
-                        _ => "Bạn chưa cho phép dùng vị trí.",
+                        Some(Refused::Off) => tr!("Vị trí trên máy đang tắt. Bật lên rồi thử lại."),
+                        Some(Refused::Failed) => tr!("Máy chưa biết đang ở đâu. Thử lại sau ít phút."),
+                        _ => tr!("Bạn chưa cho phép dùng vị trí."),
                     })
                 },
             ))
@@ -99,25 +100,25 @@ pub(crate) fn nearby() -> NavPage {
                             .gap_3()
                             .child(ui::hint(move || {
                                 let left = until.get().unwrap_or_default() - now.get();
-                                format!("Người quanh đây còn thấy bạn trong {} phút.", (left / 60_000.0).ceil().max(1.0))
+                                tr!("Người quanh đây còn thấy bạn trong {0} phút.", (left / 60_000.0).ceil().max(1.0))
                             }))
                             .child(
                                 view()
                                     .flex_row()
                                     .gap_2()
-                                    .child(ui::pill_button("Tìm lại", true, look))
-                                    .child(ui::pill_button("Ẩn tôi", false, hide)),
+                                    .child(ui::pill_button(tr!("Tìm lại"), true, look))
+                                    .child(ui::pill_button(tr!("Ẩn tôi"), false, hide)),
                             )
                             .child(when(
                                 move || actions.busy.get(),
-                                || ui::hint("Đang tải…"),
+                                || ui::hint(tr!("Đang tải…")),
                             ))
                             .child(
                                 when(
                                     move || found.with(Vec::is_empty),
                                     || {
                                         ui::hint(
-                                            "Chưa có ai trong 20 km. Người khác chỉ hiện ra khi họ cũng đang tìm quanh đây.",
+                                            tr!("Chưa có ai trong 20 km. Người khác chỉ hiện ra khi họ cũng đang tìm quanh đây."),
                                         )
                                     },
                                 )
@@ -138,13 +139,13 @@ pub(crate) fn nearby() -> NavPage {
                     view()
                         .gap_3()
                         .child(ui::hint(
-                            "Xem ai trong 20 km cũng đang tìm bạn. Khi bạn tìm, họ thấy tên, ảnh và khoảng cách ước chừng của bạn trong 1 giờ. Bạn ẩn đi lúc nào cũng được.",
+                            tr!("Xem ai trong 20 km cũng đang tìm bạn. Khi bạn tìm, họ thấy tên, ảnh và khoảng cách ước chừng của bạn trong 1 giờ. Bạn ẩn đi lúc nào cũng được."),
                         ))
                         .child(ui::hint(
-                            "Wave chỉ gửi vị trí gần đúng, lệch khoảng 1 km, và xóa sau 1 giờ. Không ai thấy vị trí của bạn trên bản đồ.",
+                            tr!("Wave chỉ gửi vị trí gần đúng, lệch khoảng 1 km, và xóa sau 1 giờ. Không ai thấy vị trí của bạn trên bản đồ."),
                         ))
                         .child(ui::primary_button(
-                            move || if actions.busy.get() { "Đang tìm…" } else { "Tìm quanh đây" },
+                            move || if actions.busy.get() { tr!("Đang tìm…") } else { language::either("Tìm quanh đây", "Search nearby") },
                             move || !actions.busy.get(),
                             look,
                         ))

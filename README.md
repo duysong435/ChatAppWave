@@ -28,7 +28,7 @@ Wave is a complete chat app: both the Android app and its server are in this rep
 - **The app** is written in Rust on [Native Shell](https://nsh.dev), with a little Java where Android requires it, such as notifications and ringing.
 - **The server** is [Supabase](https://supabase.com): Postgres, Realtime, Storage and a few Edge Functions. There is no other backend to write or look after.
 
-The interface is in Vietnamese only for now.
+The interface is in Vietnamese and English. It follows the language of the phone, and you can choose another in the app.
 
 > [!IMPORTANT]
 > Ordinary chats and groups are **not** end-to-end encrypted. Messages are encrypted at rest, but the server can decrypt them for search and notifications, so whoever runs the server can read them.
@@ -114,7 +114,7 @@ flowchart LR
 
 Bug reports, ideas and pull requests are welcome, in English or Vietnamese.
 
-- [CONTRIBUTING.md](CONTRIBUTING.md) (in Vietnamese) explains the conventions. In short: names, comments, tests and commits are in English, the interface is in Vietnamese, every feature comes with a test, and `cargo test --lib` and `cargo clippy --lib --tests` must pass.
+- [CONTRIBUTING.md](CONTRIBUTING.md) (in Vietnamese) explains the conventions. In short: names, comments, tests and commits are in English, texts of the interface are written in Vietnamese with an English translation, every feature comes with a test, and `cargo test --lib` and `cargo clippy --lib --tests` must pass.
 - Found a bug or have an idea? [Open an issue](https://github.com/duysong435/ChatAppWave/issues/new/choose).
 - Found a vulnerability? Please do not open an issue; follow [SECURITY.md](SECURITY.md).
 

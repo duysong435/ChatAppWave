@@ -22,7 +22,7 @@ node build.mjs nsh run --target android   # cần .env và một project Supabas
 
 Những điểm hay bị nhắc nhất:
 
-- Chữ trên giao diện là tiếng Việt; tên, comment, test và commit là tiếng Anh.
+- Chữ trên giao diện viết bằng tiếng Việt trong `tr!("…")`, kèm bản tiếng Anh ở `src/language/english.rs`; tên, comment, test và commit là tiếng Anh.
 - Đừng chạy `cargo fmt` cho cả file: code không theo đúng định dạng đó, diff sẽ lẫn dòng không liên quan.
 - Quyền và giới hạn do database giữ (RLS và RPC), không phải do app. Thêm quy tắc thì thêm ở SQL trước.
 - Thay đổi database là một file migration mới. Không sửa file đã có.

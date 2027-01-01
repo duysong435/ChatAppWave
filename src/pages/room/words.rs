@@ -11,6 +11,7 @@ use crate::{
         words::{Piece, Style, address, cover, only_emoji, styled},
     },
     icons, invite, preview,
+    language,
     stickers::pictures,
     ui,
 };
@@ -117,9 +118,9 @@ pub(super) fn content(
                 when(move || sticker.with(Option::is_none) && shown_card.with(Option::is_none), move || {
                 text(move || {
                     if recalled() {
-                        return "Tin nhắn đã thu hồi".into();
+                        return tr!("Tin nhắn đã thu hồi").into();
                     }
-                    message.with(|m| m.as_ref().map(|m| m.body.clone()).unwrap_or_default())
+                    message.with(|m| m.as_ref().map(|m| language::call(&m.body)).unwrap_or_default())
                 })
                 .text_size(move || if large.get() { px(44.0) } else { px(16.0) })
                 .text_color(color)
@@ -141,7 +142,7 @@ fn place_or_person(
     error: Signal<Option<&'static str>>,
 ) -> impl IntoElement {
     let (icon, title, note, link) = match shown {
-        Card::Place(place) => (icons::MAP_PIN_FILL, "Vị trí".to_owned(), "Mở bản đồ".to_owned(), cards::map(place)),
+        Card::Place(place) => (icons::MAP_PIN_FILL, tr!("Vị trí").to_owned(), tr!("Mở bản đồ").to_owned(), cards::map(place)),
         Card::Person { name, username } => {
             (icons::IDENTIFICATION_CARD_FILL, name, format!("@{username}"), invite::link_to_person(&username))
         }
@@ -235,7 +236,7 @@ pub(in crate::pages) fn open(link: String, error: Signal<Option<&'static str>>) 
     }
     spawn(async move {
         if !open_url(link).await {
-            let _ = error.try_set(Some("Không mở được liên kết này."));
+            let _ = error.try_set(Some(tr!("Không mở được liên kết này.")));
         }
     });
 }

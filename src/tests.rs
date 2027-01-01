@@ -27,6 +27,7 @@ mod group_log;
 mod hidden;
 mod invites;
 mod kept;
+mod languages;
 mod labels;
 mod lock;
 mod members;
@@ -145,6 +146,7 @@ fn launch_against(
     let first = match storage.entries() {
         // The lock hides the pages.
         kept if kept.contains_key("lock") => "Nhập mã PIN",
+        kept if kept.get("language").is_some_and(|code| code == "en") => "New group",
         kept if kept.contains_key("session") => "Tạo nhóm",
         _ => "Wave",
     };

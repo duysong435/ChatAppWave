@@ -12,6 +12,7 @@ use super::{
 use crate::{
     icons,
     labels::{self, LONGEST, MAX},
+    language,
     nav::{self, Route},
     supabase::labels::Label,
     ui,
@@ -24,11 +25,11 @@ pub(crate) fn labels(conversation: Option<String>) -> NavPage {
     let (of, first) = (conversation.clone(), conversation.clone());
     let none = computed(|| labels::all().is_empty());
     let full = computed(|| labels::all().len() >= MAX);
-    ui::titled_page(if conversation.is_some() { "Gắn nhãn" } else { "Nhãn" }).child(ui::grouped_body(
+    ui::titled_page(if conversation.is_some() { tr!("Gắn nhãn") } else { tr!("Nhãn") }).child(ui::grouped_body(
         view()
             .gap_4()
             .child(when(none, || {
-                ui::hint("Nhãn giúp chia các cuộc trò chuyện thành nhóm, như Gia đình hay Công việc. Chỉ bạn thấy nhãn của mình.")
+                ui::hint(tr!("Nhãn giúp chia các cuộc trò chuyện thành nhóm, như Gia đình hay Công việc. Chỉ bạn thấy nhãn của mình."))
             }))
             .child(ui::error_line(error))
             .child(ui::card().child(each(
@@ -37,9 +38,9 @@ pub(crate) fn labels(conversation: Option<String>) -> NavPage {
                 move |label, _| row(label, of.clone(), busy, error),
             )))
             .child(
-                when(full, || ui::hint("Bạn có tối đa 20 nhãn.")).otherwise(move || {
+                when(full, || ui::hint(tr!("Bạn có tối đa 20 nhãn."))).otherwise(move || {
                     let first = first.clone();
-                    ui::primary_button("Tạo nhãn mới", || true, move || {
+                    ui::primary_button(tr!("Tạo nhãn mới"), || true, move || {
                         nav::push(Route::Label(None, first.clone()));
                     })
                 }),
@@ -59,7 +60,7 @@ fn row(
     let name = move || label.with(|label| label.name.clone());
     button()
         .accessibility_label(move || {
-            Some(SharedString::from(if on.get() { format!("{}, đã gắn", name()) } else { name() }))
+            Some(SharedString::from(if on.get() { tr!("{0}, đã gắn", name()) } else { name() }))
         })
         .flex_row()
         .items_center()
@@ -86,7 +87,7 @@ fn row(
                 .text_color(move || if on.get() { theme().primary } else { theme().muted_foreground })
                 .into_element()
         } else {
-            ui::hint(move || format!("{} cuộc trò chuyện", label.with(|label| label.chats.len()))).into_element()
+            ui::hint(move || tr!("{0} cuộc trò chuyện", label.with(|label| label.chats.len()))).into_element()
         })
 }
 
@@ -136,29 +137,29 @@ pub(crate) fn label(id: Option<String>, first: Option<String>) -> NavPage {
     let delete = move || {
         let id = gone.clone();
         ui::attempt(busy, error, async move {
-            if ui::confirm("Xóa nhãn này? Các cuộc trò chuyện vẫn còn.", "Xóa nhãn").await {
+            if ui::confirm(tr!("Xóa nhãn này? Các cuộc trò chuyện vẫn còn."), tr!("Xóa nhãn")).await {
                 labels::delete(&id).await?;
                 close(nav_route(false, &id));
             }
             Ok(())
         });
     };
-    ui::titled_page(if is_new { "Nhãn mới" } else { "Sửa nhãn" }).child(ui::scroll_body(
+    ui::titled_page(if is_new { tr!("Nhãn mới") } else { language::either("Sửa nhãn", "Edit label") }).child(ui::scroll_body(
         view()
-            .child(ui::field("Tên nhãn", name).max_length(LONGEST))
-            .child(when(taken, || ui::hint("Bạn đã có nhãn tên này.")))
+            .child(ui::field(tr!("Tên nhãn"), name).max_length(LONGEST))
+            .child(when(taken, || ui::hint(tr!("Bạn đã có nhãn tên này."))))
             .child(view().flex_row().justify_between().py_2().children((0..ui::TONE_COUNT).map(|at| dot(at, color))))
             .child(ui::error_line(error))
             .child(ui::primary_button(
-                "Lưu",
+                tr!("Lưu"),
                 move || !busy.get() && !taken.get() && name.with(|name| !name.trim().is_empty()),
                 save,
             ))
             .child(when(move || !is_new, move || {
-                ui::danger_button("Xóa nhãn", move || !busy.get(), delete.clone())
+                ui::danger_button(tr!("Xóa nhãn"), move || !busy.get(), delete.clone())
             }))
-            .child(ui::section("Cuộc trò chuyện"))
-            .child(ui::search_field("Tìm người hoặc nhóm", query))
+            .child(ui::section(tr!("Cuộc trò chuyện")))
+            .child(ui::search_field(tr!("Tìm người hoặc nhóm"), query))
             .child(each(
                 move || shown.get(),
                 String::clone,
@@ -182,11 +183,15 @@ fn close(id: Option<String>) {
 
 const COLORS: [&str; ui::TONE_COUNT] = ["Đỏ", "Cam", "Tím", "Lục", "Ngọc", "Lam", "Hồng"];
 
+fn color_name(at: usize) -> &'static str {
+    tr!(COLORS[at])
+}
+
 fn dot(at: usize, color: Signal<usize>) -> impl IntoElement {
     let chosen = computed(move || color.get() == at);
     button()
         .accessibility_label(move || {
-            Some(SharedString::from(if chosen.get() { format!("{}, đang chọn", COLORS[at]) } else { COLORS[at].to_owned() }))
+            Some(SharedString::from(if chosen.get() { tr!("{0}, đang chọn", color_name(at)) } else { color_name(at).to_owned() }))
         })
         .on_press(move || color.set(at))
         .size(px(40.0))

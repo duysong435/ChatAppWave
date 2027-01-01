@@ -7,6 +7,7 @@ use nsh_core::{element::NavPage, prelude::*};
 
 use crate::{
     chat,
+    language,
     media::kept::{self, Sort},
     ui,
 };
@@ -26,18 +27,19 @@ pub(crate) fn kept() -> NavPage {
     let of = move |sort| sizes.with(|sizes| sizes.as_ref().map(|sizes| sizes.get(&sort).copied().unwrap_or(0)));
     let total = move || match sizes.with(|sizes| sizes.as_ref().map(|sizes| sizes.values().sum::<u64>())) {
         Some(total) => shown(total),
-        None => "Đang tính…".to_owned(),
+        None => tr!("Đang tính…").to_owned(),
     };
     let remove = move |sort: Sort, name: &'static str| {
         spawn(async move {
-            let title = format!("Xóa {} khỏi máy này? Mở lại tin nhắn thì app tải lại.", name.to_lowercase());
-            if ui::confirm(&title, "Xóa").await {
+            let title = tr!("Xóa {0} khỏi máy này? Mở lại tin nhắn thì app tải lại.", name.to_lowercase());
+            if ui::confirm(&title, tr!("Xóa")).await {
                 kept::remove(sort, chat::unsent_files()).await;
                 look();
             }
         });
     };
     let rows = SORTS.map(|(sort, name)| {
+        let name = if sort == Sort::Pictures { language::either(name, "Photos") } else { tr!(name) };
         view()
             .flex_row()
             .items_center()
@@ -54,11 +56,11 @@ pub(crate) fn kept() -> NavPage {
                 move || of(sort).is_some_and(|bytes| bytes > 0),
                 move || {
                     button()
-                        .accessibility_label(Some(SharedString::from(format!("Xóa {}", name.to_lowercase()))))
+                        .accessibility_label(Some(SharedString::from(tr!("Xóa {0}", name.to_lowercase()))))
                         .on_press(move || remove(sort, name))
                         .p_2()
                         .active(|s| s.opacity(0.6))
-                        .child(text("Xóa").text_size(px(16.0)).text_color(move || theme().destructive))
+                        .child(text(tr!("Xóa")).text_size(px(16.0)).text_color(move || theme().destructive))
                 },
             ))
     });
@@ -69,7 +71,7 @@ pub(crate) fn kept() -> NavPage {
             limit.set(at);
         })
     });
-    ui::titled_page("Bộ nhớ").child(ui::grouped_body(
+    ui::titled_page(tr!("Bộ nhớ")).child(ui::grouped_body(
         view()
             .child(
                 view()
@@ -81,13 +83,13 @@ pub(crate) fn kept() -> NavPage {
                             .font_weight(FontWeight::BOLD)
                             .text_color(move || theme().foreground),
                     )
-                    .child(ui::hint("ảnh, video và tệp của tin nhắn trên máy này")),
+                    .child(ui::hint(tr!("ảnh, video và tệp của tin nhắn trên máy này"))),
             )
             .child(ui::card().children(rows))
-            .child(ui::section("Giữ tối đa"))
+            .child(ui::section(tr!("Giữ tối đa")))
             .child(view().flex_row().flex_wrap().gap_2().children(limits))
             .child(ui::hint(
-                "Quá mức này, tệp cũ nhất bị xóa khỏi máy khi mở app. Tin nhắn vẫn còn, và tệp được tải lại khi bạn xem.",
+                tr!("Quá mức này, tệp cũ nhất bị xóa khỏi máy khi mở app. Tin nhắn vẫn còn, và tệp được tải lại khi bạn xem."),
             )),
     ))
 }
@@ -96,8 +98,8 @@ pub(crate) fn kept() -> NavPage {
 fn shown(bytes: u64) -> String {
     let megabytes = bytes as f64 / 1024.0 / 1024.0;
     match megabytes {
-        _ if bytes == 0 => "Trống".to_owned(),
-        size if size < 0.1 => "Dưới 0,1 MB".to_owned(),
+        _ if bytes == 0 => tr!("Trống").to_owned(),
+        size if size < 0.1 => tr!("Dưới 0,1 MB").to_owned(),
         size if size < 1024.0 => format!("{size:.1} MB").replace('.', ","),
         size => format!("{:.1} GB", size / 1024.0).replace('.', ","),
     }

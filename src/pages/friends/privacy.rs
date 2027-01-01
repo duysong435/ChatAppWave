@@ -36,37 +36,37 @@ pub(crate) fn blocked() -> NavPage {
                 .px_4()
                 .pt_1()
                 .pb_4()
-                .child(ui::switch_row("Trạng thái hoạt động", move || shown.get() == Some(true), show))
+                .child(ui::switch_row(tr!("Trạng thái hoạt động"), move || shown.get() == Some(true), show))
                 .child(ui::hint(move || {
                     if shown.get() == Some(true) {
-                        "Bạn bè thấy khi bạn đang hoạt động và lần cuối bạn mở app. Tắt đi thì bạn cũng không thấy của họ."
+                        tr!("Bạn bè thấy khi bạn đang hoạt động và lần cuối bạn mở app. Tắt đi thì bạn cũng không thấy của họ.")
                     } else {
-                        "Bạn bè không thấy khi nào bạn hoạt động, và bạn cũng không thấy của họ."
+                        tr!("Bạn bè không thấy khi nào bạn hoạt động, và bạn cũng không thấy của họ.")
                     }
                 }))
         },
     );
-    ui::titled_page("Quyền riêng tư").child(ui::grouped_body(
+    ui::titled_page(tr!("Quyền riêng tư")).child(ui::grouped_body(
         view()
             .child(ui::error_line(error))
             .child(activity)
             .child(strangers::switches())
-            .child(ui::section("Chặn"))
+            .child(ui::section(tr!("Chặn")))
             .child(ui::card().child(ui::setting(
                 icons::PROHIBIT_FILL,
                 ui::tile::RED,
-                "Chặn một người",
+                tr!("Chặn một người"),
                 || match people::all(Relation::Blocked).len() {
                     _ if !people::loaded() => String::new(),
-                    0 => "Bạn chưa chặn ai".to_owned(),
-                    count => format!("Đang chặn {count} người"),
+                    0 => tr!("Bạn chưa chặn ai").to_owned(),
+                    count => tr!("Đang chặn {count} người", count),
                 },
                 || nav::push(Route::Block),
             )))
             .child(ui::hint(
-                "Người bị chặn không nhắn tin, gọi hay kết bạn với bạn được, và không được báo là đã bị chặn. Bỏ chặn không tự kết bạn lại.",
+                tr!("Người bị chặn không nhắn tin, gọi hay kết bạn với bạn được, và không được báo là đã bị chặn. Bỏ chặn không tự kết bạn lại."),
             ))
-            .child(group("Đã chặn", Relation::Blocked, actions)),
+            .child(group(tr!("Đã chặn"), Relation::Blocked, actions)),
     ))
 }
 
@@ -95,16 +95,16 @@ pub(crate) fn block() -> NavPage {
             },
         )
     };
-    ui::titled_page("Chặn một người").child(ui::grouped_body(
+    ui::titled_page(tr!("Chặn một người")).child(ui::grouped_body(
         view()
-            .child(ui::search_field("Tên người dùng hoặc số điện thoại", query))
+            .child(ui::search_field(tr!("Tên người dùng hoặc số điện thoại"), query))
             .child(ui::error_line(error))
             .child(
                 when(searching, move || {
                     view()
                         .child(when(
                             move || found.with(|f| f.as_ref().is_some_and(Vec::is_empty)),
-                            || ui::hint("Không tìm thấy ai."),
+                            || ui::hint(tr!("Không tìm thấy ai.")),
                         ))
                         .child(when(
                             move || found.with(|f| f.as_ref().is_some_and(|f| !f.is_empty())),
@@ -123,8 +123,8 @@ pub(crate) fn block() -> NavPage {
                 .otherwise(move || {
                     view()
                         .gap_3()
-                        .child(known("Lời mời kết bạn", Relation::Incoming))
-                        .child(known("Bạn bè", Relation::Friend))
+                        .child(known(tr!("Lời mời kết bạn"), Relation::Incoming))
+                        .child(known(tr!("Bạn bè"), Relation::Friend))
                 }),
             ),
     ))
@@ -138,15 +138,15 @@ fn choice(person: Profile, note: Option<String>, actions: Actions) -> impl IntoE
         let row = ui::person_row(&person, note.as_deref());
         let person = person.clone();
         let button = if blocked.get() {
-            ui::pill_button("Bỏ chặn", false, move || actions.change(&person.id, Change::Unblock)).into_element()
+            ui::pill_button(tr!("Bỏ chặn"), false, move || actions.change(&person.id, Change::Unblock)).into_element()
         } else {
-            ui::pill_button("Chặn", false, move || {
+            ui::pill_button(tr!("Chặn"), false, move || {
                 let person = person.clone();
                 dismiss_keyboard();
                 ui::attempt(actions.busy, actions.error, async move {
                     let name = people::nickname(&person.id).unwrap_or(person.display_name);
-                    let question = format!("Chặn {name}? Hai bạn sẽ không nhắn tin được và không còn là bạn bè.");
-                    if ui::confirm(&question, "Chặn").await {
+                    let question = tr!("Chặn {name}? Hai bạn sẽ không nhắn tin được và không còn là bạn bè.", name);
+                    if ui::confirm(&question, tr!("Chặn")).await {
                         people::change(&person.id, Change::Block).await?;
                         // Back to the list, which now has them.
                         nav::close(&Route::Block);

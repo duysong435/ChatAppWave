@@ -10,6 +10,7 @@ use nsh_core::{
 use super::{Status, members::count};
 use crate::{
     chat, icons,
+    language,
     nav::{self, Route},
     session,
     supabase::{
@@ -39,7 +40,7 @@ pub(super) fn group(conversation: Conversation, settings: View, status: Status) 
     }
     let leave = {
         let id = id.clone();
-        move || remove(id.clone(), session::user_id(), "Rời nhóm này?", "Rời nhóm", status)
+        move || remove(id.clone(), session::user_id(), tr!("Rời nhóm này?"), tr!("Rời nhóm"), status)
     };
     let leads = computed(move || of.with(|of| of.as_ref().is_some_and(Conversation::leads)));
     let (people, rules, end) = (id.clone(), id.clone(), id.clone());
@@ -52,13 +53,13 @@ pub(super) fn group(conversation: Conversation, settings: View, status: Status) 
         .child(settings)
         .child(when(is_owner, move || rule_switches(rules.clone(), of, status)))
         .child(when(leads, move || slow_mode(slow.clone(), status)))
-        .child(view().items_center().child(ui::text_button("Nhật ký nhóm", move || {
+        .child(view().items_center().child(ui::text_button(tr!("Nhật ký nhóm"), move || {
             nav::push(Route::GroupLog(log.to_string()));
         })))
-        .child(ui::danger_button("Rời nhóm", || true, leave))
+        .child(ui::danger_button(tr!("Rời nhóm"), || true, leave))
         .child(when(is_owner, move || {
             let id = end.clone();
-            ui::danger_button("Giải tán nhóm", move || !busy.get(), move || dissolve(id.clone(), of, status))
+            ui::danger_button(tr!("Giải tán nhóm"), move || !busy.get(), move || dissolve(id.clone(), of, status))
         }))
 }
 
@@ -68,12 +69,12 @@ fn ways(id: SharedString, can_add: Memo<bool>) -> View {
     ui::card()
         .px_4()
         .py_1()
-        .child(way(icons::USERS, move || format!("Thành viên ({})", count(&shown)), move || {
+        .child(way(icons::USERS, move || tr!("Thành viên ({0})", count(&shown)), move || {
             nav::push(Route::Members(all.to_string()));
         }))
         .child(when(can_add, move || {
             let id = invite.clone();
-            way(icons::LINK_SIMPLE, || "Link mời".to_owned(), move || nav::push(Route::Invite(id.to_string())))
+            way(icons::LINK_SIMPLE, || tr!("Link mời").to_owned(), move || nav::push(Route::Invite(id.to_string())))
         }))
 }
 
@@ -127,14 +128,14 @@ fn about(
         view()
             .items_center()
             .child(ui::text_button(
-                move || if picture.with(Option::is_some) { "Đổi ảnh nhóm" } else { "Chọn ảnh nhóm" },
+                move || if picture.with(Option::is_some) { tr!("Đổi ảnh nhóm") } else { tr!("Chọn ảnh nhóm") },
                 move || ui::attempt(busy, error, choose_picture(choose.clone(), picture)),
             ))
             .child(when(
                 move || picture.with(Option::is_some),
                 move || {
                     let id = clear.clone();
-                    ui::text_button("Gỡ ảnh", move || {
+                    ui::text_button(tr!("Gỡ ảnh"), move || {
                         let id = id.clone();
                         ui::attempt(busy, error, async move { set_picture(&id, picture, None).await });
                     })
@@ -148,10 +149,10 @@ fn about(
             when(can_edit, move || {
                 view()
                     .gap_3()
-                    .child(ui::field("Tên nhóm", name).max_length(60_u32))
-                    .child(ui::field("Mô tả nhóm", description).max_length(300_u32))
+                    .child(ui::field(tr!("Tên nhóm"), name).max_length(60_u32))
+                    .child(ui::field(tr!("Mô tả nhóm"), description).max_length(300_u32))
                     .child(ui::primary_button(
-                        "Lưu",
+                        tr!("Lưu"),
                         move || !busy.get() && changed() && name.with(|name| !name.trim().is_empty()),
                         save.clone(),
                     ))
@@ -231,15 +232,15 @@ fn rule_switches(id: SharedString, of: Memo<Option<Conversation>>, status: Statu
             },
         )
     };
-    view().gap_2().child(ui::section("Thành viên được phép")).child(
+    view().gap_2().child(ui::section(tr!("Thành viên được phép"))).child(
         ui::card()
             .px_4()
             .py_1()
-            .child(rule("Thêm người", |rules| rules.members_add, |rules, on| rules.members_add = on))
-            .child(rule("Nhắn tin", |rules| rules.members_write, |rules, on| rules.members_write = on))
-            .child(rule("Sửa thông tin, ghim tin", |rules| rules.members_edit, |rules, on| rules.members_edit = on)),
+            .child(rule(tr!("Thêm người"), |rules| rules.members_add, |rules, on| rules.members_add = on))
+            .child(rule(language::either("Nhắn tin", "Send messages"), |rules| rules.members_write, |rules, on| rules.members_write = on))
+            .child(rule(tr!("Sửa thông tin, ghim tin"), |rules| rules.members_edit, |rules, on| rules.members_edit = on)),
     )
-    .child(ui::hint("Muốn khác cho một người, mở Thành viên rồi bấm Quản lý cạnh tên người đó."))
+    .child(ui::hint(tr!("Muốn khác cho một người, mở Thành viên rồi bấm Quản lý cạnh tên người đó.")))
 }
 
 /// Each choice, in seconds: the database knows no others.
@@ -261,7 +262,7 @@ fn slow_mode(id: SharedString, status: Status) -> impl IntoElement {
     };
     let choices = PACES.map(|(seconds, label)| {
         let id = id.clone();
-        ui::chip(label, move || now.get() == seconds, move || {
+        ui::chip(tr!(label), move || now.get() == seconds, move || {
             let id = id.clone();
             ui::attempt(status.busy, status.error, async move {
                 db::set_slow_mode(&session::token().await?, &id, seconds).await?;
@@ -271,9 +272,9 @@ fn slow_mode(id: SharedString, status: Status) -> impl IntoElement {
     });
     view()
         .gap_2()
-        .child(ui::section("Chế độ chậm"))
+        .child(ui::section(tr!("Chế độ chậm")))
         .child(view().flex_row().flex_wrap().gap_2().children(choices))
-        .child(ui::hint("Mỗi thành viên phải chờ chừng ấy giữa hai tin. Trưởng nhóm và phó nhóm không phải chờ."))
+        .child(ui::hint(tr!("Mỗi thành viên phải chờ chừng ấy giữa hai tin. Trưởng nhóm và phó nhóm không phải chờ.")))
 }
 
 /// Takes a member out, or the user themselves; asks first.
@@ -299,8 +300,8 @@ pub(super) fn remove(
 
 fn dissolve(id: SharedString, of: Memo<Option<Conversation>>, Status { busy, error }: Status) {
     ui::attempt(busy, error, async move {
-        let question = "Giải tán nhóm? Mọi tin nhắn sẽ bị xóa với tất cả mọi người, không lấy lại được.";
-        if !ui::confirm(question, "Giải tán").await {
+        let question = tr!("Giải tán nhóm? Mọi tin nhắn sẽ bị xóa với tất cả mọi người, không lấy lại được.");
+        if !ui::confirm(question, tr!("Giải tán")).await {
             return Ok(());
         }
         let token = session::token().await?;

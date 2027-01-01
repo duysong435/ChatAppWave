@@ -17,9 +17,10 @@ final class Requests {
 
     private Requests() {}
 
-    /** Making a channel that exists changes nothing the user set. */
+    /** Making a channel that exists changes nothing the user set, only its name. */
     static void channel(Context context) {
-        NotificationChannel channel = new NotificationChannel(CHANNEL, "Lời mời kết bạn", NotificationManager.IMPORTANCE_HIGH);
+        NotificationChannel channel = new NotificationChannel(
+                CHANNEL, Language.say(context, "Lời mời kết bạn", "Friend requests"), NotificationManager.IMPORTANCE_HIGH);
         Sounds.own(channel, context);
         context.getSystemService(NotificationManager.class).createNotificationChannel(channel);
     }

@@ -7,6 +7,7 @@ use nsh_core::{element::NavPage, prelude::*};
 use super::{Status, group::remove};
 use crate::{
     chat, icons,
+    language,
     nav::{self, Route},
     pages::chats::plain,
     people::{self, Change},
@@ -75,23 +76,23 @@ pub(crate) fn members(group: String) -> NavPage {
             let id = id.clone();
             view().child(when(can_add, move || {
                 let id = id.clone();
-                ui::icon_button(icons::USER_PLUS, "Thêm người", move || nav::push(Route::PickFriends(Some(id.to_string()))))
+                ui::icon_button(icons::USER_PLUS, tr!("Thêm người"), move || nav::push(Route::PickFriends(Some(id.to_string()))))
             }))
         }
     };
     let count_of = id.clone();
-    ui::titled_page("Thành viên").header_right(add()).child(
+    ui::titled_page(tr!("Thành viên")).header_right(add()).child(
         view()
             .flex_1()
             .bg(move || theme().secondary)
             // Stays while the list scrolls: also what went wrong with somebody far down.
             .child(
-                view().px_4().pt_3().pb_2().gap_2().child(ui::search_field("Tìm thành viên", query)).child(ui::error_line(status.error)),
+                view().px_4().pt_3().pb_2().gap_2().child(ui::search_field(tr!("Tìm thành viên"), query)).child(ui::error_line(status.error)),
             )
             .child(ui::grouped_body(
                 view()
                     .gap_3()
-                    .child(ui::section(move || format!("Thành viên ({})", count(&count_of))))
+                    .child(ui::section(move || tr!("Thành viên ({0})", count(&count_of))))
                     .child(when(
                         move || shown.with(|shown| !shown.is_empty()),
                         move || {
@@ -114,13 +115,13 @@ pub(crate) fn members(group: String) -> NavPage {
                                 .items_center()
                                 .p_4()
                                 .child(ui::hint(move || match all.with(Vec::is_empty) {
-                                    false => "Không có thành viên nào tên như vậy.",
-                                    true if loading.get() => "Đang tải…",
+                                    false => tr!("Không có thành viên nào tên như vậy."),
+                                    true if loading.get() => tr!("Đang tải…"),
                                     true => "",
                                 }))
                                 .child(when(
                                     move || all.with(Vec::is_empty) && status.error.get().is_some(),
-                                    move || ui::text_button("Thử lại", load.clone()),
+                                    move || ui::text_button(tr!("Thử lại"), load.clone()),
                                 ))
                         },
                     )),
@@ -144,9 +145,9 @@ fn befriend(user: String, status: Status) -> impl IntoElement {
             .into_element()
         };
         match relation.get() {
-            Some(None) => ask(icons::USER_PLUS, "Kết bạn"),
-            Some(Some(Relation::Incoming)) => ask(icons::CHECK, "Đồng ý kết bạn"),
-            Some(Some(Relation::Outgoing)) => ui::hint("Đã mời").into_element(),
+            Some(None) => ask(icons::USER_PLUS, tr!("Kết bạn")),
+            Some(Some(Relation::Incoming)) => ask(icons::CHECK, tr!("Đồng ý kết bạn")),
+            Some(Some(Relation::Outgoing)) => ui::hint(tr!("Đã mời")).into_element(),
             _ => view().into_element(),
         }
     })
@@ -157,10 +158,10 @@ fn exceptions(rights: Rights, rules: Rules) -> String {
     let (add, edit) = (rights.add(rules), rights.edit(rules));
     let mut told = Vec::new();
     if add != rules.members_add {
-        told.push(if add { "Được thêm người" } else { "Không được thêm người" });
+        told.push(if add { tr!("Được thêm người") } else { tr!("Không được thêm người") });
     }
     if edit != rules.members_edit {
-        told.push(if edit { "Được sửa nhóm" } else { "Không được sửa nhóm" });
+        told.push(if edit { tr!("Được sửa nhóm") } else { tr!("Không được sửa nhóm") });
     }
     told.join(" · ")
 }
@@ -173,14 +174,14 @@ fn member_row(
 ) -> impl IntoElement {
     let me = member.profile.id == session::user_id();
     let note = match (member.is_owner, member.is_admin, me) {
-        (true, ..) => Some("trưởng nhóm"),
-        (_, true, _) => Some("phó nhóm"),
-        (.., true) => Some("bạn"),
+        (true, ..) => Some(tr!("trưởng nhóm")),
+        (_, true, _) => Some(tr!("phó nhóm")),
+        (.., true) => Some(tr!("bạn")),
         _ => None,
     };
     let opens = member.profile.id.clone();
     let row = ui::person_row(&member.profile, note)
-        .label(SharedString::from(format!("Trang của {}", untracked(|| name(&member)))))
+        .label(SharedString::from(tr!("Trang của {0}", untracked(|| name(&member)))))
         .on_press(move || nav::push(Route::Wall(opens.clone())))
         .child((!me).then(|| befriend(member.profile.id.clone(), status)));
     let ordinary = !member.is_owner && !member.is_admin;
@@ -198,7 +199,7 @@ fn member_row(
         },
         move || {
             let (group, member) = (group.clone(), member.clone());
-            ui::pill_button("Quản lý", false, move || {
+            ui::pill_button(tr!("Quản lý"), false, move || {
                 // What the owner decides by; others do not set rights.
                 let rules = of.with_untracked(|of| of.as_ref().filter(|of| of.is_owner).map(|of| of.rules));
                 spawn(manage(group.clone(), member.clone(), rules, status));
@@ -223,15 +224,15 @@ async fn manage(group: SharedString, member: Member, rules: Option<Rules>, statu
     if let Some((add, edit)) = may {
         if !admin {
             menu = menu
-                .action("add", if add { "Không cho thêm người" } else { "Cho thêm người" })
-                .action("edit", if edit { "Không cho sửa nhóm" } else { "Cho sửa nhóm" });
+                .action("add", if add { tr!("Không cho thêm người") } else { tr!("Cho thêm người") })
+                .action("edit", if edit { tr!("Không cho sửa nhóm") } else { tr!("Cho sửa nhóm") });
         }
         menu = menu
-            .action("admin", if admin { "Thôi làm phó nhóm" } else { "Chọn làm phó nhóm" })
-            .action("transfer", "Chuyển quyền trưởng nhóm");
+            .action("admin", if admin { tr!("Thôi làm phó nhóm") } else { tr!("Chọn làm phó nhóm") })
+            .action("transfer", tr!("Chuyển quyền trưởng nhóm"));
     }
-    menu = menu.action("tag", if member.tag.is_some() { "Sửa nhãn" } else { "Đặt nhãn" });
-    let Ok(answer) = menu.destructive("remove", "Xóa khỏi nhóm").cancel("cancel", "Hủy").show().await else {
+    menu = menu.action("tag", if member.tag.is_some() { language::either("Sửa nhãn", "Edit tag") } else { tr!("Đặt nhãn") });
+    let Ok(answer) = menu.destructive("remove", tr!("Xóa khỏi nhóm")).cancel("cancel", tr!("Hủy")).show().await else {
         return;
     };
     let set = |rights: Rights| {
@@ -249,7 +250,7 @@ async fn manage(group: SharedString, member: Member, rules: Option<Rules>, statu
             chat::refresh_members(&group).await
         }),
         Some("transfer") => ui::attempt(busy, error, async move {
-            if !ui::confirm(&format!("Chuyển quyền trưởng nhóm cho {name}? Bạn sẽ là phó nhóm."), "Chuyển").await {
+            if !ui::confirm(&tr!("Chuyển quyền trưởng nhóm cho {name}? Bạn sẽ là phó nhóm.", name), tr!("Chuyển")).await {
                 return Ok(());
             }
             db::transfer_group(&session::token().await?, &group, &user).await?;
@@ -257,7 +258,7 @@ async fn manage(group: SharedString, member: Member, rules: Option<Rules>, statu
             chat::refresh_conversations().await
         }),
         Some("tag") => nav::push(Route::MemberTag(group.to_string(), user)),
-        Some("remove") => remove(group, user, "Xóa người này khỏi nhóm?", "Xóa", status),
+        Some("remove") => remove(group, user, tr!("Xóa người này khỏi nhóm?"), language::either("Xóa", "Remove"), status),
         _ => {}
     }
 }

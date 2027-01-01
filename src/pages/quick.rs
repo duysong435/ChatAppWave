@@ -15,13 +15,13 @@ pub(crate) fn quick_messages() -> NavPage {
     let load = move || ui::attempt(busy, error, quick::refresh());
     load();
     let count = computed(|| quick::all().map(|all| all.len()));
-    ui::titled_page("Tin nhắn nhanh").child(ui::grouped_body(
+    ui::titled_page(tr!("Tin nhắn nhanh")).child(ui::grouped_body(
         view()
             .gap_4()
-            .child(ui::hint("Trong ô nhập, gõ / rồi chọn tin để điền sẵn. Chỉ bạn thấy các tin này."))
+            .child(ui::hint(tr!("Trong ô nhập, gõ / rồi chọn tin để điền sẵn. Chỉ bạn thấy các tin này.")))
             .child(ui::error_line(error))
-            .child(when(move || error.get().is_some(), move || ui::text_button("Thử lại", load)))
-            .child(when(move || busy.get() && count.get().is_none(), || ui::hint("Đang tải…")))
+            .child(when(move || error.get().is_some(), move || ui::text_button(tr!("Thử lại"), load)))
+            .child(when(move || busy.get() && count.get().is_none(), || ui::hint(tr!("Đang tải…"))))
             .child(ui::card().child(each(
                 || quick::all().unwrap_or_default(),
                 |quick: &Quick| (quick.name.clone(), quick.body.clone()),
@@ -32,8 +32,8 @@ pub(crate) fn quick_messages() -> NavPage {
                 },
             )))
             .child(
-                when(move || count.get().unwrap_or(0) >= MAX, || ui::hint("Bạn có tối đa 50 tin nhắn nhanh."))
-                    .otherwise(|| ui::primary_button("Tạo tin nhắn nhanh", || true, || nav::push(Route::QuickMessage(None)))),
+                when(move || count.get().unwrap_or(0) >= MAX, || ui::hint(tr!("Bạn có tối đa 50 tin nhắn nhanh.")))
+                    .otherwise(|| ui::primary_button(tr!("Tạo tin nhắn nhanh"), || true, || nav::push(Route::QuickMessage(None)))),
             ),
     ))
 }
@@ -90,7 +90,7 @@ pub(crate) fn quick_message(was: Option<String>) -> NavPage {
     let delete = move || {
         let (was, route) = (was.clone().unwrap_or_default(), route.clone());
         ui::attempt(busy, error, async move {
-            if ui::confirm("Xóa tin nhắn nhanh này?", "Xóa").await {
+            if ui::confirm(tr!("Xóa tin nhắn nhanh này?"), tr!("Xóa")).await {
                 quick::delete(&was).await?;
                 nav::close(&route);
             }
@@ -98,15 +98,15 @@ pub(crate) fn quick_message(was: Option<String>) -> NavPage {
         });
     };
     let written = move || name.with(|name| !quick::as_name(name).is_empty()) && body.with(|body| !body.trim().is_empty());
-    ui::titled_page(if is_new { "Tin nhắn nhanh mới" } else { "Sửa tin nhắn nhanh" }).child(ui::scroll_body(
+    ui::titled_page(if is_new { tr!("Tin nhắn nhanh mới") } else { tr!("Sửa tin nhắn nhanh") }).child(ui::scroll_body(
         view()
-            .child(ui::field("Tên viết liền, như stk", name).max_length(LONGEST_NAME))
-            .child(when(taken, || ui::hint("Bạn đã có tin nhắn nhanh tên này.")))
-            .child(ui::field("Nội dung", body).multiline(true).max_length(LONGEST).max_h(px(200.0)))
+            .child(ui::field(tr!("Tên viết liền, như stk"), name).max_length(LONGEST_NAME))
+            .child(when(taken, || ui::hint(tr!("Bạn đã có tin nhắn nhanh tên này."))))
+            .child(ui::field(tr!("Nội dung"), body).multiline(true).max_length(LONGEST).max_h(px(200.0)))
             .child(ui::error_line(error))
-            .child(ui::primary_button("Lưu", move || !busy.get() && !taken.get() && written(), save))
+            .child(ui::primary_button(tr!("Lưu"), move || !busy.get() && !taken.get() && written(), save))
             .child(when(move || !is_new, move || {
-                ui::danger_button("Xóa tin nhắn nhanh", move || !busy.get(), delete.clone())
+                ui::danger_button(tr!("Xóa tin nhắn nhanh"), move || !busy.get(), delete.clone())
             })),
     ))
 }

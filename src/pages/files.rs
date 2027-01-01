@@ -6,6 +6,7 @@ use nsh_core::{element::NavPage, prelude::*};
 use super::room::attachment::{bytes, press};
 use crate::{
     chat, icons,
+    language,
     media::{self, File},
     nav::Origin,
     people, session,
@@ -86,10 +87,10 @@ pub(crate) fn files(conversation: String, first: Kind) -> NavPage {
     };
     let tabs = view()
         .flex_row()
-        .child(choice("Ảnh", Kind::Image))
-        .child(choice("File", Kind::File))
-        .child(choice("Tin thoại", Kind::Voice));
-    ui::titled_page("File đã gửi").child(ui::scroll_body(
+        .child(choice(language::either("Ảnh", "Photos"), Kind::Image))
+        .child(choice(language::either("File", "Files"), Kind::File))
+        .child(choice(tr!("Tin thoại"), Kind::Voice));
+    ui::titled_page(tr!("File đã gửi")).child(ui::scroll_body(
         view().child(tabs).child(dynamic(move || match of(shown_kind.get()) {
             Some(found) => shown(id.clone(), found).into_element(),
             None => view().into_element(),
@@ -121,11 +122,11 @@ fn shown(conversation: SharedString, found: Found) -> impl IntoElement {
             move || rows.with(Vec::is_empty) && error.get().is_none(),
             move || {
                 ui::hint(move || match more.get() {
-                    None => "Đang tải…",
+                    None => tr!("Đang tải…"),
                     Some(_) => match kind {
-                        Kind::Image => "Chưa có ảnh nào.",
-                        Kind::File => "Chưa có file nào.",
-                        Kind::Voice => "Chưa có tin thoại nào.",
+                        Kind::Image => tr!("Chưa có ảnh nào."),
+                        Kind::File => tr!("Chưa có file nào."),
+                        Kind::Voice => tr!("Chưa có tin thoại nào."),
                     },
                 })
             },
@@ -136,7 +137,7 @@ fn shown(conversation: SharedString, found: Found) -> impl IntoElement {
             move || {
                 let conversation = conversation.clone();
                 view().items_center().child(ui::text_button(
-                    move || if error.get().is_some() { "Thử lại" } else { "Xem thêm" },
+                    move || if error.get().is_some() { tr!("Thử lại") } else { tr!("Xem thêm") },
                     move || found.load(conversation.clone()),
                 ))
             },
@@ -169,7 +170,7 @@ fn picture(attachment: Attachment, from: Origin, error: Signal<Option<&'static s
         .bg(move || theme().muted)
         .on_press(move || press(&pressed, &from, error))
         .child(
-            view().label("Ảnh").child(
+            view().label(tr!("Ảnh")).child(
                 when(
                     move || file.with(|file| matches!(file, File::Here(_))),
                     move || {
@@ -183,7 +184,7 @@ fn picture(attachment: Attachment, from: Origin, error: Signal<Option<&'static s
                     },
                 )
                 .otherwise(move || {
-                    ui::hint(move || if file.with(|file| *file == File::Failed) { "Tải lại" } else { "…" })
+                    ui::hint(move || if file.with(|file| *file == File::Failed) { tr!("Tải lại") } else { "…" })
                 }),
             ),
         )
@@ -201,9 +202,9 @@ fn line(
     }
     let length = ui::clock(attachment.duration.unwrap_or(0.0));
     let title = if voice {
-        format!("Tin thoại {length}")
+        tr!("Tin thoại {length}", length)
     } else if attachment.is_round() {
-        format!("Video tròn {length}")
+        tr!("Video tròn {length}", length)
     } else {
         attachment.name.clone()
     };

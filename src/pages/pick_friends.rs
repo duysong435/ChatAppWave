@@ -7,6 +7,7 @@ use nsh_core::{element::NavPage, prelude::*};
 
 use crate::{
     chat, icons,
+    language,
     nav::{self, Route},
     people, session,
     supabase::db::{self, Person, Relation},
@@ -15,7 +16,7 @@ use crate::{
 
 pub(crate) fn pick_friends(group: Option<String>) -> NavPage {
     let is_new = group.is_none();
-    let title = if is_new { "Tạo nhóm" } else { "Thêm người" };
+    let title = if is_new { tr!("Tạo nhóm") } else { tr!("Thêm người") };
     let name = signal(String::new());
     let picked = signal(BTreeSet::<String>::new());
     let busy = signal(false);
@@ -56,12 +57,12 @@ pub(crate) fn pick_friends(group: Option<String>) -> NavPage {
 
     ui::titled_page(title).child(ui::scroll_body(
         view()
-            .child(is_new.then(|| ui::field("Tên nhóm", name).max_length(60_u32)))
+            .child(is_new.then(|| ui::field(tr!("Tên nhóm"), name).max_length(60_u32)))
             .child(ui::error_line(error))
-            .child(ui::section(move || format!("Chọn bạn bè ({})", picked.with(BTreeSet::len))))
+            .child(ui::section(move || tr!("Chọn bạn bè ({0})", picked.with(BTreeSet::len))))
             .child(when(
                 move || none().is_empty(),
-                || ui::hint("Không còn ai để thêm. Hãy kết bạn trước."),
+                || ui::hint(tr!("Không còn ai để thêm. Hãy kết bạn trước.")),
             ).otherwise(move || {
                 ui::card().px(px(14.0)).py_1().child(each(
                     candidates.clone(),
@@ -70,7 +71,7 @@ pub(crate) fn pick_friends(group: Option<String>) -> NavPage {
                 ))
             }))
             .child(ui::primary_button(
-                if is_new { "Tạo nhóm" } else { "Thêm vào nhóm" },
+                if is_new { language::either("Tạo nhóm", "Create group") } else { tr!("Thêm vào nhóm") },
                 move || {
                     !busy.get()
                         && picked.with(|picked| !picked.is_empty())
@@ -88,7 +89,7 @@ fn friend_row(friend: Person, picked: Signal<BTreeSet<String>>) -> impl IntoElem
     let name = untracked(|| people::nickname(&id)).unwrap_or_else(|| friend.profile.display_name.clone());
     button()
         .accessibility_label(move || {
-            Some(SharedString::from(if chosen.get() { format!("{name}, đã chọn") } else { name.clone() }))
+            Some(SharedString::from(if chosen.get() { tr!("{name}, đã chọn", name) } else { name.clone() }))
         })
         .active(|s| s.opacity(0.6))
         .on_press(move || {

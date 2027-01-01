@@ -27,7 +27,7 @@ const REASONS: [(&str, &str); 6] = [
 /// Asks why, reports `user` (for this message of theirs), and offers to block
 /// them, unless they are.
 pub(crate) async fn ask(user: &str, message: Option<&str>) -> Result<(), ApiError> {
-    let title = if message.is_some() { "Báo cáo tin nhắn này vì" } else { "Báo cáo người này vì" };
+    let title = if message.is_some() { tr!("Báo cáo tin nhắn này vì") } else { tr!("Báo cáo người này vì") };
     let Some(reason) = reason(title).await else {
         return Ok(());
     };
@@ -46,7 +46,7 @@ pub(crate) async fn ask_post(user: &str, id: &str, title: &'static str) -> Resul
 
 /// As [`ask`], for a pack of stickers that `user` shared.
 pub(crate) async fn ask_pack(user: &str, id: &str) -> Result<(), ApiError> {
-    let Some(reason) = reason("Báo cáo bộ sticker này vì").await else {
+    let Some(reason) = reason(tr!("Báo cáo bộ sticker này vì")).await else {
         return Ok(());
     };
     stickers::report(&session::token().await?, id, reason).await?;
@@ -57,17 +57,17 @@ pub(crate) async fn ask_pack(user: &str, id: &str) -> Result<(), ApiError> {
 async fn reason(title: &'static str) -> Option<&'static str> {
     let mut sheet = alert_dialog().title(title).action_sheet();
     for (reason, label) in REASONS {
-        sheet = sheet.action(reason, label);
+        sheet = sheet.action(reason, tr!(label));
     }
-    let answer = sheet.cancel("cancel", "Hủy").show().await.ok()?.action?;
+    let answer = sheet.cancel("cancel", tr!("Hủy")).show().await.ok()?.action?;
     REASONS.iter().map(|(reason, _)| *reason).find(|reason| answer == *reason)
 }
 
 /// Says that it is done, and offers to block them.
 async fn reported(user: &str) -> Result<(), ApiError> {
     if untracked(|| people::relation(user)) == Some(Relation::Blocked) {
-        let _ = alert_dialog().title("Đã gửi báo cáo.").action("ok", "Đóng").show().await;
-    } else if ui::confirm("Đã gửi báo cáo. Chặn luôn người này? Hai bạn sẽ không nhắn tin được.", "Chặn").await {
+        let _ = alert_dialog().title(tr!("Đã gửi báo cáo.")).action("ok", tr!("Đóng")).show().await;
+    } else if ui::confirm(tr!("Đã gửi báo cáo. Chặn luôn người này? Hai bạn sẽ không nhắn tin được."), tr!("Chặn")).await {
         people::change(user, Change::Block).await?;
     }
     Ok(())

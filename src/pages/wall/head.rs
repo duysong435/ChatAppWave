@@ -12,6 +12,7 @@ use super::{Problem, name_of};
 use crate::pages::secret;
 use crate::{
     about, call, chat, icons,
+    language,
     nav::{self, Route},
     people::{self, Change},
     report, session,
@@ -106,7 +107,7 @@ fn cover(user: String, mine: bool, error: Problem) -> View {
         .child(mine.then(|| {
             view().absolute().right(px(12.0)).bottom(px(12.0)).child(ui::round_button(
                 icons::CAMERA_FILL,
-                "Đổi ảnh bìa",
+                tr!("Đổi ảnh bìa"),
                 move || ui::attempt(busy, error, change_cover(path.get_untracked().is_some())),
             ))
         }))
@@ -115,11 +116,11 @@ fn cover(user: String, mine: bool, error: Problem) -> View {
 async fn change_cover(has_one: bool) -> Result<(), ApiError> {
     if has_one {
         let sheet = alert_dialog()
-            .title("Ảnh bìa")
+            .title(tr!("Ảnh bìa"))
             .action_sheet()
-            .action("choose", "Chọn ảnh khác")
-            .destructive("none", "Gỡ ảnh bìa")
-            .cancel("cancel", "Hủy");
+            .action("choose", tr!("Chọn ảnh khác"))
+            .destructive("none", tr!("Gỡ ảnh bìa"))
+            .cancel("cancel", tr!("Hủy"));
         match sheet.show().await.ok().and_then(|answer| answer.action).as_deref() {
             Some("choose") => {}
             Some("none") => return about::set_cover(None).await,
@@ -137,8 +138,8 @@ async fn change_cover(has_one: bool) -> Result<(), ApiError> {
 
 fn my_buttons() -> View {
     row()
-        .child(tile(icons::PENCIL_SIMPLE, "Sửa hồ sơ", || nav::push(Route::Profile)))
-        .child(tile(icons::QR_CODE_FILL, "Mã QR", || nav::push(Route::MyCode)))
+        .child(tile(icons::PENCIL_SIMPLE, tr!("Sửa hồ sơ"), || nav::push(Route::Profile)))
+        .child(tile(icons::QR_CODE_FILL, tr!("Mã QR"), || nav::push(Route::MyCode)))
 }
 
 /// What can be done with somebody else, which follows how the user knows them.
@@ -172,7 +173,7 @@ fn buttons(user: String, name: Memo<String>, error: Problem) -> impl IntoElement
         // To a stranger too, who may refuse it.
         let write = || {
             let user = user.clone();
-            tile(icons::CHAT_CIRCLE_FILL, "Nhắn tin", move || {
+            tile(icons::CHAT_CIRCLE_FILL, tr!("Nhắn tin"), move || {
                 let user = user.clone();
                 ui::attempt(busy, error, async move {
                     nav::open_room(&chat_with(&user).await?);
@@ -184,18 +185,18 @@ fn buttons(user: String, name: Memo<String>, error: Problem) -> impl IntoElement
         let row = match known {
             Some(Relation::Friend) => row()
                 .child(write())
-                .child(call(icons::PHONE_FILL, "Gọi", false))
-                .child(call(icons::VIDEO_CAMERA_FILL, "Gọi video", true)),
+                .child(call(icons::PHONE_FILL, tr!("Gọi"), false))
+                .child(call(icons::VIDEO_CAMERA_FILL, tr!("Gọi video"), true)),
             Some(Relation::Incoming) => row()
-                .child(change(icons::USER_PLUS_FILL, "Đồng ý", Change::Add))
-                .child(change(icons::X, "Từ chối", Change::Remove))
+                .child(change(icons::USER_PLUS_FILL, tr!("Đồng ý"), Change::Add))
+                .child(change(icons::X, tr!("Từ chối"), Change::Remove))
                 .child(write()),
-            Some(Relation::Outgoing) => row().child(change(icons::X, "Hủy lời mời", Change::Remove)).child(write()),
-            Some(Relation::Blocked) => row().child(change(icons::CHECK, "Bỏ chặn", Change::Unblock)),
-            None => row().child(change(icons::USER_PLUS_FILL, "Kết bạn", Change::Add)).child(write()),
+            Some(Relation::Outgoing) => row().child(change(icons::X, tr!("Hủy lời mời"), Change::Remove)).child(write()),
+            Some(Relation::Blocked) => row().child(change(icons::CHECK, tr!("Bỏ chặn"), Change::Unblock)),
+            None => row().child(change(icons::USER_PLUS_FILL, tr!("Kết bạn"), Change::Add)).child(write()),
         };
         let (page, user) = (page, user.clone());
-        row.child(tile(icons::DOTS_THREE, "Thêm", move || {
+        row.child(tile(icons::DOTS_THREE, tr!("Thêm"), move || {
             let user = user.clone();
             page.run(|| ui::attempt(busy, error, async move { more(&user, known).await }));
         }))
@@ -216,27 +217,27 @@ pub(in crate::pages) async fn chat_with(user: &str) -> Result<String, ApiError> 
 /// What is done less often.
 async fn more(user: &str, relation: Option<Relation>) -> Result<(), ApiError> {
     let friend = relation == Some(Relation::Friend);
-    let mut sheet = alert_dialog().title("Thêm").action_sheet();
+    let mut sheet = alert_dialog().title(tr!("Thêm")).action_sheet();
     if friend {
-        sheet = sheet.action("secret", "Trò chuyện bí mật");
-        sheet = sheet.action("chat", "Biệt danh và thiết lập trò chuyện");
+        sheet = sheet.action("secret", language::either("Trò chuyện bí mật", "Secret chat"));
+        sheet = sheet.action("chat", tr!("Biệt danh và thiết lập trò chuyện"));
     }
-    sheet = sheet.action("report", "Báo cáo");
+    sheet = sheet.action("report", tr!("Báo cáo"));
     if friend {
-        sheet = sheet.destructive("remove", "Xóa bạn");
+        sheet = sheet.destructive("remove", tr!("Xóa bạn"));
     }
     if relation != Some(Relation::Blocked) {
-        sheet = sheet.destructive("block", "Chặn");
+        sheet = sheet.destructive("block", tr!("Chặn"));
     }
-    let answer = sheet.cancel("cancel", "Hủy").show().await.ok().and_then(|answer| answer.action);
+    let answer = sheet.cancel("cancel", tr!("Hủy")).show().await.ok().and_then(|answer| answer.action);
     match answer.as_deref() {
         Some("chat") => nav::push(Route::Details(chat_with(user).await?)),
         Some("secret") => secret::open_with(user).await?,
         Some("report") => report::ask(user, None).await?,
-        Some("remove") if ui::confirm("Xóa người này khỏi bạn bè?", "Xóa bạn").await => {
+        Some("remove") if ui::confirm(tr!("Xóa người này khỏi bạn bè?"), tr!("Xóa bạn")).await => {
             people::change(user, Change::Remove).await?;
         }
-        Some("block") if ui::confirm("Chặn người này? Hai bạn sẽ không nhắn tin được.", "Chặn").await => {
+        Some("block") if ui::confirm(tr!("Chặn người này? Hai bạn sẽ không nhắn tin được."), tr!("Chặn")).await => {
             people::change(user, Change::Block).await?;
         }
         _ => {}
@@ -288,26 +289,26 @@ pub(super) fn facts(user: String) -> impl IntoElement {
                 .py_1()
                 .child(when(
                     move || bio.with(|bio| !bio.is_empty()),
-                    move || fact(icons::INFO, move || bio.get(), || "Giới thiệu"),
+                    move || fact(icons::INFO, move || bio.get(), || tr!("Giới thiệu")),
                 ))
                 .child(when(
                     move || mine && bio.with(String::is_empty),
                     || {
-                        fact(icons::INFO, || "Thêm giới thiệu".to_owned(), || "Vài dòng về bạn, ai cũng xem được")
-                            .label("Thêm giới thiệu")
+                        fact(icons::INFO, || tr!("Thêm giới thiệu").to_owned(), || tr!("Vài dòng về bạn, ai cũng xem được"))
+                            .label(tr!("Thêm giới thiệu"))
                             .on_press(|| nav::push(Route::Profile))
                     },
                 ))
                 .child(when(renamed, move || {
-                    fact(icons::USER_CIRCLE, move || theirs.get(), || "Tên trên Wave")
+                    fact(icons::USER_CIRCLE, move || theirs.get(), || tr!("Tên trên Wave"))
                 }))
                 .child(
                     fact(
                         icons::USER_CIRCLE,
                         move || format!("@{}", username.get()),
-                        move || if copied.get() { "Đã sao chép" } else { "Tên người dùng" },
+                        move || if copied.get() { tr!("Đã sao chép") } else { tr!("Tên người dùng") },
                     )
-                    .label(move || SharedString::from(format!("Sao chép @{}", username.get())))
+                    .label(move || SharedString::from(tr!("Sao chép @{0}", username.get())))
                     .on_press(move || {
                         drop(set_clipboard_text(format!("@{}", username.get_untracked())));
                         copied.set(true);

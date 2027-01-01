@@ -90,6 +90,7 @@ pub(crate) const TEXT_ITALIC: &str = include_str!("icons/text-italic.svg");
 pub(crate) const TEXT_STRIKETHROUGH: &str = include_str!("icons/text-strikethrough.svg");
 pub(crate) const TEXT_T: &str = include_str!("icons/text-t.svg");
 pub(crate) const TIMER: &str = include_str!("icons/timer.svg");
+pub(crate) const TRANSLATE_FILL: &str = include_str!("icons/translate-fill.svg");
 pub(crate) const TRASH: &str = include_str!("icons/trash.svg");
 pub(crate) const USER_CIRCLE: &str = include_str!("icons/user-circle.svg");
 pub(crate) const USER_CIRCLE_FILL: &str = include_str!("icons/user-circle-fill.svg");

@@ -53,7 +53,7 @@ mod wall;
 mod wallpaper;
 
 use account::{account, edit_button};
-pub(crate) use account::{profile, sound_choice, theme_choice};
+pub(crate) use account::{language_choice, profile, sound_choice, theme_choice};
 pub(crate) use auth::auth;
 pub(crate) use birthday::birthday;
 #[cfg(test)]
@@ -75,7 +75,7 @@ pub(crate) use forward::{forward, shared};
 use friends::friends;
 pub(crate) use friends::{block, blocked, from_contacts, my_code, nearby, person};
 pub(crate) use hidden::{hidden_chats, hide_first};
-pub(crate) use home::home;
+pub(crate) use home::{first_tab, home};
 pub(crate) use invite::{invite, join};
 pub(crate) use labels::{label, labels};
 pub(crate) use lock::{lock_screen, lock_settings};

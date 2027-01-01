@@ -3,10 +3,12 @@
 pub(super) mod me;
 mod profile;
 mod sounds;
+mod language;
 mod theme;
 
 pub(crate) use profile::profile;
 pub(crate) use sounds::sound_choice;
+pub(crate) use language::language_choice;
 pub(crate) use theme::theme_choice;
 
 use nsh_base::{button, theme};
@@ -18,7 +20,7 @@ use nsh_core::{
 use super::consent::open_policy;
 use crate::{
     secret,
-    appearance, chat, chat_head, icons, lock,
+    appearance, chat, chat_head, icons, language as shown_language, lock,
     nav::{self, Route},
     people,
     permit::{self, Need},
@@ -60,14 +62,14 @@ pub(super) fn account() -> impl IntoElement {
             .child(ui::card().child(ui::setting(
                 icons::USER_CIRCLE_FILL,
                 ui::tile::VIOLET,
-                "Trang cá nhân",
-                || "Đăng bài và xem lại bài của bạn".to_owned(),
+                shown_language::either("Trang cá nhân", "My page"),
+                || tr!("Đăng bài và xem lại bài của bạn").to_owned(),
                 || nav::push(Route::Wall(session::user_id())),
             )).child(ui::setting(
                 icons::BOOKMARK_SIMPLE_FILL,
                 ui::tile::BLUE,
-                "Tin nhắn đã lưu",
-                || "Ghi chú, ảnh và file cho riêng bạn".to_owned(),
+                tr!("Tin nhắn đã lưu"),
+                || tr!("Ghi chú, ảnh và file cho riêng bạn").to_owned(),
                 move || {
                     ui::attempt(opening, error, async {
                         nav::open_room(&chat::open_saved().await?);
@@ -80,64 +82,64 @@ pub(super) fn account() -> impl IntoElement {
                     .child(ui::setting(
                         icons::STAR_FILL,
                         ui::tile::ORANGE,
-                        "Tin đánh dấu sao",
-                        || "Tin bạn muốn tìm lại nhanh".to_owned(),
+                        tr!("Tin đánh dấu sao"),
+                        || tr!("Tin bạn muốn tìm lại nhanh").to_owned(),
                         || nav::push(Route::Starred),
                     ))
                     .child(ui::setting(
                         icons::CHAT_CIRCLE_DOTS_FILL,
                         ui::tile::GREEN,
-                        "Tin nhắn nhanh",
-                        || "Gõ / trong ô nhập để điền sẵn".to_owned(),
+                        tr!("Tin nhắn nhanh"),
+                        || tr!("Gõ / trong ô nhập để điền sẵn").to_owned(),
                         || nav::push(Route::QuickMessages),
                     ))
                     .child(ui::setting(
                         icons::KEY_FILL,
                         ui::tile::ORANGE,
-                        "Tài khoản",
-                        || "Email, mật khẩu, xóa tài khoản".to_owned(),
+                        tr!("Tài khoản"),
+                        || tr!("Email, mật khẩu, xóa tài khoản").to_owned(),
                         || nav::push(Route::Security),
                     ))
                     .child(ui::setting(
                         icons::PASSWORD_FILL,
                         ui::tile::RED,
-                        "Xác minh hai bước",
-                        || "Hỏi thêm mã khi đăng nhập".to_owned(),
+                        tr!("Xác minh hai bước"),
+                        || tr!("Hỏi thêm mã khi đăng nhập").to_owned(),
                         || nav::push(Route::TwoStep),
                     ))
                     .child(ui::setting(
                         icons::LOCK_FILL,
                         ui::tile::GREEN,
-                        "Quyền riêng tư",
-                        || "Trạng thái hoạt động, người lạ, đã chặn".to_owned(),
+                        tr!("Quyền riêng tư"),
+                        || tr!("Trạng thái hoạt động, người lạ, đã chặn").to_owned(),
                         || nav::push(Route::Blocked),
                     ))
                     .child(ui::setting(
                         icons::SHIELD_CHECK_FILL,
                         ui::tile::BLUE,
-                        "Khóa ứng dụng",
-                        || if lock::on() { "Đang bật" } else { "Đang tắt" }.to_owned(),
+                        tr!("Khóa ứng dụng"),
+                        || if lock::on() { tr!("Đang bật") } else { tr!("Đang tắt") }.to_owned(),
                         || nav::push(Route::Lock),
                     ))
                     .child(ui::setting(
                         icons::CHATS_CIRCLE_FILL,
                         ui::tile::TEAL,
-                        "Trò chuyện bí mật",
-                        || "Máy chủ cũng không đọc được".to_owned(),
+                        tr!("Trò chuyện bí mật"),
+                        || tr!("Máy chủ cũng không đọc được").to_owned(),
                         || nav::push(Route::Secret),
                     ))
                     .child(ui::setting(
                         icons::EYE_SLASH_FILL,
                         ui::tile::VIOLET,
-                        "Trò chuyện ẩn",
-                        || "Mở bằng mã PIN riêng".to_owned(),
+                        tr!("Trò chuyện ẩn"),
+                        || tr!("Mở bằng mã PIN riêng").to_owned(),
                         || nav::push(Route::Hidden(None)),
                     ))
                     .child(ui::setting(
                         icons::DEVICES_FILL,
                         ui::tile::TEAL,
-                        "Thiết bị đăng nhập",
-                        || "Xem và đăng xuất các thiết bị khác".to_owned(),
+                        tr!("Thiết bị đăng nhập"),
+                        || tr!("Xem và đăng xuất các thiết bị khác").to_owned(),
                         || nav::push(Route::Devices),
                     )),
             )
@@ -145,37 +147,43 @@ pub(super) fn account() -> impl IntoElement {
                 ui::setting(
                     icons::SPEAKER_HIGH_FILL,
                     ui::tile::ORANGE,
-                    "Âm thanh",
+                    tr!("Âm thanh"),
                     || {
                         let label = |kind| chosen_sounds::heard(kind, None).label;
-                        format!("Tin nhắn: {} · Cuộc gọi: {}", label(Kind::Messages), label(Kind::Calls))
+                        tr!("Tin nhắn: {0} · Cuộc gọi: {1}", label(Kind::Messages), label(Kind::Calls))
                     },
                     || nav::push(Route::Sounds(None)),
                 )
             })).child(ui::setting(
                 icons::CIRCLE_HALF_FILL,
                 ui::tile::VIOLET,
-                "Giao diện",
+                tr!("Giao diện"),
                 || appearance::label().to_owned(),
                 || nav::push(Route::Theme),
             )).child(ui::setting(
+                icons::TRANSLATE_FILL,
+                ui::tile::GREEN,
+                tr!("Ngôn ngữ"),
+                || shown_language::label().to_owned(),
+                || nav::push(Route::Language),
+            )).child(ui::setting(
                 icons::HARD_DRIVES_FILL,
                 ui::tile::GRAY,
-                "Bộ nhớ",
-                || "Ảnh, video và tệp trên máy này".to_owned(),
+                tr!("Bộ nhớ"),
+                || tr!("Ảnh, video và tệp trên máy này").to_owned(),
                 || nav::push(Route::Kept),
             )))
             .child(ui::card().child(ui::setting(
                 icons::FILE_TEXT,
                 ui::tile::GRAY,
-                "Chính sách quyền riêng tư",
-                || "Wave lưu gì, giữ bao lâu".to_owned(),
+                tr!("Chính sách quyền riêng tư"),
+                || tr!("Wave lưu gì, giữ bao lâu").to_owned(),
                 move || open_policy(error),
             )).child(ui::setting(
                 icons::SIGN_OUT_FILL,
                 ui::tile::GRAY,
-                "Đăng xuất",
-                || "Tin chưa gửi được sẽ mất".to_owned(),
+                tr!("Đăng xuất"),
+                || tr!("Tin chưa gửi được sẽ mất").to_owned(),
                 sign_out,
             ))),
     )
@@ -183,7 +191,7 @@ pub(super) fn account() -> impl IntoElement {
 
 /// In the header: the way to the profile.
 pub(super) fn edit_button() -> impl IntoElement {
-    ui::title_button(icons::PENCIL_SIMPLE, "Sửa hồ sơ", || nav::push(Route::Profile))
+    ui::title_button(icons::PENCIL_SIMPLE, tr!("Sửa hồ sơ"), || nav::push(Route::Profile))
 }
 
 /// Whether notifications show. A press turns them off for a while or on again;
@@ -204,18 +212,18 @@ fn notifications(error: Signal<Option<&'static str>>) -> impl IntoElement {
     let note = move || match permission.get() {
         NotificationPermission::Granted => match quiet::all() {
             Some(until) => quiet::label(until.as_deref()),
-            None => "Đang bật".to_owned(),
+            None => tr!("Đang bật").to_owned(),
         },
-        _ => "Đang tắt. Chạm để bật".to_owned(),
+        _ => tr!("Đang tắt. Chạm để bật").to_owned(),
     };
     when(
         move || permission.get() != NotificationPermission::Unavailable,
         move || {
-            ui::setting(icons::BELL_FILL, ui::tile::RED, "Thông báo", note, move || {
+            ui::setting(icons::BELL_FILL, ui::tile::RED, tr!("Thông báo"), note, move || {
                 if permission.get_untracked() == NotificationPermission::Granted {
                     ui::attempt(busy, error, async {
                         let minutes = match untracked(quiet::all) {
-                            Some(_) if ui::confirm("Bật lại thông báo?", "Bật lại").await => Some(Some(0)),
+                            Some(_) if ui::confirm(tr!("Bật lại thông báo?"), tr!("Bật lại")).await => Some(Some(0)),
                             Some(_) => None,
                             None => quiet::ask().await,
                         };
@@ -254,7 +262,7 @@ fn bubbles() -> impl IntoElement {
     when(
         move || setting.with(Option::is_some),
         move || {
-            ui::setting(icons::CHATS_CIRCLE_FILL, ui::tile::GREEN, "Bong bóng chat", note, chat_head::open_settings)
+            ui::setting(icons::CHATS_CIRCLE_FILL, ui::tile::GREEN, tr!("Bong bóng chat"), note, chat_head::open_settings)
         },
     )
 }
@@ -262,11 +270,11 @@ fn bubbles() -> impl IntoElement {
 fn sign_out() {
     spawn(async {
         let question = if untracked(secret::has_keys) {
-            "Đăng xuất khỏi Wave? Tin chưa gửi được sẽ mất. Trò chuyện bí mật chỉ mở lại được bằng mã khôi phục."
+            tr!("Đăng xuất khỏi Wave? Tin chưa gửi được sẽ mất. Trò chuyện bí mật chỉ mở lại được bằng mã khôi phục.")
         } else {
-            "Đăng xuất khỏi Wave? Tin chưa gửi được sẽ mất."
+            tr!("Đăng xuất khỏi Wave? Tin chưa gửi được sẽ mất.")
         };
-        if ui::confirm(question, "Đăng xuất").await {
+        if ui::confirm(question, tr!("Đăng xuất")).await {
             session::end();
         }
     });

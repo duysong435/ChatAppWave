@@ -74,12 +74,12 @@ fn name() -> String {
     use nsh_core::platform::Os;
 
     match os() {
-        Os::Ios => "iPhone hoặc iPad",
+        Os::Ios => tr!("iPhone hoặc iPad"),
         Os::Android => "Android",
-        Os::MacOs => "Máy Mac",
-        Os::Windows => "Máy Windows",
-        Os::Linux => "Máy Linux",
-        Os::Web => "Trình duyệt",
+        Os::MacOs => tr!("Máy Mac"),
+        Os::Windows => tr!("Máy Windows"),
+        Os::Linux => tr!("Máy Linux"),
+        Os::Web => tr!("Trình duyệt"),
     }
     .to_owned()
 }

@@ -39,10 +39,10 @@ pub(super) fn faces() -> impl IntoElement {
         view()
             .flex_row()
             .gap_3()
-            .child(face(|| "Thêm mới".to_owned(), me.clone(), || false, true, || nav::push(Route::WriteMoment)))
+            .child(face(|| tr!("Thêm mới").to_owned(), me.clone(), || false, true, || nav::push(Route::WriteMoment)))
             .child(when(mine, move || {
                 let of = me.clone();
-                face(|| "Của bạn".to_owned(), me.clone(), || false, false, move || {
+                face(|| tr!("Của bạn").to_owned(), me.clone(), || false, false, move || {
                     nav::push(Route::Moments(of.clone()));
                 })
             }))
@@ -76,8 +76,8 @@ fn face(
     button()
         .on_press(on_press)
         .accessibility_label(move || {
-            let news = if new.get() { ", có khoảnh khắc mới" } else { "" };
-            Some(SharedString::from(format!("Khoảnh khắc: {}{news}", label())))
+            let news = if new.get() { tr!(", có khoảnh khắc mới") } else { "" };
+            Some(SharedString::from(tr!("Khoảnh khắc: {0}{news}", label(), news)))
         })
         .w(px(72.0))
         .items_center()
@@ -116,7 +116,7 @@ fn face(
 
 pub(crate) fn shown(user: String) -> NavPage {
     let mine = user == session::user_id();
-    let title = if mine { "Khoảnh khắc của bạn".to_owned() } else { untracked(|| name_of(&user)) };
+    let title = if mine { tr!("Khoảnh khắc của bạn").to_owned() } else { untracked(|| name_of(&user)) };
     let all = computed(move || moments::of(&user));
     // From the first that is new, or from the start.
     let first = all.with_untracked(|all| all.iter().position(|one| !one.seen).unwrap_or(0));
@@ -182,12 +182,12 @@ pub(crate) fn shown(user: String) -> NavPage {
                             .flex_row()
                             .child(
                                 zone(
-                                    "Khoảnh khắc trước",
+                                    tr!("Khoảnh khắc trước"),
                                     Box::new(move || go(at.get_untracked().saturating_sub(1))),
                                 )
                                 .w(percentage(0.3)),
                             )
-                            .child(zone("Khoảnh khắc sau", Box::new(next)).flex_1()),
+                            .child(zone(tr!("Khoảnh khắc sau"), Box::new(next)).flex_1()),
                     ),
             )
             .child(ui::error_line(error))
@@ -255,8 +255,8 @@ fn content(one: &Moment) -> impl IntoElement + use<> {
                 File::Here(path) => {
                     image(move || path.clone()).w_full().flex_1().object_fit(ResizeMode::Contain).into_element()
                 }
-                File::Loading => ui::hint("Đang tải ảnh…").into_element(),
-                File::Failed => ui::hint("Không tải được ảnh.").into_element(),
+                File::Loading => ui::hint(tr!("Đang tải ảnh…")).into_element(),
+                File::Failed => ui::hint(tr!("Không tải được ảnh.")).into_element(),
             }
         })))
         .child((!words.is_empty()).then(|| {
@@ -279,17 +279,17 @@ fn big_words(words: impl Fn() -> String + 'static) -> Text {
 type Problem = Signal<Option<&'static str>>;
 
 fn own(one: Moment, busy: Signal<bool>, error: Problem, page: Owner) -> AnyElement {
-    let seen = format!("{} người đã xem", one.views);
+    let seen = tr!("{0} người đã xem", one.views);
     let id = one.id.clone();
     view()
         .flex_row()
         .items_center()
         .child(ui::text_button(seen, move || nav::push(Route::MomentViewers(id.clone()))))
-        .child(ui::icon_button(icons::TRASH, "Xóa khoảnh khắc này", move || {
+        .child(ui::icon_button(icons::TRASH, tr!("Xóa khoảnh khắc này"), move || {
             let one = one.clone();
             page.run(|| {
                 ui::attempt(busy, error, async move {
-                    if ui::confirm("Xóa khoảnh khắc này?", "Xóa").await {
+                    if ui::confirm(tr!("Xóa khoảnh khắc này?"), tr!("Xóa")).await {
                         moments::delete(&one).await?;
                     }
                     Ok(())
@@ -304,7 +304,7 @@ fn theirs(one: Moment, busy: Signal<bool>, error: Problem, page: Owner) -> AnyEl
     view()
         .flex_row()
         .items_center()
-        .child(ui::text_button("Nhắn tin", move || {
+        .child(ui::text_button(tr!("Nhắn tin"), move || {
             let author = author.clone();
             here.run(|| {
                 ui::attempt(busy, error, async move {
@@ -313,14 +313,14 @@ fn theirs(one: Moment, busy: Signal<bool>, error: Problem, page: Owner) -> AnyEl
                 });
             });
         }))
-        .child(ui::icon_button(icons::DOTS_THREE, "Tùy chọn khoảnh khắc", move || {
+        .child(ui::icon_button(icons::DOTS_THREE, tr!("Tùy chọn khoảnh khắc"), move || {
             let one = one.clone();
             page.run(|| {
                 ui::attempt(busy, error, async move {
-                    let sheet = alert_dialog().title("Khoảnh khắc").action_sheet().action("report", "Báo cáo khoảnh khắc");
-                    let answer = sheet.cancel("cancel", "Hủy").show().await.ok().and_then(|answer| answer.action);
+                    let sheet = alert_dialog().title(tr!("Khoảnh khắc")).action_sheet().action("report", tr!("Báo cáo khoảnh khắc"));
+                    let answer = sheet.cancel("cancel", tr!("Hủy")).show().await.ok().and_then(|answer| answer.action);
                     if answer.as_deref() == Some("report") {
-                        report::ask_post(&one.author_id, &one.id, "Báo cáo khoảnh khắc này vì").await?;
+                        report::ask_post(&one.author_id, &one.id, tr!("Báo cáo khoảnh khắc này vì")).await?;
                     }
                     Ok(())
                 });

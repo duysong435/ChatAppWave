@@ -90,7 +90,7 @@ pub(crate) fn take_snap() -> NavPage {
                 error.set(None);
                 picture.set(Some(Picture { id, width, height }));
             } else {
-                error.set(Some(NOT_KEPT));
+                error.set(Some(tr!(NOT_KEPT)));
             }
         }
     };
@@ -145,7 +145,7 @@ pub(crate) fn take_snap() -> NavPage {
             Said::Ready => {
                 ready.set(true);
                 failed.set(false);
-                if matches!(error.get_untracked(), Some(REFUSED | NO_CAMERA)) {
+                if matches!(error.get_untracked(), Some(said) if [REFUSED, NO_CAMERA].map(|of| tr!(of)).contains(&said)) {
                     error.set(None);
                 }
             }
@@ -157,7 +157,7 @@ pub(crate) fn take_snap() -> NavPage {
                 log::warn!("snaps: the camera failed: {name}");
                 ready.set(false);
                 failed.set(true);
-                error.set(Some(if name == "NotAllowedError" { REFUSED } else { NO_CAMERA }));
+                error.set(Some(if name == "NotAllowedError" { tr!(REFUSED) } else { tr!(NO_CAMERA) }));
                 if name == "NotAllowedError" {
                     permit::refused(Need::Camera);
                 }
@@ -252,9 +252,9 @@ pub(crate) fn take_snap() -> NavPage {
     // The last choice is kept, so it is said each time.
     let to = move || {
         if nobody.get() {
-            "Chọn người nhận".to_owned()
+            tr!("Chọn người nhận").to_owned()
         } else {
-            format!("Gửi cho {}", whom(&chosen.get().into_iter().collect::<Vec<_>>()))
+            tr!("Gửi cho {0}", whom(&chosen.get().into_iter().collect::<Vec<_>>()))
         }
     };
 
@@ -287,14 +287,14 @@ pub(crate) fn take_snap() -> NavPage {
     // Not over a picture, which would be lost.
     let others = when(
         move || picture.with(Option::is_none),
-        || ui::icon_button(icons::SQUARES_FOUR, "Ảnh nhanh đã có", || nav::show(Route::Snaps)),
+        || ui::icon_button(icons::SQUARES_FOUR, tr!("Ảnh nhanh đã có"), || nav::show(Route::Snaps)),
     );
-    ui::titled_page("Ảnh nhanh mới").header_right(others).child(ui::scroll_body(
+    ui::titled_page(tr!("Ảnh nhanh mới")).header_right(others).child(ui::scroll_body(
         view()
             .child(square())
             .child(ui::error_line(error))
             // Android asks only so often.
-            .child(when(move || error.get() == Some(REFUSED), || view().items_center().child(settings_button())))
+            .child(when(move || error.get() == Some(tr!(REFUSED)), || view().items_center().child(settings_button())))
             .child(dynamic(move || {
                 if picture.with(Option::is_none) {
                     let (shoot, flip) = (ask.clone(), ask.clone());
@@ -306,7 +306,7 @@ pub(crate) fn take_snap() -> NavPage {
                 let (again, send) = (again.clone(), send.clone());
                 view()
                     .gap_4()
-                    .child(ui::field("Thêm vài lời…", words).max_length(snaps::MAX_LENGTH))
+                    .child(ui::field(tr!("Thêm vài lời…"), words).max_length(snaps::MAX_LENGTH))
                     .child(friends(chosen, nobody))
                     .child(ui::primary_button(
                         to,
@@ -318,12 +318,12 @@ pub(crate) fn take_snap() -> NavPage {
                             .flex_row()
                             .justify_center()
                             .gap_4()
-                            .child(ui::text_button("Chỉnh sửa", move || {
+                            .child(ui::text_button(tr!("Chỉnh sửa"), move || {
                                 if let Some(shot) = picture.get_untracked() {
                                     nav::push(Route::EditPicture(shot.file(&session::user_id()), Goes::Snap));
                                 }
                             }))
-                            .child(ui::text_button("Chụp lại", again)),
+                            .child(ui::text_button(tr!("Chụp lại"), again)),
                     )
                     .into_element()
             })),
@@ -343,11 +343,11 @@ fn shutter(
         .justify_center()
         .gap(px(40.0))
         .py_4()
-        .child(ui::round_button(icons::IMAGE_SQUARE, "Chọn ảnh có sẵn", choose))
+        .child(ui::round_button(icons::IMAGE_SQUARE, tr!("Chọn ảnh có sẵn"), choose))
         .child(
             button()
                 .on_press(shoot)
-                .accessibility_label("Chụp")
+                .accessibility_label(tr!("Chụp"))
                 .size(px(84.0))
                 .rounded(px(42.0))
                 .items_center()
@@ -358,7 +358,7 @@ fn shutter(
                 .active(|s| s.scale(0.94))
                 .child(view().size(px(64.0)).rounded(px(32.0)).bg(move || theme().primary)),
         )
-        .child(ui::round_button(icons::CAMERA_ROTATE_FILL, "Đổi camera", flip))
+        .child(ui::round_button(icons::CAMERA_ROTATE_FILL, tr!("Đổi camera"), flip))
 }
 
 fn preview(shot: &Picture) -> impl IntoElement + use<> {
@@ -372,20 +372,20 @@ fn preview(shot: &Picture) -> impl IntoElement + use<> {
     .w_full()
     .h_full()
     .object_fit(ResizeMode::Cover)
-    .label("Ảnh sắp gửi")
+    .label(tr!("Ảnh sắp gửi"))
 }
 
 /// Who gets it, in words (tracked). Nobody chosen: all friends.
 pub(super) fn whom(chosen: &[String]) -> String {
     match chosen {
-        [] => "mọi bạn bè".to_owned(),
+        [] => tr!("mọi bạn bè").to_owned(),
         [one] => people::all(Relation::Friend)
             .into_iter()
             .find(|friend| friend.profile.id == *one)
             .map(|friend| people::nickname(one).unwrap_or(friend.profile.display_name))
             .or_else(|| snaps::author_named(one))
-            .unwrap_or_else(|| "1 người".to_owned()),
-        some => format!("{} người", some.len()),
+            .unwrap_or_else(|| tr!("1 người").to_owned()),
+        some => tr!("{0} người", some.len()),
     }
 }
 
@@ -394,15 +394,15 @@ fn friends(chosen: Signal<BTreeSet<String>>, nobody: Signal<bool>) -> impl IntoE
     let list = || people::all(Relation::Friend);
     when(
         move || people::loaded() && list().is_empty(),
-        || ui::hint("Bạn chưa có bạn bè để gửi. Hãy kết bạn trước."),
+        || ui::hint(tr!("Bạn chưa có bạn bè để gửi. Hãy kết bạn trước.")),
     )
     .otherwise(move || {
-        view().gap_2().child(ui::section("Gửi cho")).child(
+        view().gap_2().child(ui::section(tr!("Gửi cho"))).child(
             scroll().horizontal().flex_grow(0.0).keyboard_taps(KeyboardTaps::Handled).child(
                 view()
                     .flex_row()
                     .gap_2()
-                    .child(ui::chip("Mọi bạn bè", move || chosen.with(BTreeSet::is_empty) && !nobody.get(), move || {
+                    .child(ui::chip(tr!("Mọi bạn bè"), move || chosen.with(BTreeSet::is_empty) && !nobody.get(), move || {
                         nobody.set(false);
                         chosen.set(BTreeSet::new());
                     }))
@@ -439,7 +439,7 @@ async fn pick() -> Result<Option<(Vec<u8>, u32, u32)>, &'static str> {
     };
     let bytes = file.data.bytes();
     if file.status != PickedStatus::Read || bytes.is_empty() || bytes.len() as u64 > media::MAX_BYTES {
-        return Err("Ảnh không dùng được: rỗng, hoặc lớn hơn 25 MB.");
+        return Err(tr!("Ảnh không dùng được: rỗng, hoặc lớn hơn 25 MB."));
     }
     let side = |side: DevicePixels| u32::try_from(side.0).unwrap_or(1).clamp(1, 20_000);
     Ok(Some((bytes.to_vec(), side(file.size.width), side(file.size.height))))

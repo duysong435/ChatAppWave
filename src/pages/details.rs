@@ -9,6 +9,7 @@ use nsh_core::{element::NavPage, prelude::*};
 use super::{clear, room::attachment::bytes};
 use crate::{
     chat, export, icons,
+    language,
     look::Look,
     nav::{self, Route},
     people::{self, Change},
@@ -27,7 +28,7 @@ struct Status {
 
 pub(crate) fn details(conversation: String) -> NavPage {
     let status = Status { busy: signal(false), error: signal(None) };
-    let page = ui::titled_page("Chi tiết");
+    let page = ui::titled_page(tr!("Chi tiết"));
     let Some(of) = untracked(|| chat::conversation(&conversation)) else {
         return page;
     };
@@ -56,12 +57,12 @@ fn settings(id: String, Status { busy, error }: Status) -> View {
     let (files, search) = if is_secret {
         (None, None)
     } else {
-        let files = view().gap_2().child(ui::section("File đã gửi")).child(ui::card().child(sent_files(id.clone())));
+        let files = view().gap_2().child(ui::section(tr!("File đã gửi"))).child(ui::card().child(sent_files(id.clone())));
         (Some(files), Some(search_row(id.clone())))
     };
     // Nobody else writes in the user's own.
     let notifies = (!is_saved).then(|| ui::switch_row(
-            "Thông báo tin nhắn",
+            tr!("Thông báo tin nhắn"),
             move || muted.with(Option::is_none),
             move |on| {
                 let id = id.clone();
@@ -76,7 +77,7 @@ fn settings(id: String, Status { busy, error }: Status) -> View {
         ));
     view()
         .gap_2()
-        .child(ui::section("Thiết lập tin nhắn"))
+        .child(ui::section(tr!("Thiết lập tin nhắn")))
         .child(
             ui::card()
                 .px_4()
@@ -108,7 +109,7 @@ fn search_row(id: String) -> impl IntoElement {
         .active(|s| s.opacity(0.6))
         .child(ui::icon(icons::MAGNIFYING_GLASS, 22.0).text_color(move || theme().muted_foreground))
         .child(
-            text("Tìm trong cuộc trò chuyện")
+            text(tr!("Tìm trong cuộc trò chuyện"))
                 .flex_1()
                 .text_size(px(16.0))
                 .text_color(move || theme().card_foreground),
@@ -122,8 +123,8 @@ fn safety_row(id: String) -> impl IntoElement {
     ui::setting(
         icons::SHIELD_CHECK_FILL,
         ui::tile::GREEN,
-        "Mã an toàn",
-        move || if secret::compared(&asked) { "Đã so với người kia" } else { "Chưa so với người kia" }.to_owned(),
+        tr!("Mã an toàn"),
+        move || if secret::compared(&asked) { tr!("Đã so với người kia") } else { tr!("Chưa so với người kia") }.to_owned(),
         move || nav::push(Route::SafetyCode(id.clone())),
     )
 }
@@ -136,7 +137,7 @@ fn look_row(id: String) -> impl IntoElement {
     let now = move || of.with(|of| Look::of(of.as_ref().and_then(|of| of.theme.as_deref())));
     button()
         .disabled(move || !allowed.get())
-        .accessibility_label(move || Some(SharedString::from(format!("Chủ đề: {}", now().label))))
+        .accessibility_label(move || Some(SharedString::from(tr!("Chủ đề: {0}", tr!(now().label)))))
         .on_press(move || nav::push(Route::Look(id.clone())))
         .flex_row()
         .items_center()
@@ -144,8 +145,8 @@ fn look_row(id: String) -> impl IntoElement {
         .py_3()
         .active(|s| s.opacity(0.6))
         .child(ui::icon(icons::PALETTE, 22.0).text_color(move || theme().muted_foreground))
-        .child(text("Chủ đề").flex_1().text_size(px(16.0)).text_color(move || theme().foreground))
-        .child(ui::hint(move || now().label))
+        .child(text(tr!("Chủ đề")).flex_1().text_size(px(16.0)).text_color(move || theme().foreground))
+        .child(ui::hint(move || tr!(now().label)))
         .child(
             view()
                 .size(px(20.0))
@@ -161,7 +162,7 @@ fn wallpaper_row(id: String) -> impl IntoElement {
     let asked = id.clone();
     let now = computed(move || wallpaper::of(&asked).label());
     button()
-        .accessibility_label(move || Some(SharedString::from(format!("Hình nền: {}", now.get()))))
+        .accessibility_label(move || Some(SharedString::from(tr!("Hình nền: {0}", now.get()))))
         .on_press(move || nav::push(Route::Wallpaper(id.clone())))
         .flex_row()
         .items_center()
@@ -169,7 +170,7 @@ fn wallpaper_row(id: String) -> impl IntoElement {
         .py_3()
         .active(|s| s.opacity(0.6))
         .child(ui::icon(icons::IMAGE_SQUARE, 22.0).text_color(move || theme().muted_foreground))
-        .child(text("Hình nền").flex_1().text_size(px(16.0)).text_color(move || theme().foreground))
+        .child(text(tr!("Hình nền")).flex_1().text_size(px(16.0)).text_color(move || theme().foreground))
         .child(ui::hint(move || now.get()))
         .child(ui::icon(icons::CARET_RIGHT, 16.0).text_color(move || theme().muted_foreground))
 }
@@ -181,9 +182,9 @@ fn sounds_row(id: String) -> impl IntoElement {
     let apart = computed(move || {
         [sounds::Kind::Messages, sounds::Kind::Calls].iter().any(|kind| sounds::chosen(*kind, Some(&asked)).is_some())
     });
-    let now = move || if apart.get() { "Riêng" } else { "Theo cài đặt chung" };
+    let now = move || if apart.get() { tr!("Riêng") } else { tr!("Theo cài đặt chung") };
     button()
-        .accessibility_label(move || Some(SharedString::from(format!("Âm thanh: {}", now()))))
+        .accessibility_label(move || Some(SharedString::from(tr!("Âm thanh: {0}", now()))))
         .on_press(move || nav::push(Route::Sounds(Some(id.clone()))))
         .flex_row()
         .items_center()
@@ -191,7 +192,7 @@ fn sounds_row(id: String) -> impl IntoElement {
         .py_3()
         .active(|s| s.opacity(0.6))
         .child(ui::icon(icons::SPEAKER_HIGH_FILL, 22.0).text_color(move || theme().muted_foreground))
-        .child(text("Âm thanh").flex_1().text_size(px(16.0)).text_color(move || theme().foreground))
+        .child(text(tr!("Âm thanh")).flex_1().text_size(px(16.0)).text_color(move || theme().foreground))
         .child(ui::hint(now))
         .child(ui::icon(icons::CARET_RIGHT, 16.0).text_color(move || theme().muted_foreground))
 }
@@ -202,8 +203,8 @@ fn export_row(id: String, Status { busy, error }: Status) -> impl IntoElement {
     let start = move || {
         let id = id.clone();
         ui::attempt(busy, error, async move {
-            let question = "Lưu các tin nhắn thành file chữ trong mục Tải xuống? File không được mã hóa: ai mở được máy này đều đọc được.";
-            if !ui::confirm(question, "Lưu").await {
+            let question = tr!("Lưu các tin nhắn thành file chữ trong mục Tải xuống? File không được mã hóa: ai mở được máy này đều đọc được.");
+            if !ui::confirm(question, tr!("Lưu")).await {
                 return Ok(());
             }
             batch(|| {
@@ -213,16 +214,16 @@ fn export_row(id: String, Status { busy, error }: Status) -> impl IntoElement {
             let saved = export::save(&id, so_far).await;
             let _ = working.try_set(false);
             let (title, told) = match saved? {
-                Some(name) => ("Đã lưu vào Tải xuống", name),
-                None => ("Máy này không lưu được", "Cần Android 10 trở lên và còn chỗ trống.".to_owned()),
+                Some(name) => (tr!("Đã lưu vào Tải xuống"), name),
+                None => (tr!("Máy này không lưu được"), tr!("Cần Android 10 trở lên và còn chỗ trống.").to_owned()),
             };
-            let _ = alert_dialog().title(title).description(told).action("ok", "Đóng").show().await;
+            let _ = alert_dialog().title(title).description(told).action("ok", tr!("Đóng")).show().await;
             Ok(())
         });
     };
     button()
         .disabled(move || working.get())
-        .accessibility_label("Xuất cuộc trò chuyện")
+        .accessibility_label(tr!("Xuất cuộc trò chuyện"))
         .on_press(start)
         .flex_row()
         .items_center()
@@ -230,8 +231,8 @@ fn export_row(id: String, Status { busy, error }: Status) -> impl IntoElement {
         .py_3()
         .active(|s| s.opacity(0.6))
         .child(ui::icon(icons::DOWNLOAD_SIMPLE, 22.0).text_color(move || theme().muted_foreground))
-        .child(text("Xuất cuộc trò chuyện").flex_1().text_size(px(16.0)).text_color(move || theme().foreground))
-        .child(ui::hint(move || if working.get() { format!("{} tin…", so_far.get()) } else { String::new() }))
+        .child(text(tr!("Xuất cuộc trò chuyện")).flex_1().text_size(px(16.0)).text_color(move || theme().foreground))
+        .child(ui::hint(move || if working.get() { tr!("{0} tin…", so_far.get()) } else { String::new() }))
 }
 
 /// After how long new messages delete themselves, and the times to choose from.
@@ -249,11 +250,11 @@ fn timer_row(id: String, Status { busy, error }: Status) -> impl IntoElement {
     let allowed = computed(move || of.with(|of| of.as_ref().is_some_and(Conversation::can_set_up)));
     let now = move || {
         let after = of.with(|of| of.as_ref().and_then(|of| of.expire_after));
-        TIMERS.iter().find(|(seconds, _)| *seconds == after).map_or("Đang bật", |(_, label)| label)
+        TIMERS.iter().find(|(seconds, _)| *seconds == after).map_or(tr!("Đang bật"), |(_, label)| tr!(*label))
     };
     button()
         .disabled(move || !allowed.get())
-        .accessibility_label(move || Some(SharedString::from(format!("Tin nhắn tự xóa: {}", now()))))
+        .accessibility_label(move || Some(SharedString::from(tr!("Tin nhắn tự xóa: {0}", now()))))
         .on_press(move || {
             let id = id.clone();
             ui::attempt(busy, error, async move {
@@ -269,20 +270,20 @@ fn timer_row(id: String, Status { busy, error }: Status) -> impl IntoElement {
         .py_3()
         .active(|s| s.opacity(0.6))
         .child(ui::icon(icons::TIMER, 22.0).text_color(move || theme().muted_foreground))
-        .child(text("Tin nhắn tự xóa").flex_1().text_size(px(16.0)).text_color(move || theme().foreground))
+        .child(text(tr!("Tin nhắn tự xóa")).flex_1().text_size(px(16.0)).text_color(move || theme().foreground))
         .child(ui::hint(now))
 }
 
 /// `None`: the user changed their mind.
 async fn ask_timer() -> Option<Option<u32>> {
     let mut sheet = alert_dialog()
-        .title("Tin nhắn tự xóa")
-        .description("Áp dụng cho tin gửi từ bây giờ, với mọi người trong cuộc trò chuyện.")
+        .title(tr!("Tin nhắn tự xóa"))
+        .description(tr!("Áp dụng cho tin gửi từ bây giờ, với mọi người trong cuộc trò chuyện."))
         .action_sheet();
     for (_, label) in TIMERS {
-        sheet = sheet.action(label, label);
+        sheet = sheet.action(label, tr!(label));
     }
-    let answer = sheet.cancel("cancel", "Hủy").show().await.ok()?.action?;
+    let answer = sheet.cancel("cancel", tr!("Hủy")).show().await.ok()?.action?;
     TIMERS.iter().find(|(_, label)| answer == *label).map(|(seconds, _)| *seconds)
 }
 
@@ -330,9 +331,9 @@ fn sent_files(id: String) -> impl IntoElement {
             .child(ui::icon(icons::CARET_RIGHT, 16.0).text_color(move || theme().muted_foreground))
     };
     view()
-        .child(line(icons::IMAGE, "Ảnh", Kind::Image))
-        .child(line(icons::FILE_TEXT, "File", Kind::File))
-        .child(line(icons::MICROPHONE, "Tin thoại", Kind::Voice))
+        .child(line(icons::IMAGE, language::either("Ảnh", "Photos"), Kind::Image))
+        .child(line(icons::FILE_TEXT, language::either("File", "Files"), Kind::File))
+        .child(line(icons::MICROPHONE, tr!("Tin thoại"), Kind::Voice))
 }
 
 /// What the user calls the other person, which only they see.
@@ -362,10 +363,10 @@ fn nickname(peer: String, Status { busy, error }: Status) -> impl IntoElement {
                 .flex_row()
                 .items_center()
                 .gap_2()
-                .child(ui::field("Biệt danh", name).max_length(50_u32).flex_1())
-                .child(when(changed, move || ui::text_button("Lưu biệt danh", save.clone()))),
+                .child(ui::field(tr!("Biệt danh"), name).max_length(50_u32).flex_1())
+                .child(when(changed, move || ui::text_button(tr!("Lưu biệt danh"), save.clone()))),
         )
-        .child(ui::hint("Chỉ bạn thấy tên này. Để trống để dùng lại tên của họ."))
+        .child(ui::hint(tr!("Chỉ bạn thấy tên này. Để trống để dùng lại tên của họ.")))
 }
 
 fn direct(of: Conversation, settings: View, Status { busy, error }: Status) -> View {
@@ -416,13 +417,13 @@ fn direct(of: Conversation, settings: View, Status { busy, error }: Status) -> V
         ui::card().child(ui::setting(
             icons::USER_CIRCLE_FILL,
             ui::tile::VIOLET,
-            "Trang cá nhân",
-            || "Bài đăng của người này".to_owned(),
+            tr!("Trang cá nhân"),
+            || tr!("Bài đăng của người này").to_owned(),
             move || nav::push(Route::Wall(peer.clone())),
         ))
     };
     let content = content.child(page).child(ui::card().p_4().child(nickname(peer.clone(), Status { busy, error }))).child(settings);
-    content.child(ui::section("Bạn bè")).child(ui::card().px_2().py_1().items_start().child(dynamic(move || {
+    content.child(ui::section(tr!("Bạn bè"))).child(ui::card().px_2().py_1().items_start().child(dynamic(move || {
         let change = |label: &'static str, question: Option<&'static str>, change: Change| {
             let peer = peer.clone();
             ui::text_button(label, move || {
@@ -436,27 +437,27 @@ fn direct(of: Conversation, settings: View, Status { busy, error }: Status) -> V
             })
         };
         let block = || {
-            change("Chặn", Some("Chặn người này? Hai bạn sẽ không nhắn tin được."), Change::Block)
+            change(tr!("Chặn"), Some(tr!("Chặn người này? Hai bạn sẽ không nhắn tin được.")), Change::Block)
         };
         let report = || {
             let peer = peer.clone();
-            ui::text_button("Báo cáo", move || {
+            ui::text_button(tr!("Báo cáo"), move || {
                 let peer = peer.clone();
                 ui::attempt(busy, error, async move { report::ask(&peer, None).await });
             })
         };
         match relation.get() {
-            None => view().child(change("Kết bạn", None, Change::Add)).child(block()),
+            None => view().child(change(tr!("Kết bạn"), None, Change::Add)).child(block()),
             Some(Relation::Friend) => view()
-                .child(change("Xóa bạn", Some("Xóa người này khỏi bạn bè?"), Change::Remove))
+                .child(change(tr!("Xóa bạn"), Some(tr!("Xóa người này khỏi bạn bè?")), Change::Remove))
                 .child(block()),
             Some(Relation::Incoming) => {
-                view().child(change("Đồng ý kết bạn", None, Change::Add)).child(block())
+                view().child(change(tr!("Đồng ý kết bạn"), None, Change::Add)).child(block())
             }
             Some(Relation::Outgoing) => {
-                view().child(change("Hủy lời mời", None, Change::Remove)).child(block())
+                view().child(change(tr!("Hủy lời mời"), None, Change::Remove)).child(block())
             }
-            Some(Relation::Blocked) => view().child(change("Bỏ chặn", None, Change::Unblock)),
+            Some(Relation::Blocked) => view().child(change(tr!("Bỏ chặn"), None, Change::Unblock)),
         }
         .child(report())
         .into_element()

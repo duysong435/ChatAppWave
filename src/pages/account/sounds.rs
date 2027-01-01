@@ -56,7 +56,7 @@ pub(crate) fn sound_choice(conversation: Option<String>) -> NavPage {
         let row = move |choice: Option<Choice>| {
             let label = match &choice {
                 Some(choice) => choice.label.clone(),
-                None => format!("Theo cài đặt chung ({})", untracked(|| sounds::heard(kind, None)).label),
+                None => tr!("Theo cài đặt chung ({0})", untracked(|| sounds::heard(kind, None)).label),
             };
             let is_chosen = {
                 let choice = choice.clone();
@@ -76,7 +76,7 @@ pub(crate) fn sound_choice(conversation: Option<String>) -> NavPage {
                     move || is_chosen.get(),
                     || {
                         view()
-                            .label("Đang chọn")
+                            .label(tr!("Đang chọn"))
                             .child(ui::icon(icons::CHECK, 22.0).text_color(move || theme().primary))
                     },
                 ))
@@ -120,8 +120,8 @@ pub(crate) fn sound_choice(conversation: Option<String>) -> NavPage {
                 .child(ui::icon(icons::CARET_RIGHT, 16.0).text_color(move || theme().muted_foreground))
         };
         let (ringtone, file) = match kind {
-            Kind::Messages => ("Chọn âm báo khác của máy", "Chọn file nhạc cho tin nhắn"),
-            Kind::Calls => ("Chọn nhạc chuông khác của máy", "Chọn file nhạc cho cuộc gọi"),
+            Kind::Messages => (tr!("Chọn âm báo khác của máy"), tr!("Chọn file nhạc cho tin nhắn")),
+            Kind::Calls => (tr!("Chọn nhạc chuông khác của máy"), tr!("Chọn file nhạc cho cuộc gọi")),
         };
         view()
             .gap_2()
@@ -138,20 +138,20 @@ pub(crate) fn sound_choice(conversation: Option<String>) -> NavPage {
             .child(when(
                 move || unheard.get() == Some(kind),
                 || {
-                    ui::hint("Máy đang tắt tiếng nên không nghe thử được.")
+                    ui::hint(tr!("Máy đang tắt tiếng nên không nghe thử được."))
                         .text_color(move || theme().destructive)
                 },
             ))
     };
     let hint = if apart {
-        "Chỉ cho cuộc trò chuyện này, trên máy này. Chạm để chọn và nghe thử."
+        tr!("Chỉ cho cuộc trò chuyện này, trên máy này. Chạm để chọn và nghe thử.")
     } else {
-        "Chạm để chọn và nghe thử. Chỉ áp dụng cho máy này."
+        tr!("Chạm để chọn và nghe thử. Chỉ áp dụng cho máy này.")
     };
-    ui::titled_page("Âm thanh").child(ui::grouped_body(
+    ui::titled_page(tr!("Âm thanh")).child(ui::grouped_body(
         view()
             .child(ui::hint(hint))
-            .child(group(Kind::Messages, "Tin nhắn"))
-            .child(group(Kind::Calls, "Cuộc gọi đến")),
+            .child(group(Kind::Messages, tr!("Tin nhắn")))
+            .child(group(Kind::Calls, tr!("Cuộc gọi đến"))),
     ))
 }

@@ -120,7 +120,7 @@ impl Chosen {
     fn find(&self, kind: Kind, name: &str) -> Option<Choice> {
         let known = kind.known().into_iter().find(|(known, _)| *known == name);
         known
-            .map(|(name, label)| Choice { name: name.to_owned(), label: label.to_owned(), address: None })
+            .map(|(name, label)| Choice { name: name.to_owned(), label: tr!(label).to_owned(), address: None })
             .or_else(|| self.others.iter().find(|other| other.name == name).cloned())
     }
 
@@ -160,7 +160,7 @@ pub(crate) fn heard(kind: Kind, conversation: Option<&str>) -> Choice {
 /// Those there are to choose from: the last is the one that is not Wave's, if
 /// the user has one now.
 pub(crate) fn choices(kind: Kind, conversation: Option<&str>) -> Vec<Choice> {
-    let known = kind.known().map(|(name, label)| Choice { name: name.to_owned(), label: label.to_owned(), address: None });
+    let known = kind.known().map(|(name, label)| Choice { name: name.to_owned(), label: tr!(label).to_owned(), address: None });
     let other = chosen(kind, conversation).filter(|choice| choice.address.is_some());
     known.into_iter().chain(other).collect()
 }
@@ -169,7 +169,7 @@ pub(crate) fn choices(kind: Kind, conversation: Option<&str>) -> Vec<Choice> {
 pub(crate) fn choose(kind: Kind, conversation: Option<&str>, choice: Option<Choice>) -> Result<(), &'static str> {
     if !platform::choose(kind.name(), conversation, choice.as_ref()) {
         trim();
-        return Err("Máy không cho dùng âm này. Hãy chọn âm khác.");
+        return Err(tr!("Máy không cho dùng âm này. Hãy chọn âm khác."));
     }
     let name = choice.as_ref().map(|choice| choice.name.clone());
     state().update(|chosen| {
@@ -256,28 +256,28 @@ fn folder() -> Option<PathBuf> {
 /// Lets the user pick a file; `None` if they do not. The app keeps a copy: the
 /// file may go, and the system may not read it.
 pub(crate) async fn pick_file(kind: Kind) -> Result<Option<Choice>, &'static str> {
-    let music = FileFilter::new("Âm thanh", ["mp3", "m4a", "aac", "ogg", "opus", "wav", "flac"]);
+    let music = FileFilter::new(tr!("Âm thanh"), ["mp3", "m4a", "aac", "ogg", "opus", "wav", "flac"]);
     let request = FilePickRequest::new(false, 1).max_size(MAX_BYTES).filter(music);
     let Some(file) = pick_files(request).await.into_iter().next() else {
         return Ok(None);
     };
     if file.status == PickedStatus::TooLarge {
-        return Err("File lớn hơn 20 MB. Hãy chọn file nhỏ hơn.");
+        return Err(tr!("File lớn hơn 20 MB. Hãy chọn file nhỏ hơn."));
     }
     const UNKEPT: &str = "Không lưu được file này. Máy còn chỗ trống không?";
     let name = format!("own-{}", uuid::Uuid::new_v4().simple());
-    let path = folder().ok_or(UNKEPT)?.join(&name);
+    let path = folder().ok_or(tr!(UNKEPT))?.join(&name);
     let written = path.parent().is_some_and(|folder| fs::create_dir_all(folder).is_ok())
         && fs::write(&path, file.data.bytes()).is_ok();
     let address = if !written {
-        Err(UNKEPT)
+        Err(tr!(UNKEPT))
     } else {
         match platform::length(&path) {
-            0 => Err("Máy không phát được file này. Hãy chọn file nhạc khác."),
+            0 => Err(tr!("Máy không phát được file này. Hãy chọn file nhạc khác.")),
             length if kind == Kind::Messages && length > LONGEST_FOR_MESSAGES_MS => {
-                Err("Âm báo tin nhắn dài tối đa 30 giây. Hãy chọn file ngắn hơn.")
+                Err(tr!("Âm báo tin nhắn dài tối đa 30 giây. Hãy chọn file ngắn hơn."))
             }
-            _ => platform::address(&path).ok_or(UNKEPT),
+            _ => platform::address(&path).ok_or(tr!(UNKEPT)),
         }
     };
     if address.is_err() {
@@ -291,7 +291,7 @@ pub(crate) async fn pick_file(kind: Kind) -> Result<Option<Choice>, &'static str
 pub(crate) async fn pick_ringtone(kind: Kind, now: Option<Choice>) -> Result<Option<Choice>, &'static str> {
     let now = now.and_then(|now| now.address).filter(|address| address.starts_with("content://media/"));
     let picked = platform::pick(kind.name(), now).await;
-    let picked = picked.map_err(|()| "Máy này không có trang chọn nhạc chuông.")?;
+    let picked = picked.map_err(|()| tr!("Máy này không có trang chọn nhạc chuông."))?;
     Ok(picked.map(|(address, label)| {
         let name = format!("phone-{}", uuid::Uuid::new_v4().simple());
         Choice { name, label, address: Some(address) }

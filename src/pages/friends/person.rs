@@ -16,7 +16,7 @@ use crate::{
 pub(crate) fn my_code() -> NavPage {
     let error = signal(None::<&'static str>);
     ui::attempt(signal(false), error, me::refresh());
-    ui::titled_page("Mã QR của tôi").child(ui::grouped_body(
+    ui::titled_page(tr!("Mã QR của tôi")).child(ui::grouped_body(
         view().child(ui::error_line(error)).child(dynamic(|| match me::username() {
             name if name.is_empty() => view().into_element(),
             name => {
@@ -29,21 +29,21 @@ pub(crate) fn my_code() -> NavPage {
                     .items_center()
                     .child(title(me::name()))
                     .child(ui::hint(format!("@{name}")))
-                    .child(code(&link, "Mã QR của bạn"))
-                    .child(ui::hint("Quét bằng camera của điện thoại để kết bạn với bạn.").text_center())
+                    .child(code(&link, tr!("Mã QR của bạn")))
+                    .child(ui::hint(tr!("Quét bằng camera của điện thoại để kết bạn với bạn.")).text_center())
                     .child(
                         view()
                             .flex_row()
                             .flex_wrap()
                             .justify_center()
                             .gap_2()
-                            .child(ui::pill_button("Gửi vào trò chuyện", true, move || share::receive(&sent, Vec::new())))
-                            .child(ui::pill_button("Sao chép link", false, move || {
+                            .child(ui::pill_button(tr!("Gửi vào trò chuyện"), true, move || share::receive(&sent, Vec::new())))
+                            .child(ui::pill_button(tr!("Sao chép link"), false, move || {
                                 drop(set_clipboard_text(copied.clone()));
                                 done.set(true);
                             })),
                     )
-                    .child(when(done, || ui::hint("Đã sao chép.")))
+                    .child(when(done, || ui::hint(tr!("Đã sao chép."))))
                     .into_element()
             }
         })),
@@ -65,11 +65,11 @@ pub(crate) fn person(username: String) -> NavPage {
         let _ = found.try_set(Some(person));
         Ok(())
     });
-    ui::titled_page("Kết bạn").child(ui::scroll_body(
+    ui::titled_page(tr!("Kết bạn")).child(ui::scroll_body(
         view().child(ui::error_line(error)).child(dynamic(move || match found.get() {
             None if error.get().is_some() => view().into_element(),
-            None => ui::hint("Đang tải…").into_element(),
-            Some(None) => ui::hint("Không tìm thấy người này. Có thể họ đã đổi tên người dùng.").into_element(),
+            None => ui::hint(tr!("Đang tải…")).into_element(),
+            Some(None) => ui::hint(tr!("Không tìm thấy người này. Có thể họ đã đổi tên người dùng.")).into_element(),
             Some(Some(person)) => about(person, actions).into_element(),
         })),
     ))
@@ -86,7 +86,7 @@ fn about(person: Profile, actions: Actions) -> impl IntoElement {
         .child(title(display_name))
         .child(ui::hint(format!("@{username}")))
         .child(if id == session::user_id() {
-            ui::hint("Đây là bạn.").into_element()
+            ui::hint(tr!("Đây là bạn.")).into_element()
         } else {
             dynamic(move || {
                 buttons(view().flex_row().justify_center().gap_3(), id.clone(), relation.get(), actions).into_element()

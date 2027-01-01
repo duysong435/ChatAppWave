@@ -70,13 +70,13 @@ pub(crate) fn new_pack() -> NavPage {
         !busy.get() && (FEWEST..=MOST).contains(&count()) && title.with(|title| !title.trim().is_empty())
     };
 
-    ui::titled_page("Đăng bộ sticker").child(ui::grouped_body(
+    ui::titled_page(tr!("Đăng bộ sticker")).child(ui::grouped_body(
         view()
-            .child(ui::field("Tên bộ sticker", title).max_length(LONGEST_TITLE))
+            .child(ui::field(tr!("Tên bộ sticker"), title).max_length(LONGEST_TITLE))
             .child(ui::hint(
-                "Mọi người dùng Wave thấy bộ này và tên của bạn. Chỉ đăng hình bạn có quyền dùng; bộ bị nhiều người báo cáo sẽ bị ẩn.",
+                tr!("Mọi người dùng Wave thấy bộ này và tên của bạn. Chỉ đăng hình bạn có quyền dùng; bộ bị nhiều người báo cáo sẽ bị ẩn."),
             ))
-            .child(ui::section(move || format!("Đã chọn {} ({FEWEST}-{MOST})", count())))
+            .child(ui::section(move || tr!("Đã chọn {0} ({FEWEST}-{MOST})", count(), FEWEST, MOST)))
             .child(
                 ui::card().flex_row().flex_wrap().justify_center().py_3().child(add_tile(take)).child(each(
                     move || own::all().unwrap_or_default(),
@@ -84,18 +84,18 @@ pub(crate) fn new_pack() -> NavPage {
                     move |id, _| tile(id.get_untracked(), chosen),
                 )),
             )
-            .child(ui::hint("Chạm sticker để chọn. Thêm ảnh thì ảnh cũng vào sticker của bạn. Muốn cắt hình thì tạo sticker trước."))
+            .child(ui::hint(tr!("Chạm sticker để chọn. Thêm ảnh thì ảnh cũng vào sticker của bạn. Muốn cắt hình thì tạo sticker trước.")))
             .child(ui::error_line(error))
             .child(when(
                 move || doing.with(Option::is_some),
                 move || ui::hint(move || doing.get().unwrap_or_default()),
             ))
-            .child(ui::primary_button("Đăng lên kho", ready, share)),
+            .child(ui::primary_button(tr!("Đăng lên kho"), ready, share)),
     ))
 }
 
 fn add_tile(take: impl Fn() + 'static) -> impl IntoElement {
-    button().accessibility_label("Thêm ảnh").on_press(take).p(px(6.0)).active(|s| s.opacity(0.5)).child(
+    button().accessibility_label(tr!("Thêm ảnh")).on_press(take).p(px(6.0)).active(|s| s.opacity(0.5)).child(
         view()
             .size(px(TILE))
             .rounded(px(20.0))
@@ -116,8 +116,8 @@ fn tile(id: String, chosen: Signal<Vec<String>>) -> impl IntoElement {
     button()
         .accessibility_label(move || {
             Some(match place.get() {
-                Some(place) => format!("Sticker, đã chọn thứ {}", place + 1).into(),
-                None => "Sticker, chưa chọn".into(),
+                Some(place) => tr!("Sticker, đã chọn thứ {0}", place + 1).into(),
+                None => tr!("Sticker, chưa chọn").into(),
             })
         })
         .on_press(move || {
@@ -178,7 +178,7 @@ async fn take_pictures(chosen: Signal<Vec<String>>, doing: Signal<Option<String>
     let all = files.len();
     let mut unread = false;
     for (at, file) in files.into_iter().enumerate() {
-        let _ = doing.try_set(Some(format!("Đang thêm ảnh {}/{all}…", at + 1)));
+        let _ = doing.try_set(Some(tr!("Đang thêm ảnh {0}/{all}…", at + 1, all)));
         let made = make::away(move || {
             let whole = make::read(file.data.bytes(), PICTURE_SIZE)?;
             make::png(&make::cut(&whole, &Cut { shape: Shape::Whole, ..Cut::default() }, make::SIZE))
@@ -209,7 +209,7 @@ async fn upload(
     let mut shared = Vec::new();
     let mut known = names.get_untracked();
     for (at, own) in chosen.iter().enumerate() {
-        let _ = doing.try_set(Some(format!("Đang đăng {}/{}…", at + 1, chosen.len())));
+        let _ = doing.try_set(Some(tr!("Đang đăng {0}/{1}…", at + 1, chosen.len())));
         let name = if let Some(name) = known.get(own) {
             name.clone()
         } else {

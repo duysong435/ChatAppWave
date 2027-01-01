@@ -12,6 +12,7 @@ use nsh_core::{
 
 use crate::{
     call, icons,
+    language,
     look::Look,
     nav, people,
     supabase::{
@@ -216,7 +217,7 @@ pub(crate) fn search_field(placeholder: &'static str, value: Signal<String>) -> 
             move || {
                 button()
                     .on_press(move || value.set(String::new()))
-                    .accessibility_label("Xóa tìm kiếm")
+                    .accessibility_label(tr!("Xóa tìm kiếm"))
                     .p_3()
                     .active(|s| s.opacity(0.6))
                     .child(icon(icons::X, 18.0).text_color(move || theme().muted_foreground))
@@ -252,7 +253,7 @@ pub(crate) fn send_button(
     enabled: impl Fn() -> bool + 'static,
     on_press: impl Fn() + 'static,
 ) -> impl IntoElement {
-    wave_button(icons::PAPER_PLANE_RIGHT_FILL, "Gửi", look, enabled, on_press)
+    wave_button(icons::PAPER_PLANE_RIGHT_FILL, tr!("Gửi"), look, enabled, on_press)
 }
 
 /// As [`send_button`], with other ways to send for those who hold it.
@@ -265,7 +266,7 @@ pub(crate) fn send_or_hold(
     // A button knows no long press.
     view()
         .role(AccessibilityRole::Button)
-        .label("Gửi")
+        .label(tr!("Gửi"))
         .bg_linear_to_br()
         .gradient_from(move || look.get().from())
         .gradient_to(move || look.get().to())
@@ -601,7 +602,7 @@ fn faced(
             .border_2()
             .border_color(move || under.get())
             .bg(rgb(0x0022_c55e))
-            .label("Đang hoạt động")
+            .label(tr!("Đang hoạt động"))
     }))
 }
 
@@ -677,7 +678,7 @@ pub(crate) fn chip(
     button()
         .on_press(on_press)
         .accessibility_label(move || {
-            Some(if chosen.get() { format!("{label}, đang chọn").into() } else { label.clone() })
+            Some(if chosen.get() { tr!("{label}, đang chọn", label).into() } else { label.clone() })
         })
         .h(px(40.0))
         .justify_center()
@@ -843,7 +844,7 @@ pub(crate) async fn confirm(question: &str, action: &str) -> bool {
         dialog = dialog.description(rest);
     }
     dialog
-        .cancel("cancel", "Hủy")
+        .cancel("cancel", tr!("Hủy"))
         .destructive("go", action.to_owned())
         .show()
         .await
@@ -902,7 +903,7 @@ pub(crate) fn header_of(title: impl IntoElement, back: bool) -> View {
         .gap_2()
         .px_3()
         .bg(move || theme().background)
-        .child(back.then(|| text_button("Quay lại", nav::pop)))
+        .child(back.then(|| text_button(tr!("Quay lại"), nav::pop)))
         .child(title)
 }
 
@@ -912,7 +913,7 @@ pub(crate) fn short_time(timestamp: &str) -> String {
         return String::new();
     };
     let at = at.with_timezone(&Local);
-    let format = if at.date_naive() == Local::now().date_naive() { "%H:%M" } else { "%d/%m" };
+    let format = if at.date_naive() == Local::now().date_naive() { "%H:%M" } else { language::either("%d/%m", "%-d %b") };
     at.format(format).to_string()
 }
 
@@ -920,9 +921,9 @@ pub(crate) fn short_time(timestamp: &str) -> String {
 pub(crate) fn day(timestamp: &str) -> Option<String> {
     let day = DateTime::parse_from_rfc3339(timestamp).ok()?.with_timezone(&Local).date_naive();
     Some(match (Local::now().date_naive() - day).num_days() {
-        0 => "Hôm nay".to_owned(),
-        1 => "Hôm qua".to_owned(),
-        _ => day.format("%d/%m/%Y").to_string(),
+        0 => tr!("Hôm nay").to_owned(),
+        1 => tr!("Hôm qua").to_owned(),
+        _ => day.format(language::either("%d/%m/%Y", "%-d %b %Y")).to_string(),
     })
 }
 
@@ -944,9 +945,9 @@ pub(crate) fn ago(timestamp: &str) -> String {
         return String::new();
     };
     match (chrono::Utc::now() - at.to_utc()).num_minutes() {
-        ..1 => "Vừa xong".to_owned(),
-        minutes @ 1..60 => format!("{minutes} phút trước"),
-        minutes @ 60..1440 => format!("{} giờ trước", minutes / 60),
+        ..1 => tr!("Vừa xong").to_owned(),
+        minutes @ 1..60 => tr!("{minutes} phút trước", minutes),
+        minutes @ 60..1440 => tr!("{0} giờ trước", minutes / 60),
         _ => moment(timestamp),
     }
 }

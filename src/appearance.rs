@@ -22,7 +22,7 @@ pub(crate) fn chosen() -> Appearance {
 /// The name of the choice.
 pub(crate) fn label() -> &'static str {
     let chosen = chosen();
-    CHOICES.iter().find(|(choice, ..)| *choice == chosen).map_or("", |(.., label)| *label)
+    CHOICES.iter().find(|(choice, ..)| *choice == chosen).map_or("", |(.., label)| tr!(*label))
 }
 
 /// Takes up the choice of an earlier run.

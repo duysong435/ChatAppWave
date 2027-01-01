@@ -1,5 +1,9 @@
 //! Wave: a chat app in Rust on Native Shell, with Supabase as its server.
 
+// First: all others use its `tr!`.
+#[macro_use]
+mod language;
+
 mod about;
 mod appearance;
 mod birthdays;
@@ -79,6 +83,7 @@ pub fn App() -> impl IntoElement {
 /// conversation, or the app itself.
 fn copy(conversation: Option<String>) -> View {
     chat_head::be(conversation);
+    language::restore();
     appearance::restore();
     session::restore();
     lock::restore();
@@ -90,10 +95,10 @@ fn copy(conversation: Option<String>) -> View {
         not_configured().into_element()
     } else if chat_head::here() {
         // One that was left open as the user signed out.
-        let signed_out = || view().p_6().child(ui::hint("Mở Wave để đăng nhập."));
+        let signed_out = || view().p_6().child(ui::hint(tr!("Mở Wave để đăng nhập.")));
         when(session::signed_in, || signed_in().flex_1()).otherwise(signed_out).into_element()
     } else {
-        when(session::signed_in, || signed_in().flex_1()).otherwise(pages::auth).into_element()
+        when(session::signed_in, || signed_in().flex_1()).otherwise(|| in_language(pages::auth)).into_element()
     };
     view().flex_1().child(body)
 }
@@ -103,6 +108,7 @@ fn copy(conversation: Option<String>) -> View {
 #[component]
 fn SignedIn() -> impl IntoElement {
     let whole = !chat_head::here();
+    pages::first_tab();
     session::follow();
     session::keep_fresh();
     chat::run();
@@ -131,8 +137,20 @@ fn SignedIn() -> impl IntoElement {
     });
     // Covered is not enough: a screen reader would still read the pages.
     let covered = move || lock::locked() || is_hidden.get();
-    let pages = view().flex_1().style_when(covered, |s| s.invisible()).child(pages_stack()).child(whole.then(pages::leaving_snaps));
-    view().flex_1().child(pages).child(pages::lock_screen()).child(whole.then(call::screen))
+    let pages = move || view().flex_1().style_when(covered, |s| s.invisible()).child(pages_stack()).child(whole.then(pages::leaving_snaps));
+    // A call goes on in the words it began with: its page holds the connection.
+    view()
+        .flex_1()
+        .child(in_language(move || view().flex_1().child(pages()).child(pages::lock_screen())))
+        .child(whole.then(call::screen))
+}
+
+/// Made again when the language changes: texts do not change by themselves.
+fn in_language<E: IntoElement>(content: impl Fn() -> E + 'static) -> impl IntoElement {
+    dynamic(move || {
+        language::shows();
+        untracked(&content).into_element()
+    })
 }
 
 fn pages_stack() -> impl IntoElement {
@@ -154,6 +172,7 @@ fn pages_stack() -> impl IntoElement {
                 Route::Contacts => pages::from_contacts(),
                 Route::Nearby => pages::nearby(),
                 Route::Theme => pages::theme_choice(),
+                Route::Language => pages::language_choice(),
                 Route::Sounds(conversation) => pages::sound_choice(conversation),
                 Route::Devices => pages::devices(),
                 Route::Hidden(goal) => pages::hidden_chats(goal),

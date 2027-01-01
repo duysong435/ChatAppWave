@@ -12,9 +12,9 @@ pub(crate) fn voters(conversation: String, message: String) -> NavPage {
         let conversation = conversation.clone();
         computed(move || chat::message(&conversation, &message))
     };
-    ui::titled_page("Ai đã chọn").child(ui::scroll_body(view().child(dynamic(move || match of.get() {
+    ui::titled_page(tr!("Ai đã chọn")).child(ui::scroll_body(view().child(dynamic(move || match of.get() {
         Some(message) if message.poll.is_some_and(|poll| !poll.hidden) => told(&conversation, &message).into_element(),
-        _ => ui::hint("Bình chọn này không còn.").into_element(),
+        _ => ui::hint(tr!("Bình chọn này không còn.")).into_element(),
     }))))
 }
 
@@ -42,10 +42,10 @@ pub(crate) fn reacted(conversation: String, message: String) -> NavPage {
         let conversation = conversation.clone();
         computed(move || chat::message(&conversation, &message).map(|m| m.reactions).unwrap_or_default())
     };
-    ui::titled_page("Cảm xúc").child(ui::scroll_body(view().child(dynamic(move || {
+    ui::titled_page(tr!("Cảm xúc")).child(ui::scroll_body(view().child(dynamic(move || {
         let given = given.get();
         if given.is_empty() {
-            return ui::hint("Chưa ai bày tỏ cảm xúc.").into_element();
+            return ui::hint(tr!("Chưa ai bày tỏ cảm xúc.")).into_element();
         }
         let mut people: Vec<_> = given.into_iter().collect();
         people.sort_by(|(_, one), (_, other)| one.cmp(other));
@@ -58,7 +58,7 @@ pub(crate) fn reacted(conversation: String, message: String) -> NavPage {
 
 fn person(name: String, id: String, gave: Option<String>) -> impl IntoElement {
     // Somebody whose account is gone has none.
-    let shown = if name.is_empty() { "Người dùng Wave".to_owned() } else { name };
+    let shown = if name.is_empty() { tr!("Người dùng Wave").to_owned() } else { name };
     let face = shown.clone();
     view()
         .flex_row()

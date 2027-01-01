@@ -27,9 +27,9 @@ pub(crate) fn send_place(conversation: String) -> NavPage {
     look();
     let error = signal(None::<&'static str>);
     let page = Route::SendPlace(conversation.clone());
-    ui::titled_page("Gửi vị trí").child(ui::grouped_body(
+    ui::titled_page(tr!("Gửi vị trí")).child(ui::grouped_body(
         view().gap_4().child(dynamic(move || match found.get() {
-            None => ui::hint("Đang tìm vị trí của bạn…").into_element(),
+            None => ui::hint(tr!("Đang tìm vị trí của bạn…")).into_element(),
             Some(Ok(place)) => {
                 let (conversation, page) = (conversation.clone(), page.clone());
                 view()
@@ -41,26 +41,26 @@ pub(crate) fn send_place(conversation: String) -> NavPage {
                             .items_center()
                             .child(ui::icon(icons::MAP_PIN_FILL, 48.0).text_color(move || theme().primary))
                             .child(
-                                text("Đã tìm thấy vị trí của bạn")
+                                text(tr!("Đã tìm thấy vị trí của bạn"))
                                     .text_size(px(17.0))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(move || theme().card_foreground),
                             )
-                            .child(ui::pill_button("Xem trên bản đồ", false, move || {
+                            .child(ui::pill_button(tr!("Xem trên bản đồ"), false, move || {
                                 spawn(async move {
                                     if !open_url(cards::map(place)).await {
-                                        let _ = error.try_set(Some("Không mở được bản đồ."));
+                                        let _ = error.try_set(Some(tr!("Không mở được bản đồ.")));
                                     }
                                 });
                             })),
                     )
                     .child(ui::error_line(error))
-                    .child(ui::primary_button("Gửi vị trí này", || true, move || {
+                    .child(ui::primary_button(tr!("Gửi vị trí này"), || true, move || {
                         chat::send_place(&conversation, place);
                         nav::close(&page);
                     }))
                     .child(ui::hint(
-                        "Chỉ gửi nơi bạn đang ở lúc này, không theo dõi bạn sau đó. Ai trong cuộc trò chuyện cũng xem được.",
+                        tr!("Chỉ gửi nơi bạn đang ở lúc này, không theo dõi bạn sau đó. Ai trong cuộc trò chuyện cũng xem được."),
                     ))
                     .into_element()
             }
@@ -68,11 +68,11 @@ pub(crate) fn send_place(conversation: String) -> NavPage {
                 .gap_3()
                 .items_start()
                 .child(ui::hint(match why {
-                    Refused::Off => "Vị trí trên máy đang tắt. Bật lên rồi thử lại.",
-                    Refused::Failed => "Máy chưa biết đang ở đâu. Thử lại sau ít phút.",
-                    Refused::ByUser | Refused::ForGood => "Bạn chưa cho phép dùng vị trí.",
+                    Refused::Off => tr!("Vị trí trên máy đang tắt. Bật lên rồi thử lại."),
+                    Refused::Failed => tr!("Máy chưa biết đang ở đâu. Thử lại sau ít phút."),
+                    Refused::ByUser | Refused::ForGood => tr!("Bạn chưa cho phép dùng vị trí."),
                 }))
-                .child(ui::text_button("Thử lại", look))
+                .child(ui::text_button(tr!("Thử lại"), look))
                 .child((why == Refused::ForGood).then(settings_button))
                 .into_element(),
         })),
@@ -102,18 +102,18 @@ pub(crate) fn send_person(conversation: String) -> NavPage {
         nav::close(&Route::SendPerson(conversation.clone()));
     };
     let own = send.clone();
-    ui::titled_page("Gửi danh thiếp").child(ui::scroll_body(
+    ui::titled_page(tr!("Gửi danh thiếp")).child(ui::scroll_body(
         view()
             .child(when(
                 || !me::username().is_empty(),
-                move || ui::primary_button("Gửi danh thiếp của tôi", || true, {
+                move || ui::primary_button(tr!("Gửi danh thiếp của tôi"), || true, {
                     let own = own.clone();
                     move || own(&untracked(me::name), &untracked(me::username))
                 }),
             ))
-            .child(ui::section("Bạn bè"))
-            .child(ui::search_field("Tìm bạn bè", query))
-            .child(when(move || friends.with(Vec::is_empty), || ui::hint("Không có ai.")))
+            .child(ui::section(tr!("Bạn bè")))
+            .child(ui::search_field(tr!("Tìm bạn bè"), query))
+            .child(when(move || friends.with(Vec::is_empty), || ui::hint(tr!("Không có ai."))))
             .child(each(
                 move || friends.get(),
                 |friend: &Person| friend.profile.id.clone(),

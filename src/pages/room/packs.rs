@@ -47,7 +47,7 @@ enum Row {
 }
 
 fn sections(recent: Vec<Sticker>, kept: Vec<Pack>) -> Vec<Section> {
-    let recent = Section { pack: None, title: "Gần đây".to_owned(), stickers: recent };
+    let recent = Section { pack: None, title: tr!("Gần đây").to_owned(), stickers: recent };
     let packs = std::iter::once(basic::pack()).chain(kept);
     let packs = packs.map(|pack| Section { pack: Some(pack.id), title: pack.title, stickers: pack.stickers });
     std::iter::once(recent).chain(packs).filter(|section| !section.stickers.is_empty()).collect()
@@ -121,7 +121,7 @@ pub(super) fn packs(preview: Signal<Option<Preview>>, send: impl Fn(&Sticker) + 
         )),
     );
     let store = button()
-        .accessibility_label("Kho sticker")
+        .accessibility_label(tr!("Kho sticker"))
         .on_press(|| nav::push(Route::StickerStore))
         .size(px(44.0))
         .items_center()
@@ -223,7 +223,7 @@ fn shelf_button(
     button()
         .element_ref(&frame)
         .accessibility_label(move || {
-            Some(if marked.get() { format!("{label}, đang chọn").into() } else { label.clone() })
+            Some(if marked.get() { tr!("{label}, đang chọn", label).into() } else { label.clone() })
         })
         .on_press(on_press)
         .size(px(44.0))
@@ -247,14 +247,14 @@ pub(super) fn large(preview: Signal<Option<Preview>>, send: impl Fn(&Sticker) + 
             true
         });
         let words = only_emoji(&sticker.words).then(|| text(sticker.words.clone()).text_size(px(32.0)));
-        let picture = view().label("Sticker phóng to").child(pictures::picture(&sticker.id, LARGE));
+        let picture = view().label(tr!("Sticker phóng to")).child(pictures::picture(&sticker.id, LARGE));
         let send = send.clone();
-        let send = action("Gửi sticker", false, move || {
+        let send = action(tr!("Gửi sticker"), false, move || {
             close();
             send(&sticker);
         });
         let look = pack.map(|pack| {
-            action("Xem bộ sticker", false, move || {
+            action(tr!("Xem bộ sticker"), false, move || {
                 close();
                 nav::push(Route::StickerPack(pack.clone()));
             })
@@ -271,7 +271,7 @@ pub(super) fn large(preview: Signal<Option<Preview>>, send: impl Fn(&Sticker) + 
                     .inset_0()
                     .bg(rgba(0x0000_0099))
                     .role(AccessibilityRole::Button)
-                    .label("Đóng")
+                    .label(tr!("Đóng"))
                     .on_press(close),
             )
             .child(picture)

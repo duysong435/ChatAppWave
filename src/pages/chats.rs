@@ -7,6 +7,7 @@ use super::{clear, search, snaps, strangers};
 use crate::{
     chat::{self, cards::in_line},
     chat_head, hidden, icons, labels,
+    language,
     nav::{self, Route},
     quiet, session,
     supabase::{ApiError, db::Conversation, strangers::Request},
@@ -91,7 +92,7 @@ pub(crate) fn chats() -> impl IntoElement {
     let searching = computed(move || query.with(|query| !query.trim().is_empty()));
     view()
         .flex_1()
-        .child(view().px_4().pt_2().pb_2().child(ui::search_field("Tìm kiếm", query)))
+        .child(view().px_4().pt_2().pb_2().child(ui::search_field(tr!("Tìm kiếm"), query)))
         .child(when(
             move || !searching.get() && chat::conversation_count() > 0,
             move || {
@@ -100,9 +101,9 @@ pub(crate) fn chats() -> impl IntoElement {
                     .gap_2()
                     .px_4()
                     .pb_2()
-                    .child(chip("Tất cả", Filter::All))
-                    .child(chip("Chưa đọc", Filter::Unread))
-                    .child(chip("Nhóm", Filter::Groups))
+                    .child(chip(tr!("Tất cả"), Filter::All))
+                    .child(chip(tr!("Chưa đọc"), Filter::Unread))
+                    .child(chip(tr!("Nhóm"), Filter::Groups))
                     .child(each(
                         labels::all,
                         // The name is part of it: a chip never changes its own.
@@ -113,10 +114,10 @@ pub(crate) fn chats() -> impl IntoElement {
                             ui::chip(label.name, move || filter.get() == by, move || filter.set(to.clone()))
                         },
                     ))
-                    .child(when(archived, move || chip("Lưu trữ", Filter::Archived)))
+                    .child(when(archived, move || chip(tr!("Lưu trữ"), Filter::Archived)))
                     .child(when(
                         || !labels::all().is_empty(),
-                        || ui::icon_button(icons::TAG_FILL, "Sửa nhãn", || nav::push(Route::Labels(None))),
+                        || ui::icon_button(icons::TAG_FILL, tr!("Sửa nhãn"), || nav::push(Route::Labels(None))),
                     ));
                 scroll().horizontal().flex_grow(0.0).child(chips)
             },
@@ -163,7 +164,7 @@ fn results(query: Signal<String>, problem: Signal<Option<&'static str>>) -> impl
             .child(when(
                 move || named.with(|named| !named.is_empty()),
                 move || {
-                    view().child(ui::section("Cuộc trò chuyện")).child(
+                    view().child(ui::section(tr!("Cuộc trò chuyện"))).child(
                         // The rows have the margins of the page themselves.
                         view().mx(px(-16.0)).child(each(
                             move || named.get(),
@@ -178,7 +179,7 @@ fn results(query: Signal<String>, problem: Signal<Option<&'static str>>) -> impl
             ))
             .child(when(
                 move || query.with(|query| query.trim().chars().count() > 1),
-                || ui::section("Tin nhắn"),
+                || ui::section(tr!("Tin nhắn")),
             ))
             .child(search::messages(query, None)),
     )
@@ -224,14 +225,14 @@ fn empty(error: Signal<Option<&'static str>>, load: impl Fn() + Copy + 'static) 
             },
         ))
         .child(ui::hint(move || match (chat::loaded(), error.get()) {
-            (true, _) if chat::conversation_count() > 0 => "Không có cuộc trò chuyện nào ở đây.",
-            (true, _) => "Chưa có cuộc trò chuyện nào. Vào tab Bạn bè để tìm người quen.",
+            (true, _) if chat::conversation_count() > 0 => tr!("Không có cuộc trò chuyện nào ở đây."),
+            (true, _) => tr!("Chưa có cuộc trò chuyện nào. Vào tab Bạn bè để tìm người quen."),
             (false, Some(problem)) => problem,
-            (false, None) => "Đang tải…",
+            (false, None) => tr!("Đang tải…"),
         }).text_center())
         .child(when(
             move || !chat::loaded() && error.get().is_some(),
-            move || ui::text_button("Thử lại", load),
+            move || ui::text_button(tr!("Thử lại"), load),
         ))
 }
 
@@ -242,25 +243,25 @@ async fn manage(of: Conversation) -> Result<(), ApiError> {
     }
     let mut sheet = alert_dialog().title(of.title.clone()).action_sheet();
     if !of.archived {
-        sheet = sheet.action("pin", if of.pinned { "Bỏ ghim" } else { "Ghim lên đầu" });
+        sheet = sheet.action("pin", if of.pinned { tr!("Bỏ ghim") } else { tr!("Ghim lên đầu") });
     }
     let unread = of.unread > 0 || untracked(|| labels::unread(&of.id));
-    sheet = sheet.action("read", if unread { "Đánh dấu đã đọc" } else { "Đánh dấu chưa đọc" });
+    sheet = sheet.action("read", if unread { tr!("Đánh dấu đã đọc") } else { tr!("Đánh dấu chưa đọc") });
     if chat_head::can_open(&of) {
-        sheet = sheet.action("bubble", "Mở bong bóng chat");
+        sheet = sheet.action("bubble", tr!("Mở bong bóng chat"));
     }
-    sheet = sheet.action("label", "Gắn nhãn");
+    sheet = sheet.action("label", tr!("Gắn nhãn"));
     let hidden = untracked(|| hidden::has(&of.id));
-    sheet = sheet.action("hide", if hidden { "Bỏ ẩn" } else { "Ẩn trò chuyện" });
+    sheet = sheet.action("hide", if hidden { tr!("Bỏ ẩn") } else { tr!("Ẩn trò chuyện") });
     // Nobody else writes there.
     if !of.is_saved {
-        sheet = sheet.action("mute", if of.muted { "Bật thông báo" } else { "Tắt thông báo" });
+        sheet = sheet.action("mute", if of.muted { tr!("Bật thông báo") } else { tr!("Tắt thông báo") });
     }
-    sheet = sheet.action("archive", if of.archived { "Bỏ lưu trữ" } else { "Lưu trữ" });
+    sheet = sheet.action("archive", if of.archived { tr!("Bỏ lưu trữ") } else { language::either("Lưu trữ", "Archive") });
     if clear::can_clear(&of) {
-        sheet = sheet.destructive("clear", "Xóa cuộc trò chuyện");
+        sheet = sheet.destructive("clear", tr!("Xóa cuộc trò chuyện"));
     }
-    let answer = sheet.cancel("cancel", "Hủy").show().await.ok().and_then(|answer| answer.action);
+    let answer = sheet.cancel("cancel", tr!("Hủy")).show().await.ok().and_then(|answer| answer.action);
     match answer.as_deref() {
         Some("pin") => chat::mark(&of.id, !of.pinned, false).await,
         Some("archive") => chat::mark(&of.id, false, !of.archived).await,
@@ -295,10 +296,10 @@ async fn float(of: &Conversation) {
         return;
     }
     let answer = alert_dialog()
-        .title("Android đang chặn bong bóng này")
-        .description("Trong cài đặt, cho phép Wave hiện thông báo và bong bóng của mọi cuộc trò chuyện, rồi thử lại.")
-        .cancel("cancel", "Hủy")
-        .action("settings", "Mở cài đặt")
+        .title(tr!("Android đang chặn bong bóng này"))
+        .description(tr!("Trong cài đặt, cho phép Wave hiện thông báo và bong bóng của mọi cuộc trò chuyện, rồi thử lại."))
+        .cancel("cancel", tr!("Hủy"))
+        .action("settings", tr!("Mở cài đặt"))
         .show()
         .await;
     if answer.is_ok_and(|answer| answer.action.as_deref() == Some("settings")) {
@@ -390,13 +391,13 @@ pub(super) fn row(
                             |label| (label.id.clone(), label.name.clone(), label.color),
                             |label, _| {
                                 let label = label.get_untracked();
-                                view().label(format!("Nhãn {}", label.name)).child(
+                                view().label(tr!("Nhãn {0}", label.name)).child(
                                     ui::icon(icons::TAG_FILL, 14.0).text_color(move || ui::tone_ink(label.color)),
                                 )
                             },
                         ))
                         .child(when(muted, || {
-                            view().label("Đã tắt thông báo").child(
+                            view().label(tr!("Đã tắt thông báo")).child(
                                 ui::icon(icons::BELL_SLASH, 15.0).text_color(move || theme().muted_foreground),
                             )
                         })),
@@ -405,7 +406,7 @@ pub(super) fn row(
                     ui::hint(move || match typing.get() {
                         typing if !typing.is_empty() => typing,
                         _ if draft.with(|draft| !draft.is_empty()) => {
-                            format!("Bản nháp: {}", draft.get().replace('\n', " "))
+                            tr!("Bản nháp: {0}", draft.get().replace('\n', " "))
                         }
                         _ => conversation.with(|c| c.as_ref().map(preview).unwrap_or_default()),
                     })
@@ -439,16 +440,16 @@ pub(super) fn row(
                         .min_h(px(20.0))
                         .gap_1()
                         .child(when(pinned, || {
-                            view().label("Đã ghim").child(
+                            view().label(tr!("Đã ghim")).child(
                                 ui::icon(icons::PUSH_PIN_FILL, 16.0).text_color(move || theme().muted_foreground),
                             )
                         }))
                         .child(when(mentioned, || {
-                            view().label("Có người nhắc đến bạn").child(badge("@", prominent))
+                            view().label(tr!("Có người nhắc đến bạn")).child(badge("@", prominent))
                         }))
                         .child(when(move || unread() > 0, move || unread_badge(unread, muted)))
                         .child(when(move || unread() == 0 && marked.get(), move || {
-                            view().label("Chưa đọc").size(px(14.0)).rounded(px(7.0)).bg(move || {
+                            view().label(tr!("Chưa đọc")).size(px(14.0)).rounded(px(7.0)).bg(move || {
                                 if muted() { ui::quiet().0 } else { theme().primary }
                             })
                         })),
@@ -496,15 +497,15 @@ fn preview(conversation: &Conversation) -> String {
         return words.to_owned();
     }
     let Some(body) = &conversation.last_body else {
-        return "Chưa có tin nhắn".to_owned();
+        return tr!("Chưa có tin nhắn").to_owned();
     };
-    let body = if conversation.last_deleted { "Tin nhắn đã thu hồi" } else { &in_line(body) };
+    let body = if conversation.last_deleted { tr!("Tin nhắn đã thu hồi") } else { &if conversation.last_event { language::event(body) } else { in_line(body) } };
     let mine = conversation.last_sender_id == Some(session::user_id());
     match &conversation.last_sender_name {
-        _ if conversation.last_event && mine => format!("Bạn {body}"),
+        _ if conversation.last_event && mine => tr!("Bạn {body}", body),
         Some(name) if conversation.last_event => format!("{name} {body}"),
         _ if conversation.is_saved => body.to_owned(),
-        _ if mine => format!("Bạn: {body}"),
+        _ if mine => tr!("Bạn: {body}", body),
         Some(name) if conversation.is_group => format!("{name}: {body}"),
         _ => body.to_owned(),
     }

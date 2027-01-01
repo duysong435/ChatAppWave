@@ -56,7 +56,7 @@ pub(crate) fn security() -> NavPage {
         saved.set(false);
         dismiss_keyboard();
         if new.with_untracked(|text| text.chars().count() < MIN_PASSWORD) {
-            error.set(Some("Mật khẩu mới cần ít nhất 8 ký tự."));
+            error.set(Some(tr!("Mật khẩu mới cần ít nhất 8 ký tự.")));
             return;
         }
         ui::attempt(busy, error, async move {
@@ -74,7 +74,7 @@ pub(crate) fn security() -> NavPage {
         saved.set(false);
         dismiss_keyboard();
         ui::attempt(busy, error, async move {
-            if ui::confirm("Xóa tài khoản và mọi tin nhắn của bạn? Không thể khôi phục.", "Xóa tài khoản").await {
+            if ui::confirm(tr!("Xóa tài khoản và mọi tin nhắn của bạn? Không thể khôi phục."), tr!("Xóa tài khoản")).await {
                 let token = proof.token().await?;
                 delete_files(&token).await?;
                 db::delete_account(&token).await?;
@@ -84,14 +84,14 @@ pub(crate) fn security() -> NavPage {
         });
     };
 
-    ui::titled_page("Tài khoản").child(ui::grouped_body(
+    ui::titled_page(tr!("Tài khoản")).child(ui::grouped_body(
         view()
             .child(when(
                 move || account.with(Option::is_some),
                 move || {
                     let login = account.with_untracked(|account| account.as_ref().map(|account| account.login.clone()));
                     let by_phone = matches!(login, Some(Login::Phone(_)));
-                    part(if by_phone { "Số điện thoại đăng nhập" } else { "Email" }).child(
+                    part(if by_phone { tr!("Số điện thoại đăng nhập") } else { "Email" }).child(
                         text(login.map(|login| login.to_string()).unwrap_or_default())
                             .text_size(px(16.0))
                             .text_color(move || theme().card_foreground),
@@ -99,30 +99,30 @@ pub(crate) fn security() -> NavPage {
                 },
             ))
             .child(proof.fields(
-                "Bạn đăng nhập bằng Google và chưa có mật khẩu. Xác nhận trước khi tạo mật khẩu hoặc xóa tài khoản.",
+                tr!("Bạn đăng nhập bằng Google và chưa có mật khẩu. Xác nhận trước khi tạo mật khẩu hoặc xóa tài khoản."),
             ))
             .child(
-                part("Đặt mật khẩu")
-                    .child(ui::field("Mật khẩu mới", new).masked(true))
+                part(tr!("Đặt mật khẩu"))
+                    .child(ui::field(tr!("Mật khẩu mới"), new).masked(true))
                     .child(ui::primary_button(
-                        move || if has_password.get() { "Đổi mật khẩu" } else { "Tạo mật khẩu" },
+                        move || if has_password.get() { tr!("Đổi mật khẩu") } else { tr!("Tạo mật khẩu") },
                         ready,
                         change,
                     ))
-                    .child(when(saved, || ui::hint("Đã lưu mật khẩu mới."))),
+                    .child(when(saved, || ui::hint(tr!("Đã lưu mật khẩu mới.")))),
             )
             .child(
-                part("Xóa tài khoản")
+                part(tr!("Xóa tài khoản"))
                     .child(ui::hint(move || {
                         if has_password.get() {
-                            "Nhập mật khẩu hiện tại ở trên. Hồ sơ, bạn bè và mọi tin nhắn bạn đã gửi sẽ bị xóa với tất cả mọi người."
+                            tr!("Nhập mật khẩu hiện tại ở trên. Hồ sơ, bạn bè và mọi tin nhắn bạn đã gửi sẽ bị xóa với tất cả mọi người.")
                         } else if confirmed.get().is_some() {
-                            "Hồ sơ, bạn bè và mọi tin nhắn bạn đã gửi sẽ bị xóa với tất cả mọi người."
+                            tr!("Hồ sơ, bạn bè và mọi tin nhắn bạn đã gửi sẽ bị xóa với tất cả mọi người.")
                         } else {
-                            "Xác nhận bằng Google ở trên. Hồ sơ, bạn bè và mọi tin nhắn bạn đã gửi sẽ bị xóa với tất cả mọi người."
+                            tr!("Xác nhận bằng Google ở trên. Hồ sơ, bạn bè và mọi tin nhắn bạn đã gửi sẽ bị xóa với tất cả mọi người.")
                         }
                     }))
-                    .child(ui::danger_button("Xóa tài khoản", ready, delete)),
+                    .child(ui::danger_button(tr!("Xóa tài khoản"), ready, delete)),
             ),
     ))
 }

@@ -100,7 +100,7 @@ fn shown(attachment: Attachment, file: Memo<File>, bars: Signal<bool>) -> impl I
                 .h(move || window().height)
                 .items_center()
                 .justify_center()
-                .label("Ảnh toàn màn hình")
+                .label(tr!("Ảnh toàn màn hình"))
                 .on_press(move |press: &PressEvent| {
                     bars.update(|bars| *bars = !*bars);
                     if press.clicks == 2 {
@@ -113,13 +113,13 @@ fn shown(attachment: Attachment, file: Memo<File>, bars: Signal<bool>) -> impl I
                     File::Here(path) => {
                         image(path).w_full().h_full().object_fit(ResizeMode::Contain).into_element()
                     }
-                    File::Loading => said("Đang tải ảnh…").into_element(),
+                    File::Loading => said(tr!("Đang tải ảnh…")).into_element(),
                     File::Failed => {
                         let attachment = attachment.clone();
                         button()
                             .on_press(move || media::want_again(&attachment))
                             .p_4()
-                            .child(said("Không tải được. Chạm để thử lại."))
+                            .child(said(tr!("Không tải được. Chạm để thử lại.")))
                             .into_element()
                     }
                 })),
@@ -183,14 +183,14 @@ fn keep(path: String, notice: Notice) {
             Some(bytes) => export::picture(bytes).await,
             None => false,
         };
-        let _ = notice.try_set(Some(if saved { SAVED } else { NOT_SAVED }));
+        let _ = notice.try_set(Some(tr!(if saved { SAVED } else { NOT_SAVED })));
     });
 }
 
 fn top(attachment: Attachment, from: Origin, shared: Shared) -> impl IntoElement {
     let Shared { page, file, message, notice } = shared;
     let (name, user) = (from.name.clone(), from.user.clone());
-    let shown_name = if name.is_empty() { "Người dùng Wave".to_owned() } else { name.clone() };
+    let shown_name = if name.is_empty() { tr!("Người dùng Wave").to_owned() } else { name.clone() };
     let sent = from.at.clone();
     let choose = move || {
         if let (Some(conversation), Some(message)) = (from.conversation.clone(), message.get_untracked()) {
@@ -217,7 +217,7 @@ fn top(attachment: Attachment, from: Origin, shared: Shared) -> impl IntoElement
                 .flex_row()
                 .items_center()
                 .px_1()
-                .child(tool(icons::ARROW_LEFT, "Quay lại", nav::pop))
+                .child(tool(icons::ARROW_LEFT, tr!("Quay lại"), nav::pop))
                 .child(ui::small_avatar(move || name.clone(), move || Some(user.clone()), 40.0))
                 .child(
                     view()
@@ -230,7 +230,7 @@ fn top(attachment: Attachment, from: Origin, shared: Shared) -> impl IntoElement
                 .child(when(
                     move || export::AVAILABLE && file.with(|file| matches!(file, File::Here(_))),
                     move || {
-                        tool(icons::DOWNLOAD_SIMPLE, "Lưu ảnh về máy", move || {
+                        tool(icons::DOWNLOAD_SIMPLE, tr!("Lưu ảnh về máy"), move || {
                             if let File::Here(path) = file.get_untracked() {
                                 page.run(|| keep(path, notice));
                             }
@@ -239,7 +239,7 @@ fn top(attachment: Attachment, from: Origin, shared: Shared) -> impl IntoElement
                 ))
                 .child(when(
                     move || message.with(Option::is_some),
-                    move || tool(icons::DOTS_THREE_VERTICAL, "Thêm", choose.clone()),
+                    move || tool(icons::DOTS_THREE_VERTICAL, tr!("Thêm"), choose.clone()),
                 )),
         )
 }
@@ -251,27 +251,27 @@ async fn more(conversation: String, message: Message, attachment: Attachment, no
     let starred = untracked(|| stars::on(&id));
     let is_saved = untracked(|| chat::conversation(&conversation)).is_some_and(|of| of.is_saved);
     let secret = attachment.key.is_some();
-    let mut sheet = alert_dialog().title("Ảnh").action_sheet();
+    let mut sheet = alert_dialog().title(tr!("Ảnh")).action_sheet();
     if !secret {
-        sheet = sheet.action("star", if starred { "Bỏ dấu sao" } else { "Đánh dấu sao" });
+        sheet = sheet.action("star", if starred { tr!("Bỏ dấu sao") } else { tr!("Đánh dấu sao") });
     }
     if !is_saved && !secret {
-        sheet = sheet.action("keep", "Lưu vào Tin nhắn đã lưu");
+        sheet = sheet.action("keep", tr!("Lưu vào Tin nhắn đã lưu"));
     }
-    sheet = if mine { sheet.destructive("recall", "Thu hồi") } else { sheet.destructive("report", "Báo cáo") };
-    let answer = sheet.cancel("cancel", "Hủy").show().await.ok().and_then(|answer| answer.action);
+    sheet = if mine { sheet.destructive("recall", tr!("Thu hồi")) } else { sheet.destructive("report", tr!("Báo cáo")) };
+    let answer = sheet.cancel("cancel", tr!("Hủy")).show().await.ok().and_then(|answer| answer.action);
     match answer.as_deref() {
         Some("star") => {
             stars::set(&id, !starred).await?;
-            let _ = notice.try_set(Some(if starred { "Đã bỏ dấu sao." } else { "Đã đánh dấu sao." }));
+            let _ = notice.try_set(Some(if starred { tr!("Đã bỏ dấu sao.") } else { tr!("Đã đánh dấu sao.") }));
         }
         Some("keep") => {
             let saved = chat::open_saved().await?;
             chat::forward(&message, &[saved]);
-            let _ = notice.try_set(Some("Đã lưu vào Tin nhắn đã lưu."));
+            let _ = notice.try_set(Some(tr!("Đã lưu vào Tin nhắn đã lưu.")));
         }
         Some("recall") => {
-            if ui::confirm("Thu hồi ảnh này với mọi người?", "Thu hồi").await {
+            if ui::confirm(tr!("Thu hồi ảnh này với mọi người?"), tr!("Thu hồi")).await {
                 chat::recall(&conversation, &id).await?;
                 nav::leave_picture(&attachment);
             }
@@ -312,7 +312,7 @@ fn bottom(attachment: Attachment, from: Origin, shared: Shared) -> impl IntoElem
                 .gap(px(10.0))
                 .child(view().flex_1().items_start().child(detailed.then(|| {
                     view()
-                        .label("Ảnh độ nét cao")
+                        .label(tr!("Ảnh độ nét cao"))
                         .px(px(6.0))
                         .py(px(2.0))
                         .rounded(px(6.0))
@@ -335,13 +335,13 @@ fn bottom(attachment: Attachment, from: Origin, shared: Shared) -> impl IntoElem
                         .gap(px(10.0))
                         .child(when(
                             move || still && file.with(|file| matches!(file, File::Here(_))),
-                            move || round(icons::PENCIL_SIMPLE, "Chỉnh sửa", (WHITE, DARK), edit.clone()),
+                            move || round(icons::PENCIL_SIMPLE, tr!("Chỉnh sửa"), (WHITE, DARK), edit.clone()),
                         ))
                         .child(when(
                             move || !secret && message.with(Option::is_some),
                             move || {
                                 let conversation = conversation.clone();
-                                round(icons::ARROW_BEND_UP_RIGHT, "Chuyển tiếp", (BLACK, WHITE), move || {
+                                round(icons::ARROW_BEND_UP_RIGHT, tr!("Chuyển tiếp"), (BLACK, WHITE), move || {
                                     if let Some(message) = message.get_untracked() {
                                         nav::push(Route::Forward(conversation.clone(), vec![message.id]));
                                     }
@@ -388,7 +388,7 @@ fn reaction(emoji: &'static str, conversation: String, shared: Shared) -> impl I
             }
         })
         .accessibility_label(move || {
-            Some(if given.get() { format!("{emoji}, đang chọn").into() } else { SharedString::from(emoji) })
+            Some(if given.get() { tr!("{emoji}, đang chọn", emoji).into() } else { SharedString::from(emoji) })
         })
         .size(px(44.0))
         .rounded(px(22.0))
@@ -403,7 +403,7 @@ fn reaction(emoji: &'static str, conversation: String, shared: Shared) -> impl I
 
 /// Opens a picture that is seen once. Its file goes when the page does.
 pub(crate) fn once(conversation: String, message: String) -> NavPage {
-    let page = ui::titled_page("Ảnh xem một lần");
+    let page = ui::titled_page(tr!("Ảnh xem một lần"));
     let Some(attachment) = untracked(|| chat::message(&conversation, &message)).and_then(|m| m.attachment) else {
         return page;
     };
@@ -431,10 +431,10 @@ pub(crate) fn once(conversation: String, message: String) -> NavPage {
                 File::Here(path) => {
                     image(move || path.clone()).w_full().flex_1().object_fit(ResizeMode::Contain).into_element()
                 }
-                File::Loading => ui::hint("Đang tải ảnh…").into_element(),
+                File::Loading => ui::hint(tr!("Đang tải ảnh…")).into_element(),
                 File::Failed => {
                     let attachment = attachment.clone();
-                    ui::text_button("Không tải được. Chạm để thử lại.", move || media::want_again(&attachment)).into_element()
+                    ui::text_button(tr!("Không tải được. Chạm để thử lại."), move || media::want_again(&attachment)).into_element()
                 }
             }
         })),

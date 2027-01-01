@@ -112,7 +112,7 @@ fn content(conversation: SharedString, Menu { message, bubble }: Menu, shared: S
     let mut choices = Vec::new();
     if stored && can_write {
         let id = id.clone();
-        choices.push(action("Trả lời", false, move || {
+        choices.push(action(tr!("Trả lời"), false, move || {
             stop_editing(draft, editing);
             reply.set(Some(id.to_string()));
             close();
@@ -120,7 +120,7 @@ fn content(conversation: SharedString, Menu { message, bubble }: Menu, shared: S
     }
     if mine && can_edit(&message) && can_write {
         let (id, body) = (message.id.clone(), message.body.to_string());
-        choices.push(action("Sửa", false, move || {
+        choices.push(action(tr!("Sửa"), false, move || {
             close();
             stop_editing(draft, editing);
             reply.set(None);
@@ -132,14 +132,14 @@ fn content(conversation: SharedString, Menu { message, bubble }: Menu, shared: S
     }
     if !message.body.is_empty() {
         let body = message.body.to_string();
-        choices.push(action("Sao chép", false, move || {
+        choices.push(action(tr!("Sao chép"), false, move || {
             drop(set_clipboard_text(body.clone()));
             close();
         }));
     }
     if stored {
         let id = message.id.clone();
-        choices.push(action("Chọn nhiều tin", false, move || {
+        choices.push(action(tr!("Chọn nhiều tin"), false, move || {
             dismiss_keyboard();
             picked.set(Some(BTreeSet::from([id.clone()])));
             close();
@@ -147,30 +147,30 @@ fn content(conversation: SharedString, Menu { message, bubble }: Menu, shared: S
     }
     if open && !message.once {
         let (conversation, id) = (conversation.clone(), id.clone());
-        choices.push(action("Chuyển tiếp", false, move || {
+        choices.push(action(tr!("Chuyển tiếp"), false, move || {
             close();
             nav::push(Route::Forward(conversation.to_string(), vec![id.to_string()]));
         }));
     }
     if let Some(sticker) = message.attachment.clone().filter(|file| stored && !mine && file.is_sticker()) {
-        choices.push(action("Thêm vào sticker của tôi", false, move || {
+        choices.push(action(tr!("Thêm vào sticker của tôi"), false, move || {
             close();
             let sticker = sticker.clone();
             go(page, error, async move {
                 own::take(&sticker).await?;
-                let _ = notice.try_set(Some("Đã thêm vào sticker của bạn."));
+                let _ = notice.try_set(Some(tr!("Đã thêm vào sticker của bạn.")));
                 Ok(())
             });
         }));
     }
     if let Some(sticker) = message.sticker.clone().filter(|sticker| stored && !untracked(|| shelf::holds(sticker))) {
-        choices.push(action("Xem bộ sticker", false, move || {
+        choices.push(action(tr!("Xem bộ sticker"), false, move || {
             close();
             let sticker = sticker.clone();
             go(page, error, async move {
                 match stickers::pack_of(&session::token().await?, &sticker).await? {
                     Some(pack) => nav::push(Route::StickerPack(pack)),
-                    None => drop(notice.try_set(Some("Bộ sticker này không còn trong kho."))),
+                    None => drop(notice.try_set(Some(tr!("Bộ sticker này không còn trong kho.")))),
                 }
                 Ok(())
             });
@@ -178,13 +178,13 @@ fn content(conversation: SharedString, Menu { message, bubble }: Menu, shared: S
     }
     if open && !message.once && of.as_ref().is_some_and(|c| !c.is_saved) {
         let message = message.clone();
-        choices.push(action("Lưu lại", false, move || {
+        choices.push(action(tr!("Lưu lại"), false, move || {
             close();
             let message = message.clone();
             go(page, error, async move {
                 let saved = chat::open_saved().await?;
                 chat::forward(&message, &[saved]);
-                let _ = notice.try_set(Some("Đã lưu vào Tin nhắn đã lưu."));
+                let _ = notice.try_set(Some(tr!("Đã lưu vào Tin nhắn đã lưu.")));
                 Ok(())
             });
         }));
@@ -192,7 +192,7 @@ fn content(conversation: SharedString, Menu { message, bubble }: Menu, shared: S
     if open {
         let line = format!("⏰ {}: {}", untracked(|| chat::who(&conversation, &message.sender_id)), chat::summary(&message));
         let line: String = line.chars().take(LONGEST_REMINDER).collect();
-        choices.push(action("Nhắc tôi", false, move || {
+        choices.push(action(tr!("Nhắc tôi"), false, move || {
             close();
             let line = line.clone();
             go(page, error, async move {
@@ -205,7 +205,7 @@ fn content(conversation: SharedString, Menu { message, bubble }: Menu, shared: S
     if open {
         let id = id.clone();
         let starred = untracked(|| stars::on(&id));
-        choices.push(action(if starred { "Bỏ dấu sao" } else { "Đánh dấu sao" }, false, move || {
+        choices.push(action(if starred { tr!("Bỏ dấu sao") } else { tr!("Đánh dấu sao") }, false, move || {
             close();
             let id = id.clone();
             go(page, error, async move { stars::set(&id, !starred).await });
@@ -213,14 +213,14 @@ fn content(conversation: SharedString, Menu { message, bubble }: Menu, shared: S
     }
     if stored && !message.reactions.is_empty() && of.as_ref().is_some_and(|c| c.is_group) {
         let (conversation, id) = (conversation.clone(), id.clone());
-        choices.push(action("Xem cảm xúc", false, move || {
+        choices.push(action(tr!("Xem cảm xúc"), false, move || {
             close();
             nav::push(Route::Reacted(conversation.to_string(), id.to_string()));
         }));
     }
     if mine && stored && of.as_ref().is_some_and(|c| c.is_group) {
         let (conversation, id) = (conversation.clone(), id.clone());
-        choices.push(action("Ai đã xem", false, move || {
+        choices.push(action(tr!("Ai đã xem"), false, move || {
             close();
             nav::push(Route::Readers(conversation.to_string(), id.to_string()));
         }));
@@ -228,14 +228,14 @@ fn content(conversation: SharedString, Menu { message, bubble }: Menu, shared: S
     // Who answers a quiz must not read the answers first.
     if stored && message.poll.is_some_and(|poll| !poll.hidden && (!poll.quiz || poll.answer.is_some())) {
         let (conversation, id) = (conversation.clone(), id.clone());
-        choices.push(action("Ai đã chọn", false, move || {
+        choices.push(action(tr!("Ai đã chọn"), false, move || {
             close();
             nav::push(Route::Voters(conversation.to_string(), id.to_string()));
         }));
     }
     if mine && stored && message.poll.is_some_and(|poll| !poll.is_over()) {
         let (conversation, id) = (conversation.clone(), id.clone());
-        choices.push(action("Kết thúc bình chọn", false, move || {
+        choices.push(action(tr!("Kết thúc bình chọn"), false, move || {
             close();
             let (conversation, id) = (conversation.clone(), id.clone());
             go(page, error, async move { chat::close_poll(&conversation, &id).await });
@@ -243,7 +243,7 @@ fn content(conversation: SharedString, Menu { message, bubble }: Menu, shared: S
     }
     if open && of.is_some_and(|c| c.can_pin()) {
         let (conversation, id) = (conversation.clone(), id.clone());
-        choices.push(action(if is_pinned { "Bỏ ghim" } else { "Ghim" }, false, move || {
+        choices.push(action(if is_pinned { tr!("Bỏ ghim") } else { tr!("Ghim") }, false, move || {
             close();
             let (conversation, id) = (conversation.clone(), id.clone());
             go(page, error, async move { chat::pin(&conversation, &id, !is_pinned).await });
@@ -251,22 +251,22 @@ fn content(conversation: SharedString, Menu { message, bubble }: Menu, shared: S
     }
     if message.delivery == Delivery::Failed {
         let (conversation, id) = (conversation.clone(), id.clone());
-        choices.push(action("Gửi lại", false, move || {
+        choices.push(action(tr!("Gửi lại"), false, move || {
             close();
             chat::retry(&conversation, &id);
         }));
     }
     if !stored {
-        choices.push(action("Xóa tin chưa gửi", true, move || {
+        choices.push(action(tr!("Xóa tin chưa gửi"), true, move || {
             close();
             chat::discard(&conversation, &id);
         }));
     } else if mine {
-        choices.push(action("Thu hồi", true, move || {
+        choices.push(action(tr!("Thu hồi"), true, move || {
             close();
             let (conversation, id) = (conversation.clone(), id.clone());
             go(page, error, async move {
-                if ui::confirm("Thu hồi tin nhắn này với mọi người?", "Thu hồi").await {
+                if ui::confirm(tr!("Thu hồi tin nhắn này với mọi người?"), tr!("Thu hồi")).await {
                     chat::recall(&conversation, &id).await?;
                 }
                 Ok(())
@@ -274,7 +274,7 @@ fn content(conversation: SharedString, Menu { message, bubble }: Menu, shared: S
         }));
     } else {
         let sender = message.sender_id.clone();
-        choices.push(action("Báo cáo", true, move || {
+        choices.push(action(tr!("Báo cáo"), true, move || {
             close();
             let (sender, id) = (sender.clone(), id.clone());
             // Who looks at reports could not read a secret one.
@@ -303,7 +303,7 @@ fn content(conversation: SharedString, Menu { message, bubble }: Menu, shared: S
                 .absolute()
                 .inset_0()
                 .bg(rgba(0x0000_0055))
-                .role(AccessibilityRole::Button).label("Đóng")
+                .role(AccessibilityRole::Button).label(tr!("Đóng"))
                 .on_press(close),
         )
         .child(bar.map(|bar| {
@@ -350,7 +350,7 @@ fn reactions(conversation: SharedString, id: SharedString, shared: Shared, page:
     }
     row.child(
         button()
-            .accessibility_label("Cảm xúc khác")
+            .accessibility_label(tr!("Cảm xúc khác"))
             .size(px(REACTION))
             .items_center()
             .justify_center()

@@ -67,9 +67,9 @@ pub(crate) enum Refused {
 impl Refused {
     pub(crate) fn message(self) -> String {
         match self {
-            Self::Wrong => "Mã PIN không đúng.".to_owned(),
-            Self::Wait(seconds) if seconds > 90 => format!("Sai quá nhiều lần. Thử lại sau {} phút.", seconds.div_ceil(60)),
-            Self::Wait(seconds) => format!("Sai quá nhiều lần. Thử lại sau {seconds} giây."),
+            Self::Wrong => tr!("Mã PIN không đúng.").to_owned(),
+            Self::Wait(seconds) if seconds > 90 => tr!("Sai quá nhiều lần. Thử lại sau {0} phút.", seconds.div_ceil(60)),
+            Self::Wait(seconds) => tr!("Sai quá nhiều lần. Thử lại sau {seconds} giây.", seconds),
         }
     }
 }

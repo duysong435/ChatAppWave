@@ -69,8 +69,8 @@ final class Ringing {
             Person caller = new Person.Builder().setName(title).setImportant(true).build();
             builder.setStyle(Notification.CallStyle.forIncomingCall(caller, declined, answered));
         } else {
-            builder.addAction(new Notification.Action.Builder(null, "Từ chối", declined).build());
-            builder.addAction(new Notification.Action.Builder(null, "Nghe", answered).build());
+            builder.addAction(new Notification.Action.Builder(null, Language.say(context, "Từ chối", "Decline"), declined).build());
+            builder.addAction(new Notification.Action.Builder(null, Language.say(context, "Nghe", "Answer"), answered).build());
         }
         ring(context, id, builder);
         again(context, id, builder, SystemClock.elapsedRealtime() + left);

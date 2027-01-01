@@ -47,7 +47,7 @@ async fn search(refused: Signal<Option<Refused>>) -> Result<Option<Vec<Found>>, 
 
 /// To the page of the system's settings that allows what was refused for good.
 pub(in crate::pages) fn settings_button() -> impl IntoElement {
-    ui::text_button("Mở cài đặt máy", || {
+    ui::text_button(tr!("Mở cài đặt máy"), || {
         spawn(async {
             if !matches!(open_app_settings().await, Ok(true)) {
                 log::warn!("the system's settings did not open");
@@ -74,15 +74,15 @@ pub(crate) fn from_contacts() -> NavPage {
         start();
     }
 
-    ui::titled_page("Tìm từ danh bạ").child(ui::scroll_body(
+    ui::titled_page(tr!("Tìm từ danh bạ")).child(ui::scroll_body(
         view()
             .child(ui::error_line(error))
             .child(when(
                 move || refused.get().is_some(),
                 move || {
                     ui::hint(move || match refused.get() {
-                        Some(Refused::Failed) => "Không đọc được danh bạ.",
-                        _ => "Bạn chưa cho phép đọc danh bạ.",
+                        Some(Refused::Failed) => tr!("Không đọc được danh bạ."),
+                        _ => tr!("Bạn chưa cho phép đọc danh bạ."),
                     })
                 },
             ))
@@ -100,7 +100,7 @@ pub(crate) fn from_contacts() -> NavPage {
                                 move || found.with(|f| f.as_ref().is_some_and(Vec::is_empty)),
                                 || {
                                     ui::hint(
-                                        "Chưa có ai trong danh bạ thêm số vào Wave.",
+                                        tr!("Chưa có ai trong danh bạ thêm số vào Wave."),
                                     )
                                 },
                             ))
@@ -108,7 +108,7 @@ pub(crate) fn from_contacts() -> NavPage {
                                 move || found.with(|f| f.as_ref().is_some_and(|f| !f.is_empty())),
                                 || {
                                     ui::hint(
-                                        "Số điện thoại chưa được xác minh. Hãy chắc đó đúng là người bạn quen.",
+                                        tr!("Số điện thoại chưa được xác minh. Hãy chắc đó đúng là người bạn quen."),
                                     )
                                 },
                             ))
@@ -119,7 +119,7 @@ pub(crate) fn from_contacts() -> NavPage {
                                     |(found, _): &Found| found.profile.id.clone(),
                                     move |found, _| {
                                         let (found, name) = found.get_untracked();
-                                        let note = format!("danh bạ: {name}");
+                                        let note = tr!("danh bạ: {name}", name);
                                         found_row(found.profile, Some(note), actions)
                                     },
                                 )),
@@ -130,10 +130,10 @@ pub(crate) fn from_contacts() -> NavPage {
                     view()
                         .gap_3()
                         .child(ui::hint(
-                            "Wave gửi các số điện thoại trong danh bạ lên máy chủ để tìm ai đang dùng ứng dụng. Tên trong danh bạ không được gửi, và máy chủ không lưu các số này.",
+                            tr!("Wave gửi các số điện thoại trong danh bạ lên máy chủ để tìm ai đang dùng ứng dụng. Tên trong danh bạ không được gửi, và máy chủ không lưu các số này."),
                         ))
                         .child(ui::primary_button(
-                            move || if actions.busy.get() { "Đang tìm…" } else { "Tìm trong danh bạ" },
+                            move || if actions.busy.get() { tr!("Đang tìm…") } else { tr!("Tìm trong danh bạ") },
                             move || !actions.busy.get(),
                             start,
                         ))

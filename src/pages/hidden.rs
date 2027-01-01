@@ -49,7 +49,7 @@ pub(crate) fn hidden_chats(goal: Option<String>) -> NavPage {
         }
         None => step.set(Step::List),
     };
-    ui::titled_page("Trò chuyện ẩn").child(steps(step, opened))
+    ui::titled_page(tr!("Trò chuyện ẩn")).child(steps(step, opened))
 }
 
 /// Hiding the first chat, which takes a PIN.
@@ -65,7 +65,7 @@ pub(crate) fn hide_first(conversation: String) -> NavPage {
             }
         });
     };
-    ui::titled_page("Ẩn trò chuyện").child(steps(step, done))
+    ui::titled_page(tr!("Ẩn trò chuyện")).child(steps(step, done))
 }
 
 fn steps(step: Signal<Step>, opened: impl Fn() + Clone + 'static) -> impl IntoElement {
@@ -88,7 +88,7 @@ fn list_of() -> impl IntoElement {
     .estimated_item_size(px(75.0))
     .header(view().px_4().child(ui::error_line(problem)))
     .empty(view().p_8().child(
-        ui::hint("Chưa ẩn cuộc trò chuyện nào. Nhấn giữ một cuộc trò chuyện rồi chọn \"Ẩn trò chuyện\".").text_center(),
+        ui::hint(tr!("Chưa ẩn cuộc trò chuyện nào. Nhấn giữ một cuộc trò chuyện rồi chọn \"Ẩn trò chuyện\".")).text_center(),
     ))
     .flex_1()
 }
@@ -97,9 +97,9 @@ fn asking(asked: Step, step: Signal<Step>, opened: impl Fn() + Clone + 'static) 
     let (pin, note, busy) = (signal(String::new()), signal(String::new()), signal(false));
     let enters = asked == Step::Enter;
     let title = match asked {
-        Step::Again(_) => "Nhập lại mã PIN mới",
-        Step::New => "Đặt mã PIN cho trò chuyện ẩn",
-        _ => "Nhập mã PIN",
+        Step::Again(_) => tr!("Nhập lại mã PIN mới"),
+        Step::New => tr!("Đặt mã PIN cho trò chuyện ẩn"),
+        _ => tr!("Nhập mã PIN"),
     };
     let entered = move |entered: String| {
         let (asked, opened) = (asked.clone(), opened.clone());
@@ -110,14 +110,14 @@ fn asking(asked: Step, step: Signal<Step>, opened: impl Fn() + Clone + 'static) 
                     step.set(Step::Again(entered));
                     return;
                 }
-                Step::Again(first) if first != entered => Err("Hai mã PIN không giống nhau."),
+                Step::Again(first) if first != entered => Err(tr!("Hai mã PIN không giống nhau.")),
                 Step::Again(_) => match hidden::set_pin(&entered).await {
                     Ok(()) => hidden::open(&entered).await.map(drop).map_err(|error| error.message()),
                     Err(error) => Err(error.message()),
                 },
                 _ => match hidden::open(&entered).await {
                     Ok(true) => Ok(()),
-                    Ok(false) => Err("Mã PIN không đúng."),
+                    Ok(false) => Err(tr!("Mã PIN không đúng.")),
                     Err(error) => Err(error.message()),
                 },
             };
@@ -139,9 +139,9 @@ fn asking(asked: Step, step: Signal<Step>, opened: impl Fn() + Clone + 'static) 
         .p_4()
         .child(ui::icon(icons::EYE_SLASH_FILL, 36.0).text_color(move || theme().primary))
         .child(pad(title, pin, note, busy, entered))
-        .child(when(move || enters, move || ui::text_button("Quên mã PIN?", move || step.set(Step::Prove))))
+        .child(when(move || enters, move || ui::text_button(tr!("Quên mã PIN?"), move || step.set(Step::Prove))))
         .child(when(move || !enters, || {
-            ui::hint("Mã PIN dùng chung cho mọi trò chuyện ẩn, trên mọi thiết bị của bạn.").text_center()
+            ui::hint(tr!("Mã PIN dùng chung cho mọi trò chuyện ẩn, trên mọi thiết bị của bạn.")).text_center()
         }))
 }
 
@@ -159,8 +159,8 @@ fn prove(step: Signal<Step>) -> impl IntoElement {
     };
     ui::grouped_body(
         view()
-            .child(ui::hint("Xác nhận đó là bạn để đặt mã PIN mới. Các trò chuyện ẩn vẫn còn nguyên."))
-            .child(proof.fields("Bạn đăng nhập bằng Google và chưa có mật khẩu."))
-            .child(ui::primary_button("Tiếp tục", move || !busy.get() && proof.given(), go_on)),
+            .child(ui::hint(tr!("Xác nhận đó là bạn để đặt mã PIN mới. Các trò chuyện ẩn vẫn còn nguyên.")))
+            .child(proof.fields(tr!("Bạn đăng nhập bằng Google và chưa có mật khẩu.")))
+            .child(ui::primary_button(tr!("Tiếp tục"), move || !busy.get() && proof.given(), go_on)),
     )
 }

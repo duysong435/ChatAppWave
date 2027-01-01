@@ -92,7 +92,7 @@ pub(crate) fn says() -> String {
         let files = match share.files.len() {
             0 => None,
             1 => share.files[0].file_name().map(|name| name.to_string_lossy().into_owned()),
-            count => Some(format!("{count} file")),
+            count => Some(tr!("{count} file", count)),
         };
         let text = (!share.text.is_empty()).then(|| share.text.replace('\n', " "));
         files.into_iter().chain(text).collect::<Vec<_>>().join(" · ")

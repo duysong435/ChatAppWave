@@ -124,10 +124,10 @@ pub(crate) fn summary(body: &str, attachment: Option<&Attachment>, poll: Option<
     match attachment {
         None => body.to_owned(),
         Some(sticker) if sticker.is_sticker() => "Sticker".to_owned(),
-        Some(Attachment { kind: Kind::Image, .. }) if body.is_empty() => "📷 Ảnh".to_owned(),
+        Some(Attachment { kind: Kind::Image, .. }) if body.is_empty() => tr!("📷 Ảnh").to_owned(),
         Some(Attachment { kind: Kind::Image, .. }) => format!("📷 {body}"),
-        Some(Attachment { kind: Kind::Voice, .. }) => "🎤 Tin thoại".to_owned(),
-        Some(video) if video.is_round() => "🎬 Video tròn".to_owned(),
+        Some(Attachment { kind: Kind::Voice, .. }) => tr!("🎤 Tin thoại").to_owned(),
+        Some(video) if video.is_round() => tr!("🎬 Video tròn").to_owned(),
         Some(video) if video.is_video() => "🎬 Video".to_owned(),
         Some(Attachment { kind: Kind::File, name, .. }) => format!("📎 {name}"),
     }
@@ -674,9 +674,9 @@ pub(crate) async fn set_nickname(token: &str, user_id: &str, name: &str) -> Resu
 /// Notifies this device of the user's messages and calls from now on. It shows
 /// calls by itself (`android/java`).
 /// This app shows calls and messages by itself; `hides`: without saying whose
-/// or what.
-pub(crate) async fn register_device(token: &str, device: &str, hides: bool) -> Result<(), ApiError> {
-    let body = json!({ "p_token": device, "p_rings": true, "p_shows": true, "p_hides": hides });
+/// or what. `language`: that of what the server words.
+pub(crate) async fn register_device(token: &str, device: &str, hides: bool, language: &str) -> Result<(), ApiError> {
+    let body = json!({ "p_token": device, "p_rings": true, "p_shows": true, "p_hides": hides, "p_language": language });
     call(token, "register_device", body).await
 }
 

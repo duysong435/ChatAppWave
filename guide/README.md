@@ -3,7 +3,7 @@
 Cách cài đặt server, và cách từng tính năng hoạt động: giới hạn, lý do, chỗ của nó trong code. Dành cho người dựng server riêng hoặc sửa code. Giới thiệu chung ở [README](../README.vi.md).
 
 - **Cài đặt**: [Cài đặt](#cài-đặt) · [Chạy server của riêng bạn](#chạy-server-của-riêng-bạn) · [Thông báo đẩy](#thông-báo-đẩy-android) · [Quên mật khẩu](#quên-mật-khẩu) · [Google](#đăng-ký-bằng-google) · [Số điện thoại](#đăng-ký-bằng-số-điện-thoại) · [Trang web](#trang-web)
-- **Tính năng**: [Mã hóa tin nhắn](#mã-hóa-tin-nhắn) · [Trò chuyện bí mật](#trò-chuyện-bí-mật) · [Tên người dùng](#tên-người-dùng) · [Đồng ý khi tạo tài khoản](#đồng-ý-khi-tạo-tài-khoản) · [Xác minh hai bước](#xác-minh-hai-bước) · [Gọi thoại, gọi video](#gọi-thoại-gọi-video) · [Giao diện](#giao-diện) · [Nhắn tin](#nhắn-tin) · [Bảng tin và trang cá nhân](#bảng-tin-và-trang-cá-nhân) · [Quy tắc](#quy-tắc)
+- **Tính năng**: [Mã hóa tin nhắn](#mã-hóa-tin-nhắn) · [Trò chuyện bí mật](#trò-chuyện-bí-mật) · [Tên người dùng](#tên-người-dùng) · [Đồng ý khi tạo tài khoản](#đồng-ý-khi-tạo-tài-khoản) · [Xác minh hai bước](#xác-minh-hai-bước) · [Gọi thoại, gọi video](#gọi-thoại-gọi-video) · [Giao diện](#giao-diện) · [Ngôn ngữ](#ngôn-ngữ) · [Nhắn tin](#nhắn-tin) · [Bảng tin và trang cá nhân](#bảng-tin-và-trang-cá-nhân) · [Quy tắc](#quy-tắc)
 - **Vận hành và code**: [Xử lý báo cáo](#xử-lý-báo-cáo) · [Cấu trúc](#cấu-trúc)
 
 Các lệnh dưới đây chạy từ thư mục gốc của repo.
@@ -189,6 +189,16 @@ Các máy nối thẳng với nhau bằng WebRTC, chạy trong web view (`src/ca
 - Bốn tab có tiêu đề lớn và thanh tab tự vẽ (`src/pages/home.rs`). Hiện chỉ làm giao diện cho Android; giao diện Windows sau này sẽ thiết kế riêng. Chỉ tab đang mở có chữ; tên các tab khác dành cho trình đọc màn hình. Các trang khác vẫn dùng header của hệ thống: tạo trang bằng `ui::titled_page` để tên trang dùng đúng font của app.
 - Khi chưa có ảnh đại diện: người là ô vuông bo tròn, nhóm là hình chín cánh (`ui::disc`). Ảnh thật cũng được cắt theo hình đó.
 
+## Ngôn ngữ
+
+- App có tiếng Việt và tiếng Anh. Chọn ở tab Tài khoản, mục Ngôn ngữ; chưa đăng nhập thì có nút ở cuối trang đăng nhập. Mặc định theo máy: máy có tiếng Việt đứng trước tiếng Anh thì app dùng tiếng Việt, mọi máy khác dùng tiếng Anh. Lựa chọn lưu trên máy và còn nguyên khi đăng xuất.
+- Trong code, câu chữ viết bằng tiếng Việt và bọc trong `tr!("…")`; câu tiếng Anh nằm ở `src/language/english.rs`, tra theo câu tiếng Việt. Câu có giá trị: `tr!("Còn {left} ngày", left)`, hoặc `{0}` cho biểu thức. Số ít và số nhiều trong tiếng Anh cách nhau bằng `|`, chọn theo giá trị đầu tiên. Một từ có hai nghĩa trong tiếng Anh thì dùng `language::either("…", "…")`. Test `every_text_has_an_english_one` báo câu nào chưa có bản dịch.
+- Đổi ngôn ngữ thì các trang được tạo lại, trang đang mở vẫn mở. Màn hình cuộc gọi giữ ngôn ngữ cũ đến hết cuộc gọi, vì trang đó đang giữ kết nối.
+- Database ghi sự kiện nhóm, cuộc gọi và "📷 Ảnh"… bằng tiếng Việt. App dịch lúc hiển thị (`src/language/server.rs`), nên tin cũ cũng đổi theo và mỗi người đọc bằng ngôn ngữ của mình. Thêm một câu như vậy ở SQL thì thêm cả ở đó.
+- Nhắc cả nhóm ghi vào tin là "@Tất cả" hoặc "@Everyone" tùy ngôn ngữ người gửi; app hiểu cả hai. App bản cũ vẫn báo đúng người, chỉ không tô màu chữ "@Everyone".
+- Thông báo: máy gửi ngôn ngữ của mình lên khi đăng ký (`push_devices.language`), các hàm `…push_targets` viết câu theo ngôn ngữ đó. App bản cũ nhận tiếng Việt. Câu do Java tự viết (nút Trả lời, tên kênh, widget) dùng `Language.say` trong `android/java/`. Tên widget trong danh sách của máy theo ngôn ngữ của máy (`android/res/values*/wave.xml`).
+- Chưa dịch: trang web ở `docs/`, trang mở link mời, và tên các bộ sticker trên máy chủ.
+
 ## Nhắn tin
 
 - **Sửa tin**: tin chữ của mình, trong 48 giờ sau khi gửi; hiện "Đã sửa". Tin chuyển tiếp, file và bình chọn không sửa được.
@@ -360,6 +370,7 @@ Khóa một tài khoản: dashboard → Authentication → Users → Ban user. G
 | `src/lock.rs`, `src/lock/android.rs` | Khóa ứng dụng: PIN, vân tay |
 | `src/share.rs` | Nhận những gì app khác chia sẻ |
 | `src/nearby.rs`, `src/nearby/`, `src/pages/friends/nearby.rs` | Tìm quanh đây: vị trí gần đúng của máy, màn hình |
+| `src/language.rs`, `src/language/` | Ngôn ngữ: lựa chọn, bảng tiếng Anh, câu do máy chủ viết |
 | `src/people.rs` | Bạn bè, lời mời, chặn, ai đang online, ảnh đại diện |
 | `src/pages/`, `src/ui.rs` | Các màn hình và control dùng chung |
 | `supabase/migrations/` | Bảng, RLS, RPC |

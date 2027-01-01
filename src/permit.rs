@@ -27,32 +27,30 @@ pub(crate) enum Need {
 impl Need {
     fn question(self) -> &'static str {
         match self {
-            Self::Pictures => "Cho phép Wave xem ảnh và video?",
-            Self::Camera => "Cho phép Wave dùng camera?",
-            Self::Microphone => "Cho phép Wave dùng micro?",
-            Self::CameraAndMicrophone => "Cho phép Wave dùng camera và micro?",
-            Self::Contacts => "Cho phép Wave đọc danh bạ?",
-            Self::Place => "Cho phép Wave dùng vị trí?",
-            Self::Notifications => "Cho phép Wave gửi thông báo?",
+            Self::Pictures => tr!("Cho phép Wave xem ảnh và video?"),
+            Self::Camera => tr!("Cho phép Wave dùng camera?"),
+            Self::Microphone => tr!("Cho phép Wave dùng micro?"),
+            Self::CameraAndMicrophone => tr!("Cho phép Wave dùng camera và micro?"),
+            Self::Contacts => tr!("Cho phép Wave đọc danh bạ?"),
+            Self::Place => tr!("Cho phép Wave dùng vị trí?"),
+            Self::Notifications => tr!("Cho phép Wave gửi thông báo?"),
         }
     }
 
     /// What to press in the system's settings, by the names they have there.
     fn steps(self) -> String {
         let name = match self {
-            Self::Pictures => "“Ảnh và video” (máy cũ: “Bộ nhớ” hoặc “Tệp”)",
-            Self::Camera | Self::CameraAndMicrophone => "“Máy ảnh”",
-            Self::Microphone => "“Micrô”",
-            Self::Contacts => "“Danh bạ”",
-            Self::Place => "“Vị trí”",
+            Self::Pictures => tr!("“Ảnh và video” (máy cũ: “Bộ nhớ” hoặc “Tệp”)"),
+            Self::Camera | Self::CameraAndMicrophone => tr!("“Máy ảnh”"),
+            Self::Microphone => tr!("“Micrô”"),
+            Self::Contacts => tr!("“Danh bạ”"),
+            Self::Place => tr!("“Vị trí”"),
             Self::Notifications => {
-                return "1. Bấm “Mở cài đặt”.\n2. Chọn “Thông báo”.\n3. Bật thông báo, rồi quay lại Wave.".to_owned();
+                return tr!("1. Bấm “Mở cài đặt”.\n2. Chọn “Thông báo”.\n3. Bật thông báo, rồi quay lại Wave.").to_owned();
             }
         };
-        let also = if self == Self::CameraAndMicrophone { " Làm như vậy với “Micrô”." } else { "" };
-        format!(
-            "1. Bấm “Mở cài đặt”.\n2. Chọn “Quyền” (hoặc “Quyền ứng dụng”).\n3. Chọn {name}, rồi “Cho phép”.{also}\n4. Quay lại Wave."
-        )
+        let also = if self == Self::CameraAndMicrophone { tr!(" Làm như vậy với “Micrô”.") } else { "" };
+        tr!("1. Bấm “Mở cài đặt”.\n2. Chọn “Quyền” (hoặc “Quyền ứng dụng”).\n3. Chọn {name}, rồi “Cho phép”.{also}\n4. Quay lại Wave.", name, also)
     }
 }
 
@@ -94,8 +92,8 @@ pub(crate) fn explain(need: Need) {
             let answer = alert_dialog()
                 .title(need.question())
                 .description(need.steps())
-                .cancel("cancel", "Để sau")
-                .action("open", "Mở cài đặt")
+                .cancel("cancel", tr!("Để sau"))
+                .action("open", tr!("Mở cài đặt"))
                 .show()
                 .await;
             state().update(|asked| asked.explaining = false);

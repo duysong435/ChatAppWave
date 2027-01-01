@@ -51,7 +51,7 @@ pub(crate) fn look(conversation: String) -> NavPage {
     let choices = LOOKS.map(|look| {
         radio()
             .checked(move || shown.get() == look)
-            .accessibility_label(SharedString::from(look.label))
+            .accessibility_label(SharedString::from(tr!(look.label)))
             .on_change(move |_: &bool| {
                 if !busy.get_untracked() {
                     pressed.set(Some(look));
@@ -83,11 +83,11 @@ pub(crate) fn look(conversation: String) -> NavPage {
                             )),
                     ),
             )
-            .child(text(look.label).text_size(px(13.0)).number_of_lines(1).text_color(move || {
+            .child(text(tr!(look.label)).text_size(px(13.0)).number_of_lines(1).text_color(move || {
                 if shown.get() == look { theme().card_foreground } else { theme().muted_foreground }
             }))
     });
-    ui::titled_page("Chủ đề").child(
+    ui::titled_page(tr!("Chủ đề")).child(
         view()
             .flex_1()
             .child(ui::grouped_body(
@@ -96,10 +96,10 @@ pub(crate) fn look(conversation: String) -> NavPage {
                     .child(ui::error_line(error))
                     .child(
                         ui::card().px_2().py_2().child(
-                            radio_group().accessibility_label("Chủ đề").flex_row().flex_wrap().children(choices),
+                            radio_group().accessibility_label(tr!("Chủ đề")).flex_row().flex_wrap().children(choices),
                         ),
                     )
-                    .child(ui::hint("Mọi người trong cuộc trò chuyện đều thấy chủ đề này."))
+                    .child(ui::hint(tr!("Mọi người trong cuộc trò chuyện đều thấy chủ đề này.")))
                     .child(
                         when(
                             move || paper.with(|paper| !paper.is_plain()),
@@ -107,10 +107,10 @@ pub(crate) fn look(conversation: String) -> NavPage {
                         )
                         .otherwise(move || no_wallpaper(behind.clone())),
                     )
-                    .child(ui::hint("Độ mờ chỉ bạn thấy, trên máy này.")),
+                    .child(ui::hint(tr!("Độ mờ chỉ bạn thấy, trên máy này."))),
             ))
             .child(confirm_bar().child(ui::primary_button(
-                "Áp dụng",
+                tr!("Áp dụng"),
                 move || !busy.get() && (shown.get() != known.get() || paper.get() != kept.get()),
                 apply,
             ))),
@@ -130,7 +130,7 @@ pub(super) fn blur_card(shown: Memo<Paper>, choose: impl Fn(Blur) + Copy + 'stat
                 .flex_row()
                 .items_center()
                 .justify_between()
-                .child(text("Độ mờ hình nền").text_size(px(16.0)).text_color(move || theme().card_foreground))
+                .child(text(tr!("Độ mờ hình nền")).text_size(px(16.0)).text_color(move || theme().card_foreground))
                 .child(
                     text(move || format!("{}%", percent()))
                         .text_size(px(16.0))
@@ -139,7 +139,7 @@ pub(super) fn blur_card(shown: Memo<Paper>, choose: impl Fn(Blur) + Copy + 'stat
         )
         .child(
             slider()
-                .accessibility_label("Độ mờ hình nền")
+                .accessibility_label(tr!("Độ mờ hình nền"))
                 .value(move || Some(SliderValue::Single(percent())))
                 .on_change(move |value: &SliderValue| choose(Blur::new(value.end())))
                 // As tall as a finger needs, and the thumb stays inside.
@@ -163,7 +163,7 @@ fn no_wallpaper(conversation: String) -> impl IntoElement {
             .active(|s| s.bg(move || theme().muted))
             .child(ui::icon(icons::IMAGE_SQUARE, 22.0).text_color(move || theme().muted_foreground))
             .child(
-                text("Chọn hình nền để làm mờ")
+                text(tr!("Chọn hình nền để làm mờ"))
                     .flex_1()
                     .text_size(px(16.0))
                     .text_color(move || theme().card_foreground),
@@ -216,7 +216,7 @@ pub(super) fn preview(shown: Memo<Look>, paper: Memo<Paper>) -> impl IntoElement
         .border_color(move || theme().border)
         .overflow_hidden()
         .child(wallpaper::backdrop(paper, shown, 1.0))
-        .child(theirs("Trông thế này đẹp không?"))
-        .child(own("Đẹp đó!"))
-        .child(own("Dùng luôn nhé 😍"))
+        .child(theirs(tr!("Trông thế này đẹp không?")))
+        .child(own(tr!("Đẹp đó!")))
+        .child(own(tr!("Dùng luôn nhé 😍")))
 }

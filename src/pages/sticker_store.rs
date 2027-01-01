@@ -96,39 +96,39 @@ pub(crate) fn sticker_store() -> NavPage {
         found.get()
     });
     let none = move || match which.get() {
-        _ if !wanted.with(String::is_empty) => "Không tìm thấy bộ nào.",
-        Which::All => "Kho chưa có bộ nào.",
-        Which::Kept => "Bạn chưa tải bộ nào. Bộ đã tải hiện trong bảng sticker khi nhắn tin.",
-        Which::Mine => "Bạn chưa đăng bộ nào.",
+        _ if !wanted.with(String::is_empty) => tr!("Không tìm thấy bộ nào."),
+        Which::All => tr!("Kho chưa có bộ nào."),
+        Which::Kept => tr!("Bạn chưa tải bộ nào. Bộ đã tải hiện trong bảng sticker khi nhắn tin."),
+        Which::Mine => tr!("Bạn chưa đăng bộ nào."),
     };
     let choice = move |label: &'static str, of: Which| ui::chip(label, move || which.get() == of, move || which.set(of));
 
     ui::titled_page("Kho sticker").child(ui::grouped_body(
         view()
-            .child(ui::search_field("Tìm bộ sticker", query))
+            .child(ui::search_field(tr!("Tìm bộ sticker"), query))
             .child(
                 view()
                     .flex_row()
                     .gap_2()
-                    .child(choice("Tất cả", Which::All))
-                    .child(choice("Đã tải", Which::Kept))
-                    .child(choice("Của tôi", Which::Mine)),
+                    .child(choice(tr!("Tất cả"), Which::All))
+                    .child(choice(tr!("Đã tải"), Which::Kept))
+                    .child(choice(tr!("Của tôi"), Which::Mine)),
             )
             .child(ui::card().child(ui::setting(
                 icons::PLUS,
                 ui::tile::TEAL,
-                "Đăng bộ sticker của bạn",
-                || "Từ sticker bạn tạo hoặc ảnh trong máy".to_owned(),
+                tr!("Đăng bộ sticker của bạn"),
+                || tr!("Từ sticker bạn tạo hoặc ảnh trong máy").to_owned(),
                 || nav::push(Route::NewPack),
             )))
             .child(ui::error_line(error))
             .child(when(
                 move || error.with(Option::is_some) && shown.with(Option::is_none),
-                move || view().items_center().child(ui::text_button("Thử lại", move || again.update(|again| *again += 1))),
+                move || view().items_center().child(ui::text_button(tr!("Thử lại"), move || again.update(|again| *again += 1))),
             ))
             .child(when(
                 move || error.with(Option::is_none) && shown.with(Option::is_none),
-                || ui::hint("Đang tải…"),
+                || ui::hint(tr!("Đang tải…")),
             ))
             .child(when(move || shown.with(|shown| shown.as_ref().is_some_and(Vec::is_empty)), move || ui::hint(none)))
             .child(each(
@@ -138,7 +138,7 @@ pub(crate) fn sticker_store() -> NavPage {
             ))
             .child(when(more, move || {
                 view().items_center().child(ui::text_button(
-                    move || if busy.get() { "Đang tải…" } else { "Xem thêm" },
+                    move || if busy.get() { tr!("Đang tải…") } else { tr!("Xem thêm") },
                     further,
                 ))
             })),
@@ -152,7 +152,7 @@ async fn packs(which: Which, query: &str, offset: usize) -> Result<Vec<Pack>, Ap
 /// Who made a pack, and how many are in it.
 fn about(pack: &Pack) -> String {
     let author = pack.author.as_deref().unwrap_or("Wave");
-    format!("{author} · {} sticker", pack.stickers.len())
+    tr!("{author} · {0} sticker", pack.stickers.len(), author)
 }
 
 fn row(pack: Pack, error: Signal<Option<&'static str>>) -> impl IntoElement {
@@ -166,7 +166,7 @@ fn row(pack: Pack, error: Signal<Option<&'static str>>) -> impl IntoElement {
         .pr_4()
         .child(
             button()
-                .accessibility_label(format!("Bộ {}", pack.title))
+                .accessibility_label(tr!("Bộ {0}", pack.title))
                 .on_press(move || {
                     dismiss_keyboard();
                     nav::push(Route::StickerPack(opened.clone()));
@@ -189,7 +189,7 @@ fn row(pack: Pack, error: Signal<Option<&'static str>>) -> impl IntoElement {
                         .child(ui::hint(about(&pack)).number_of_lines(1)),
                 )
                 .child(samples)
-                .child(pack.hidden.then(|| ui::hint(HIDDEN))),
+                .child(pack.hidden.then(|| ui::hint(tr!(HIDDEN)))),
         )
         .child(toggle(pack, error))
 }
@@ -201,12 +201,12 @@ fn toggle(pack: Pack, error: Signal<Option<&'static str>>) -> impl IntoElement {
     let (id, title) = (pack.id.clone(), pack.title.clone());
     let has = computed(move || shelf::has(&id));
     let word = move || match (busy.get(), has.get()) {
-        (true, _) => "Đợi…",
-        (_, true) => "Bỏ",
-        _ => "Tải về",
+        (true, _) => tr!("Đợi…"),
+        (_, true) => tr!("Bỏ"),
+        _ => tr!("Tải về"),
     };
     button()
-        .accessibility_label(move || Some(format!("{} bộ {title}", if has.get() { "Bỏ" } else { "Tải" }).into()))
+        .accessibility_label(move || Some(tr!("{0} bộ {title}", if has.get() { tr!("Bỏ") } else { tr!("Tải") }, title).into()))
         .on_press(move || {
             let (pack, had) = (pack.clone(), has.get_untracked());
             ui::attempt(busy, error, async move {
@@ -252,8 +252,8 @@ pub(crate) fn sticker_pack(pack: Pack) -> NavPage {
     let unshare = move || {
         let id = unshared.clone();
         ui::attempt(busy, error, async move {
-            let question = "Gỡ bộ này khỏi kho? Ai đã tải vẫn giữ, và tin nhắn đã gửi vẫn hiện sticker.";
-            if ui::confirm(question, "Gỡ").await {
+            let question = tr!("Gỡ bộ này khỏi kho? Ai đã tải vẫn giữ, và tin nhắn đã gửi vẫn hiện sticker.");
+            if ui::confirm(question, tr!("Gỡ")).await {
                 stickers::unshare(&session::token().await?, &id).await?;
                 changed();
                 nav::pop();
@@ -267,7 +267,7 @@ pub(crate) fn sticker_pack(pack: Pack) -> NavPage {
         ui::attempt(busy, error, async move { report::ask_pack(&author, &id).await });
     };
 
-    ui::titled_page("Bộ sticker").child(ui::grouped_body(
+    ui::titled_page(tr!("Bộ sticker")).child(ui::grouped_body(
         view()
             .child(
                 view()
@@ -279,21 +279,21 @@ pub(crate) fn sticker_pack(pack: Pack) -> NavPage {
                     )
                     .child(ui::hint(about(&pack))),
             )
-            .child(pack.hidden.then(|| ui::hint(HIDDEN)))
+            .child(pack.hidden.then(|| ui::hint(tr!(HIDDEN))))
             .child(ui::card().flex_row().flex_wrap().justify_center().py_3().children(shown))
             .child(ui::error_line(error))
             .child(progress(pack.clone(), has))
             .child(
                 when(
                     move || has.get(),
-                    move || ui::danger_button("Bỏ khỏi bảng sticker", move || !busy.get(), take_away.clone()),
+                    move || ui::danger_button(tr!("Bỏ khỏi bảng sticker"), move || !busy.get(), take_away.clone()),
                 )
-                .otherwise(move || ui::primary_button("Tải về", move || !busy.get(), add.clone())),
+                .otherwise(move || ui::primary_button(tr!("Tải về"), move || !busy.get(), add.clone())),
             )
-            .child(mine.then(|| view().items_center().child(ui::text_button("Gỡ khỏi kho", unshare))))
+            .child(mine.then(|| view().items_center().child(ui::text_button(tr!("Gỡ khỏi kho"), unshare))))
             .child(
                 (!mine && pack.author_id.is_some())
-                    .then(|| view().items_center().child(ui::text_button("Báo cáo bộ này", report))),
+                    .then(|| view().items_center().child(ui::text_button(tr!("Báo cáo bộ này"), report))),
             )
             .child(credits::of(&pack).map(|credit| credit_card(credit, error))),
     ))
@@ -313,11 +313,11 @@ fn progress(pack: Pack, has: Memo<bool>) -> impl IntoElement {
                 let again = again.clone();
                 view()
                     .items_center()
-                    .child(ui::hint("Một số hình chưa tải được."))
-                    .child(ui::text_button("Tải lại", move || pictures::want_all(&again)))
+                    .child(ui::hint(tr!("Một số hình chưa tải được.")))
+                    .child(ui::text_button(tr!("Tải lại"), move || pictures::want_all(&again)))
             },
         )
-        .otherwise(move || ui::hint(move || format!("Đang tải {}/{all}…", here.get().0)))
+        .otherwise(move || ui::hint(move || tr!("Đang tải {0}/{all}…", here.get().0, all)))
     })
 }
 
@@ -334,13 +334,13 @@ fn credit_card(credit: &'static Credit, error: Signal<Option<&'static str>>) -> 
     };
     view()
         .gap_1()
-        .child(ui::hint(format!("{}. Giấy phép {name}. Wave đã cắt, đổi cỡ và nén lại hình.", credit.by)))
+        .child(ui::hint(tr!("{0}. Giấy phép {name}. Wave đã cắt, đổi cỡ và nén lại hình.", tr!(credit.by), name)))
         .child(
             view()
                 .flex_row()
                 .gap_2()
-                .child(ui::text_button("Nguồn hình", move || words::open(credit.source.to_owned(), error)))
-                .child(ui::text_button("Giấy phép", license)),
+                .child(ui::text_button(tr!("Nguồn hình"), move || words::open(credit.source.to_owned(), error)))
+                .child(ui::text_button(tr!("Giấy phép"), license)),
         )
         .child(when(whole, move || ui::hint(flowing(words))))
 }

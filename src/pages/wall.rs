@@ -21,6 +21,7 @@ use crate::{
     about,
     chat::words::{Piece, address, pieces},
     icons,
+    language,
     media::{self, File},
     nav::{self, Origin, Route},
     people,
@@ -68,9 +69,9 @@ pub(crate) fn wall(user: String) -> NavPage {
         computed(move || people::relation(&user) == Some(Relation::Friend))
     };
     let empty = move || match (mine, is_friend.get()) {
-        (true, _) => "Bạn chưa đăng bài nào.",
-        (_, true) => "Chưa có bài đăng nào.",
-        _ => "Chỉ bạn bè mới xem được bài đăng của người này.",
+        (true, _) => tr!("Bạn chưa đăng bài nào."),
+        (_, true) => tr!("Chưa có bài đăng nào."),
+        _ => tr!("Chỉ bạn bè mới xem được bài đăng của người này."),
     };
     let content = {
         let of = Of::One(user.clone());
@@ -88,7 +89,7 @@ pub(crate) fn wall(user: String) -> NavPage {
         .child(view().px_4().pt_3().child(head::facts(user)))
         .child(tabs(shows))
         .child(view().px_4().pt_3().child(content));
-    ui::titled_page("Trang cá nhân").child(ui::pulled(ui::wide_body(body), loading, load))
+    ui::titled_page(tr!("Trang cá nhân")).child(ui::pulled(ui::wide_body(body), loading, load))
 }
 
 /// Where a post shows.
@@ -124,7 +125,7 @@ fn list(
         .child(when(
             move || error.get().is_none() && wall.with(|wall| wall.as_ref().is_none_or(|wall| wall.ids.is_empty())),
             move || {
-                let words = move || if loading.get() { "Đang tải…" } else { empty() };
+                let words = move || if loading.get() { tr!("Đang tải…") } else { empty() };
                 view().items_center().p_4().child(ui::hint(words).text_center())
             },
         ))
@@ -135,7 +136,7 @@ fn list(
         ))
         .child(when(
             move || wall.with(|wall| wall.as_ref().is_some_and(|wall| wall.more)),
-            move || view().items_center().child(ui::text_button("Xem bài cũ hơn", older.clone())),
+            move || view().items_center().child(ui::text_button(tr!("Xem bài cũ hơn"), older.clone())),
         ))
 }
 
@@ -152,7 +153,7 @@ fn tabs(shows: Signal<Shows>) -> impl IntoElement {
         button()
             .on_press(move || shows.set(of))
             .accessibility_label(move || {
-                Some(if chosen() { format!("{label}, đang chọn").into() } else { SharedString::from(label) })
+                Some(if chosen() { tr!("{label}, đang chọn", label).into() } else { SharedString::from(label) })
             })
             .flex_1()
             .items_center()
@@ -172,7 +173,7 @@ fn tabs(shows: Signal<Shows>) -> impl IntoElement {
                     .bg(move || if chosen() { theme().primary } else { theme().card }),
             )
     };
-    view().mt_3().flex_row().bg(move || theme().card).child(tab("Bài đăng", Shows::Posts)).child(tab("Ảnh", Shows::Pictures))
+    view().mt_3().flex_row().bg(move || theme().card).child(tab(tr!("Bài đăng"), Shows::Posts)).child(tab(language::either("Ảnh", "Photos"), Shows::Pictures))
 }
 
 /// In a row of the pictures somebody posted.
@@ -200,7 +201,7 @@ fn pictures(of: Of, loading: Signal<bool>, error: Problem) -> impl IntoElement {
         .child(when(
             move || error.get().is_none() && all.with(Vec::is_empty),
             move || {
-                let words = move || if loading.get() { "Đang tải…" } else { "Chưa có ảnh nào." };
+                let words = move || if loading.get() { tr!("Đang tải…") } else { tr!("Chưa có ảnh nào.") };
                 view().items_center().p_4().child(ui::hint(words).text_center())
             },
         ))
@@ -217,7 +218,7 @@ fn pictures(of: Of, loading: Signal<bool>, error: Problem) -> impl IntoElement {
         }))
         .child(when(
             move || wall.with(|wall| wall.as_ref().is_some_and(|wall| wall.more)),
-            move || view().items_center().child(ui::text_button("Xem ảnh cũ hơn", older.clone())),
+            move || view().items_center().child(ui::text_button(tr!("Xem ảnh cũ hơn"), older.clone())),
         ))
 }
 
@@ -239,14 +240,14 @@ fn prompt() -> impl IntoElement {
     ui::card().child(
         button()
             .on_press(|| nav::push(Route::WritePost(None)))
-            .accessibility_label("Đăng bài")
+            .accessibility_label(tr!("Đăng bài"))
             .flex_row()
             .items_center()
             .gap_3()
             .p_3()
             .active(|s| s.bg(move || theme().muted))
             .child(ui::small_avatar(me::name, || Some(session::user_id()), 40.0))
-            .child(ui::hint("Bạn đang nghĩ gì?").flex_1().text_size(px(16.0)))
+            .child(ui::hint(tr!("Bạn đang nghĩ gì?")).flex_1().text_size(px(16.0)))
             .child(ui::icon(icons::IMAGE, 24.0).text_color(move || theme().primary)),
     )
 }
@@ -290,10 +291,10 @@ fn top(of: Memo<Option<Post>>, error: Problem, place: Place) -> impl IntoElement
     let when_and_whom = move || {
         of.with(|of| {
             of.as_ref().map_or_else(String::new, |of| {
-                let edited = if of.edited_at.is_some() { " · Đã sửa" } else { "" };
+                let edited = if of.edited_at.is_some() { tr!(" · Đã sửa") } else { "" };
                 let whom = match of.audience {
-                    Audience::Friends => "Bạn bè",
-                    Audience::Me => "Chỉ mình tôi",
+                    Audience::Friends => tr!("Bạn bè"),
+                    Audience::Me => tr!("Chỉ mình tôi"),
                 };
                 format!("{}{edited} · {whom}", ui::moment(&of.created_at))
             })
@@ -322,7 +323,7 @@ fn top(of: Memo<Option<Post>>, error: Problem, place: Place) -> impl IntoElement
                 )
                 .child(ui::hint(when_and_whom).number_of_lines(1)),
         ))
-        .child(ui::icon_button(icons::DOTS_THREE, "Tùy chọn bài đăng", move || {
+        .child(ui::icon_button(icons::DOTS_THREE, tr!("Tùy chọn bài đăng"), move || {
             if let Some(post) = of.get_untracked() {
                 page.run(|| ui::attempt(busy, error, choose(post)));
             }
@@ -338,7 +339,7 @@ fn who(name: impl Fn() -> String + Clone + 'static, author: String, place: Place
         line
     } else {
         let name = name.clone();
-        line.label(move || SharedString::from(format!("Trang của {}", name())))
+        line.label(move || SharedString::from(tr!("Trang của {0}", name())))
             .active(|s| s.opacity(0.6))
             .on_press(move || nav::push(Route::Wall(author.clone())))
     };
@@ -356,20 +357,20 @@ pub(super) fn name_of(user: &str) -> String {
 
 async fn choose(post: Post) -> Result<(), ApiError> {
     let mine = post.author_id == session::user_id();
-    let sheet = alert_dialog().title("Bài đăng").action_sheet();
+    let sheet = alert_dialog().title(tr!("Bài đăng")).action_sheet();
     let sheet = if mine {
-        sheet.action("edit", "Sửa bài đăng").destructive("delete", "Xóa bài đăng")
+        sheet.action("edit", tr!("Sửa bài đăng")).destructive("delete", tr!("Xóa bài đăng"))
     } else {
-        sheet.action("report", "Báo cáo bài đăng")
+        sheet.action("report", tr!("Báo cáo bài đăng"))
     };
-    let answer = sheet.cancel("cancel", "Hủy").show().await.ok().and_then(|answer| answer.action);
+    let answer = sheet.cancel("cancel", tr!("Hủy")).show().await.ok().and_then(|answer| answer.action);
     match answer.as_deref() {
         Some("edit") => nav::push(Route::WritePost(Some(post.id))),
-        Some("delete") if ui::confirm("Xóa bài đăng này? Ảnh, lượt thích và bình luận cũng mất.", "Xóa").await => {
+        Some("delete") if ui::confirm(tr!("Xóa bài đăng này? Ảnh, lượt thích và bình luận cũng mất."), tr!("Xóa")).await => {
             posts::delete(&post).await?;
             nav::close(&Route::Post(post.id));
         }
-        Some("report") => report::ask_post(&post.author_id, &post.id, "Báo cáo bài đăng này vì").await?,
+        Some("report") => report::ask_post(&post.author_id, &post.id, tr!("Báo cáo bài đăng này vì")).await?,
         _ => {}
     }
     Ok(())
@@ -402,8 +403,8 @@ fn bottom(id: String, of: Memo<Option<Post>>, error: Problem, alone: bool) -> im
             part()
                 .on_press(like)
                 .accessibility_label(move || {
-                    let what = if liked.get() { "Bỏ thích" } else { "Thích" };
-                    Some(SharedString::from(format!("{what}, {} lượt thích", likes())))
+                    let what = if liked.get() { tr!("Bỏ thích") } else { tr!("Thích") };
+                    Some(SharedString::from(tr!("{what}, {0} lượt thích", likes(), what)))
                 })
                 .child(
                     ui::changing_icon(move || if liked.get() { icons::HEART_FILL } else { icons::HEART }, 23.0)
@@ -414,7 +415,7 @@ fn bottom(id: String, of: Memo<Option<Post>>, error: Problem, alone: bool) -> im
         .child((!alone).then(|| {
             part()
                 .on_press(move || nav::push(Route::Post(id.clone())))
-                .accessibility_label(move || Some(SharedString::from(format!("Bình luận, {}", comments()))))
+                .accessibility_label(move || Some(SharedString::from(tr!("Bình luận, {0}", comments()))))
                 .child(ui::icon(icons::CHAT_CIRCLE, 23.0).text_color(move || theme().muted_foreground))
                 .child(
                     text(move || number(comments())).text_size(px(15.0)).text_color(move || theme().muted_foreground),
@@ -509,7 +510,7 @@ fn tile(picture: db::Attachment, from: Origin) -> View {
         .items_center()
         .justify_center()
         .bg(move || theme().accent)
-        .label("Ảnh")
+        .label(tr!("Ảnh"))
         .on_press(move || {
             if file.with_untracked(|file| matches!(file, File::Failed)) {
                 media::want(&picture);
@@ -533,7 +534,7 @@ fn tile(picture: db::Attachment, from: Origin) -> View {
                 },
             )
             .otherwise(move || {
-                ui::hint(move || if file.with(|file| matches!(file, File::Failed)) { "Tải lại" } else { "Đang tải…" })
+                ui::hint(move || if file.with(|file| matches!(file, File::Failed)) { tr!("Tải lại") } else { tr!("Đang tải…") })
             }),
         )
 }

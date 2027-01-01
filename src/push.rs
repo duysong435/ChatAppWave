@@ -29,6 +29,7 @@ use nsh_core::{notifications::NotificationPermission, prelude::*, storage::Stora
 
 use crate::{
     call, chat, chat_head,
+    language,
     nav::{self, Route},
     session, snaps,
     supabase::{ApiError, db},
@@ -111,9 +112,12 @@ pub(crate) fn run() {
     });
     // Again for each session: a registration ends with the one it was made in.
     let hides = computed(hides);
+    // The server words what the system shows.
+    let shows = computed(language::shows);
     effect(move || {
         session::generation();
         let hides = hides.get();
+        shows.get();
         if !allowed.get() {
             return;
         }
@@ -139,7 +143,7 @@ async fn register(hides: bool) -> Result<(), ApiError> {
     if Storage::set_item(TOKEN, &device).is_err() {
         return Err(ApiError::Unexpected);
     }
-    db::register_device(&token, &device, hides).await
+    db::register_device(&token, &device, hides, language::code()).await
 }
 
 /// Opens what a notification is about; not a conversation the user is no

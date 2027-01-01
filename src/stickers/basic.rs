@@ -51,7 +51,7 @@ const STICKERS: &[Bundled] = &[
 pub(crate) fn pack() -> Pack {
     Pack {
         id: ID.to_owned(),
-        title: "Cơ bản".to_owned(),
+        title: tr!("Cơ bản").to_owned(),
         stickers: STICKERS.iter().map(|s| Sticker { id: s.name.to_owned(), words: s.emoji.to_owned() }).collect(),
         ..Pack::default()
     }

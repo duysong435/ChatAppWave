@@ -35,10 +35,10 @@ fn line(one: Leaving) -> impl IntoElement {
     };
     let to = one.to.clone().unwrap_or_default();
     let words = move || match stage.get() {
-        Some(Stage::Waits) => format!("Gửi cho {}", whom(&to)),
-        Some(Stage::Offline) => "Chưa gửi được. Ảnh tự gửi lại khi có mạng.".to_owned(),
+        Some(Stage::Waits) => tr!("Gửi cho {0}", whom(&to)),
+        Some(Stage::Offline) => tr!("Chưa gửi được. Ảnh tự gửi lại khi có mạng.").to_owned(),
         Some(Stage::Failed(problem)) => problem.to_owned(),
-        _ => "Đang gửi ảnh nhanh…".to_owned(),
+        _ => tr!("Đang gửi ảnh nhanh…").to_owned(),
     };
     let file = one.picture.file(&untracked(session::user_id));
     view()
@@ -64,7 +64,7 @@ fn line(one: Leaving) -> impl IntoElement {
         .child(dynamic(move || {
             let (id, other) = (id.clone(), id.clone());
             match stage.get() {
-                Some(Stage::Waits) => ui::text_button("Hoàn tác", move || {
+                Some(Stage::Waits) => ui::text_button(tr!("Hoàn tác"), move || {
                     if leaving::take_back(&id) {
                         nav::show(Route::TakeSnap);
                     }
@@ -73,11 +73,11 @@ fn line(one: Leaving) -> impl IntoElement {
                 Some(Stage::Failed(_)) => view()
                     .flex_row()
                     .items_center()
-                    .child(ui::text_button("Thử lại", move || leaving::try_again(&id)))
-                    .child(ui::icon_button(icons::X, "Bỏ ảnh này", move || leaving::give_up(&other)))
+                    .child(ui::text_button(tr!("Thử lại"), move || leaving::try_again(&id)))
+                    .child(ui::icon_button(icons::X, tr!("Bỏ ảnh này"), move || leaving::give_up(&other)))
                     .into_element(),
                 Some(Stage::Offline) => {
-                    ui::icon_button(icons::X, "Bỏ ảnh này", move || leaving::give_up(&id)).into_element()
+                    ui::icon_button(icons::X, tr!("Bỏ ảnh này"), move || leaving::give_up(&id)).into_element()
                 }
                 _ => view().into_element(),
             }

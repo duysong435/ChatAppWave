@@ -6,6 +6,7 @@ use nsh_core::{element::NavPage, prelude::*};
 
 use super::{invite::code as scannable, proof::Proof};
 use crate::{
+    language,
     session,
     supabase::{
         ApiError,
@@ -37,12 +38,12 @@ pub(crate) fn two_step() -> NavPage {
     let (busy, error) = (signal(false), signal(None::<&'static str>));
     let page = Page { proof: Proof::new(busy, error), adding: signal(None), recovery: signal(None), busy, error, owner: Owner::current() };
     let factor = move || page.proof.account.with(|account| account.as_ref().map(|account| account.factor.is_some()));
-    ui::titled_page("Xác minh hai bước").child(ui::grouped_body(
+    ui::titled_page(tr!("Xác minh hai bước")).child(ui::grouped_body(
         view().child(when(move || page.adding.with(Option::is_some), move || add(page))
             .otherwise(move || {
                 when(move || factor() == Some(true), move || on(page)).otherwise(move || {
                     when(move || factor() == Some(false), move || off(page))
-                        .otherwise(|| ui::hint("Đang tải…").text_center())
+                        .otherwise(|| ui::hint(tr!("Đang tải…")).text_center())
                 })
             })),
     ))
@@ -66,15 +67,15 @@ fn off(page: Page) -> View {
     };
     view()
         .gap_3()
-        .child(part("Đang tắt").child(ui::hint(
-            "Khi bật, đăng nhập bằng mật khẩu hay Google đều cần thêm mã 6 số từ một ứng dụng xác thực, ví dụ Google Authenticator. Người khác biết mật khẩu của bạn cũng không vào được.",
+        .child(part(tr!("Đang tắt")).child(ui::hint(
+            tr!("Khi bật, đăng nhập bằng mật khẩu hay Google đều cần thêm mã 6 số từ một ứng dụng xác thực, ví dụ Google Authenticator. Người khác biết mật khẩu của bạn cũng không vào được."),
         )))
-        .child(proof.fields("Bạn đăng nhập bằng Google và chưa có mật khẩu. Xác nhận trước khi bật."))
+        .child(proof.fields(tr!("Bạn đăng nhập bằng Google và chưa có mật khẩu. Xác nhận trước khi bật.")))
         .child(
             view()
                 .gap_3()
-                .child(ui::primary_button("Bật xác minh hai bước", move || !busy.get() && proof.given(), start))
-                .child(ui::hint("Bật xong thì các thiết bị khác bị đăng xuất.").text_center()),
+                .child(ui::primary_button(tr!("Bật xác minh hai bước"), move || !busy.get() && proof.given(), start))
+                .child(ui::hint(tr!("Bật xong thì các thiết bị khác bị đăng xuất.")).text_center()),
         )
 }
 
@@ -91,7 +92,7 @@ fn add(page: Page) -> View {
         let link = link.clone();
         spawn(async move {
             if !open_url(link).await {
-                let _ = error.try_set(Some("Máy chưa có ứng dụng xác thực. Cài một ứng dụng rồi thử lại."));
+                let _ = error.try_set(Some(tr!("Máy chưa có ứng dụng xác thực. Cài một ứng dụng rồi thử lại.")));
             }
         });
     };
@@ -116,33 +117,33 @@ fn add(page: Page) -> View {
     view()
         .gap_3()
         .child(
-            part("1. Thêm Wave vào ứng dụng xác thực")
-                .child(ui::primary_button("Mở ứng dụng xác thực", || true, open))
-                .child(ui::hint("Hoặc chọn nhập khóa trong ứng dụng đó, rồi điền khóa này:"))
+            part(tr!("1. Thêm Wave vào ứng dụng xác thực"))
+                .child(ui::primary_button(tr!("Mở ứng dụng xác thực"), || true, open))
+                .child(ui::hint(tr!("Hoặc chọn nhập khóa trong ứng dụng đó, rồi điền khóa này:")))
                 .child(text(shown).text_size(px(16.0)).text_center().text_color(move || theme().card_foreground))
-                .child(view().items_center().child(ui::pill_button("Sao chép khóa", false, move || {
+                .child(view().items_center().child(ui::pill_button(tr!("Sao chép khóa"), false, move || {
                     drop(set_clipboard_text(secret.clone()));
                     copied.set(true);
                 })))
-                .child(when(copied, || ui::hint("Đã sao chép.").text_center()))
-                .child(ui::hint("Ứng dụng xác thực ở điện thoại khác thì quét mã này:"))
-                .child(view().items_center().child(scannable(&uri, "Mã QR cho ứng dụng xác thực"))),
+                .child(when(copied, || ui::hint(tr!("Đã sao chép.")).text_center()))
+                .child(ui::hint(tr!("Ứng dụng xác thực ở điện thoại khác thì quét mã này:")))
+                .child(view().items_center().child(scannable(&uri, tr!("Mã QR cho ứng dụng xác thực")))),
         )
         .child(
-            part("2. Nhập mã 6 số ứng dụng đó hiện")
+            part(tr!("2. Nhập mã 6 số ứng dụng đó hiện"))
                 .child(
-                    ui::field("Mã 6 số", code)
+                    ui::field(tr!("Mã 6 số"), code)
                         .keyboard_type(KeyboardType::Number)
                         .auto_correct(false)
                         .max_length(factors::CODE as u32),
                 )
                 .child(ui::error_line(error))
                 .child(ui::primary_button(
-                    "Xác nhận",
+                    tr!("Xác nhận"),
                     move || !busy.get() && code.with(|text| text.trim().len() == factors::CODE),
                     confirm,
                 ))
-                .child(view().items_center().child(ui::text_button("Hủy", move || {
+                .child(view().items_center().child(ui::text_button(tr!("Hủy"), move || {
                     error.set(None);
                     adding.set(None);
                 }))),
@@ -164,7 +165,7 @@ fn on(page: Page) -> View {
     let turn_off = move || {
         dismiss_keyboard();
         page.attempt(async move {
-            if ui::confirm("Tắt xác minh hai bước? Biết mật khẩu là đủ để vào tài khoản của bạn.", "Tắt").await {
+            if ui::confirm(tr!("Tắt xác minh hai bước? Biết mật khẩu là đủ để vào tài khoản của bạn."), language::either("Tắt", "Turn off")).await {
                 let factor = proof.account.with_untracked(|account| account.as_ref().and_then(|account| account.factor.clone()));
                 let token = proof.token().await?;
                 if let Some(factor) = factor {
@@ -182,7 +183,7 @@ fn on(page: Page) -> View {
         .child(when(move || recovery.with(Option::is_some), move || {
             let made = recovery.get_untracked().unwrap_or_default();
             let copied = signal(false);
-            part("Mã khôi phục của bạn")
+            part(tr!("Mã khôi phục của bạn"))
                 .child(
                     text(factors::in_groups(&made, 4))
                         .text_size(px(20.0))
@@ -191,22 +192,22 @@ fn on(page: Page) -> View {
                         .text_color(move || theme().card_foreground),
                 )
                 .child(ui::hint(
-                    "Ghi lại và cất ở nơi an toàn, ngoài điện thoại này. Mã chỉ hiện một lần. Mất ứng dụng xác thực mà không có mã này thì không vào được tài khoản.",
+                    tr!("Ghi lại và cất ở nơi an toàn, ngoài điện thoại này. Mã chỉ hiện một lần. Mất ứng dụng xác thực mà không có mã này thì không vào được tài khoản."),
                 ))
-                .child(view().items_center().child(ui::pill_button("Sao chép mã", false, move || {
+                .child(view().items_center().child(ui::pill_button(tr!("Sao chép mã"), false, move || {
                     drop(set_clipboard_text(made.clone()));
                     copied.set(true);
                 })))
-                .child(when(copied, || ui::hint("Đã sao chép.").text_center()))
+                .child(when(copied, || ui::hint(tr!("Đã sao chép.")).text_center()))
         }))
-        .child(part("Đang bật").child(ui::hint(
-            "Đăng nhập cần thêm mã từ ứng dụng xác thực. Muốn đổi mã khôi phục hoặc tắt thì xác nhận đó là bạn.",
+        .child(part(tr!("Đang bật")).child(ui::hint(
+            tr!("Đăng nhập cần thêm mã từ ứng dụng xác thực. Muốn đổi mã khôi phục hoặc tắt thì xác nhận đó là bạn."),
         )))
-        .child(proof.fields("Bạn đăng nhập bằng Google và chưa có mật khẩu. Xác nhận trước khi đổi."))
+        .child(proof.fields(tr!("Bạn đăng nhập bằng Google và chưa có mật khẩu. Xác nhận trước khi đổi.")))
         .child(
             view()
                 .gap_3()
-                .child(ui::primary_button("Tạo mã khôi phục mới", ready, renew))
-                .child(ui::danger_button("Tắt xác minh hai bước", ready, turn_off)),
+                .child(ui::primary_button(tr!("Tạo mã khôi phục mới"), ready, renew))
+                .child(ui::danger_button(tr!("Tắt xác minh hai bước"), ready, turn_off)),
         )
 }

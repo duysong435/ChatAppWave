@@ -210,7 +210,7 @@ fn enter(id: &str) {
                 }
             }
             Err(ApiError::Refused { code, .. }) if code == "CW005" && !call.mine => {
-                over(&call.id, "Cuộc gọi đã kết thúc.");
+                over(&call.id, tr!("Cuộc gọi đã kết thúc."));
             }
             Err(error) => over(&call.id, error.message()),
         }

@@ -35,10 +35,10 @@ pub(crate) enum Setting {
 impl Setting {
     pub(crate) fn label(self) -> &'static str {
         match self {
-            Self::Off => "Đang tắt trong cài đặt máy",
-            Self::All => "Mọi cuộc trò chuyện có tin mới",
-            Self::Chosen => "Cuộc trò chuyện bạn chọn",
-            Self::Unknown => "Chọn trong cài đặt máy",
+            Self::Off => tr!("Đang tắt trong cài đặt máy"),
+            Self::All => tr!("Mọi cuộc trò chuyện có tin mới"),
+            Self::Chosen => tr!("Cuộc trò chuyện bạn chọn"),
+            Self::Unknown => tr!("Chọn trong cài đặt máy"),
         }
     }
 }

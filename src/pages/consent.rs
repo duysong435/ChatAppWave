@@ -22,14 +22,14 @@ pub(super) fn consent(agreed: Signal<bool>, error: Signal<Option<&'static str>>)
         .child(
             view()
                 .role(AccessibilityRole::Checkbox)
-                .label(AGREE)
+                .label(tr!(AGREE))
                 .accessibility_state(move || AccessibilityState {
                     checked: Some(if agreed.get() { Checked::True } else { Checked::False }),
                     ..AccessibilityState::default()
                 })
                 .on_press(move || {
                     agreed.update(|agreed| *agreed = !*agreed);
-                    if error.get_untracked() == Some(MISSING) {
+                    if error.get_untracked() == Some(tr!(MISSING)) {
                         error.set(None);
                     }
                 })
@@ -41,19 +41,19 @@ pub(super) fn consent(agreed: Signal<bool>, error: Signal<Option<&'static str>>)
                     ui::changing_icon(move || if agreed.get() { icons::CHECK_CIRCLE_FILL } else { icons::CIRCLE }, 26.0)
                         .text_color(move || if agreed.get() { theme().primary } else { theme().muted_foreground }),
                 )
-                .child(text(AGREE).flex_1().text_sm().text_color(move || theme().foreground)),
+                .child(text(tr!(AGREE)).flex_1().text_sm().text_color(move || theme().foreground)),
         )
         .child(policy_link(error))
 }
 
 pub(super) fn policy_link(error: Signal<Option<&'static str>>) -> impl IntoElement {
-    view().items_center().child(ui::text_button("Chính sách quyền riêng tư", move || open_policy(error)))
+    view().items_center().child(ui::text_button(tr!("Chính sách quyền riêng tư"), move || open_policy(error)))
 }
 
 pub(super) fn open_policy(error: Signal<Option<&'static str>>) {
     spawn(async move {
         if !open_url(POLICY).await {
-            let _ = error.try_set(Some("Không mở được trình duyệt."));
+            let _ = error.try_set(Some(tr!("Không mở được trình duyệt.")));
         }
     });
 }

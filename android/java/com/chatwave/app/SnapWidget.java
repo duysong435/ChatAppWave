@@ -119,6 +119,11 @@ public final class SnapWidget extends AppWidgetProvider {
         draw(context);
     }
 
+    /** In another language. */
+    static void again(Context context) {
+        draw(context);
+    }
+
     private static synchronized void draw(Context context) {
         if (kept(context).contains(ID)) {
             long left = left(kept(context).getLong(AT, 0));
@@ -143,8 +148,10 @@ public final class SnapWidget extends AppWidgetProvider {
             String name = kept.getString(NAME, "");
             String body = kept.getString(BODY, "");
             views.setImageViewBitmap(image, dressed(picture, name, body));
-            views.setContentDescription(image, "Ảnh của " + name + (body.isEmpty() ? "" : ": " + body));
+            views.setContentDescription(image, Language.say(context, "Ảnh của ", "Picture by ") + name + (body.isEmpty() ? "" : ": " + body));
         }
+        // The layout has it in the language of the phone.
+        views.setTextViewText(empty, Language.say(context, "Ảnh bạn bè gửi sẽ hiện ở đây", "Pictures your friends send show here"));
         views.setViewVisibility(image, picture != null ? View.VISIBLE : View.GONE);
         views.setViewVisibility(empty, picture != null ? View.GONE : View.VISIBLE);
         // Behind the picture nothing is to show, whatever shape the launcher gives the widget.

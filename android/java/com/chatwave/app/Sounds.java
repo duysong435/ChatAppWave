@@ -89,7 +89,7 @@ public final class Sounds {
         } else {
             try {
                 Uri sound = address == null ? sound(context, kind, name) : Uri.parse(address);
-                make(context, kind, name, title(kind, label), sound);
+                make(context, kind, name, title(context, kind, label), sound);
             } catch (RuntimeException e) {
                 Log.w("Wave", "not for a channel: " + address, e);
                 return false;
@@ -118,6 +118,17 @@ public final class Sounds {
         edit.apply();
         tidy(context, MESSAGES);
         tidy(context, CALLS);
+    }
+
+    /** In another language. Those that are not there yet come with the first notification. */
+    static synchronized void rename(Context context) {
+        for (String kind : new String[] {MESSAGES, CALLS}) {
+            for (NotificationChannel channel : manager(context).getNotificationChannels()) {
+                if (!channel.getId().startsWith(kind + "_")) continue;
+                tidy(context, kind);
+                break;
+            }
+        }
     }
 
     /** The channel for messages or calls of a conversation; made if it is not there. */
@@ -153,9 +164,9 @@ public final class Sounds {
             if (slot.startsWith(ADDRESS) || slot.startsWith(LABEL)) continue;
             String name = String.valueOf(entry.getValue());
             everywhere.add(name);
-            if (slot.startsWith(kind + "/")) used.put(name, title(kind, kept.getString(LABEL + name, null)));
+            if (slot.startsWith(kind + "/")) used.put(name, title(context, kind, kept.getString(LABEL + name, null)));
         }
-        used.put(all, title(kind, null));
+        used.put(all, title(context, kind, null));
         for (Map.Entry<String, String> one : used.entrySet()) {
             String name = one.getKey();
             try {
@@ -223,8 +234,10 @@ public final class Sounds {
     }
 
     /** What the system's settings call a channel; without a label: the one of all conversations. */
-    private static String title(String kind, String label) {
-        String title = kind.equals(CALLS) ? "Cuộc gọi đến" : "Tin nhắn";
+    private static String title(Context context, String kind, String label) {
+        String title = kind.equals(CALLS)
+                ? Language.say(context, "Cuộc gọi đến", "Incoming calls")
+                : Language.say(context, "Tin nhắn", "Messages");
         return label == null ? title : title + " · " + label;
     }
 
@@ -287,11 +300,13 @@ public final class Sounds {
     }
 
     /** The system's page of ringtones; {@code address}: the one chosen now. */
-    public static Intent picker(String kind, String address) {
+    public static Intent picker(Context context, String kind, String address) {
         boolean calls = kind.equals(CALLS);
         return new Intent(RingtoneManager.ACTION_RINGTONE_PICKER)
                 .putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, calls ? RingtoneManager.TYPE_RINGTONE : RingtoneManager.TYPE_NOTIFICATION)
-                .putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, calls ? "Chuông cuộc gọi" : "Âm báo tin nhắn")
+                .putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, calls
+                        ? Language.say(context, "Chuông cuộc gọi", "Ringtone for calls")
+                        : Language.say(context, "Âm báo tin nhắn", "Sound for messages"))
                 .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, false)
                 .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
                 .putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, address == null ? null : Uri.parse(address));
@@ -303,7 +318,7 @@ public final class Sounds {
         if (sound == null) return null;
         Ringtone ringtone = RingtoneManager.getRingtone(context, sound);
         String title = ringtone == null ? null : ringtone.getTitle(context);
-        return new String[] {sound.toString(), title == null ? "Nhạc chuông của máy" : title};
+        return new String[] {sound.toString(), title == null ? Language.say(context, "Nhạc chuông của máy", "Phone's ringtone") : title};
     }
 
     /** How long a file plays, in milliseconds; 0 if it does not. */

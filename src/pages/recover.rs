@@ -30,7 +30,7 @@ pub(super) fn recover(login: Signal<String>, open: Signal<bool>) -> impl IntoEle
 
     let send = move || {
         let Some(to) = Login::parse(&login.get_untracked()) else {
-            error.set(Some(NO_LOGIN));
+            error.set(Some(tr!(NO_LOGIN)));
             return;
         };
         dismiss_keyboard();
@@ -49,9 +49,9 @@ pub(super) fn recover(login: Signal<String>, open: Signal<bool>) -> impl IntoEle
         let digits = code.get_untracked().trim().to_owned();
         let new = password.get_untracked();
         let problem = if digits.is_empty() {
-            Some("Nhập mã đã nhận.")
+            Some(tr!("Nhập mã đã nhận."))
         } else if new.chars().count() < MIN_PASSWORD {
-            Some("Mật khẩu cần ít nhất 8 ký tự.")
+            Some(tr!("Mật khẩu cần ít nhất 8 ký tự."))
         } else {
             None
         };
@@ -89,7 +89,7 @@ pub(super) fn recover(login: Signal<String>, open: Signal<bool>) -> impl IntoEle
     };
 
     let form = move || frame(
-        "Đặt lại mật khẩu",
+        tr!("Đặt lại mật khẩu"),
         view()
             .gap_4()
             .child(
@@ -98,20 +98,20 @@ pub(super) fn recover(login: Signal<String>, open: Signal<bool>) -> impl IntoEle
             .child(when(sent, move || {
                 view()
                     .gap_4()
-                    .child(ui::hint("Nếu email hoặc số này có tài khoản, mã đã được gửi tới đó."))
+                    .child(ui::hint(tr!("Nếu email hoặc số này có tài khoản, mã đã được gửi tới đó.")))
                     .child(
-                        ui::field("Mã đã nhận", code)
+                        ui::field(tr!("Mã đã nhận"), code)
                             .keyboard_type(KeyboardType::Number)
                             .auto_correct(false),
                     )
-                    .child(ui::field("Mật khẩu mới", password).masked(true))
+                    .child(ui::field(tr!("Mật khẩu mới"), password).masked(true))
             }))
             .child(ui::error_line(error))
             .child(ui::primary_button(
                 move || match (busy.get(), sent.get()) {
-                    (true, _) => "Đang xử lý…",
-                    (_, true) => "Đổi mật khẩu",
-                    _ => "Gửi mã",
+                    (true, _) => tr!("Đang xử lý…"),
+                    (_, true) => tr!("Đổi mật khẩu"),
+                    _ => tr!("Gửi mã"),
                 },
                 move || !busy.get(),
                 move || if sent.get_untracked() { change() } else { send() },
@@ -120,12 +120,12 @@ pub(super) fn recover(login: Signal<String>, open: Signal<bool>) -> impl IntoEle
                 view()
                     .items_center()
                     .child(when(sent, move || {
-                        ui::text_button("Sửa lại hoặc gửi lại mã", move || {
+                        ui::text_button(tr!("Sửa lại hoặc gửi lại mã"), move || {
                             error.set(None);
                             sent.set(false);
                         })
                     }))
-                    .child(ui::text_button("Quay lại đăng nhập", move || open.set(false))),
+                    .child(ui::text_button(tr!("Quay lại đăng nhập"), move || open.set(false))),
             ),
     );
     when(move || waiting.with(Option::is_some), move || enter_code(waiting, with_code)).otherwise(form)

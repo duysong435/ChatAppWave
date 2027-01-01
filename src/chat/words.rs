@@ -1,8 +1,9 @@
 //! What the text of a message holds: names of people, links, words in another
 //! style, or only emoji.
 
-/// Names everybody in a group.
-pub(crate) const EVERYONE: &str = "Tất cả";
+/// Names everybody in a group, in the languages of the app: who reads it may have
+/// another than who wrote it.
+pub(crate) const EVERYONE: [&str; 2] = ["Tất cả", "Everyone"];
 /// Longer than this after an "@", it is not a name being written.
 const NAME: usize = 30;
 
@@ -248,7 +249,7 @@ mod tests {
     use super::*;
 
     fn names() -> Vec<String> {
-        vec!["Lan".to_owned(), "Lan Anh".to_owned(), EVERYONE.to_owned()]
+        vec!["Lan".to_owned(), "Lan Anh".to_owned(), EVERYONE[0].to_owned()]
     }
 
     #[test]

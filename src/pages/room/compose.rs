@@ -148,7 +148,7 @@ fn write_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
         .child(when(
             move || editing.with(Option::is_none),
             move || {
-                round_button(icons::PLUS, "Gửi ảnh, video hoặc file", look, move || {
+                round_button(icons::PLUS, tr!("Gửi ảnh, video hoặc file"), look, move || {
                     emoji.set(false);
                     tray.toggle();
                 })
@@ -158,7 +158,7 @@ fn write_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
             view()
                 .flex_1()
                 .child(
-                    ui::bar_field("Nhắn tin", draft)
+                    ui::bar_field(tr!("Nhắn tin"), draft)
                         .max_length(MAX_LENGTH)
                         .max_h(px(132.0))
                         // The keyboard takes the place of the panel.
@@ -178,7 +178,7 @@ fn write_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
                                 tray.open.set(false);
                                 emoji.update(|shown| *shown = !*shown);
                             })
-                            .accessibility_label("Biểu cảm")
+                            .accessibility_label(tr!("Biểu cảm"))
                             .absolute()
                             .right(px(2.0))
                             .bottom(px(1.0))
@@ -193,7 +193,7 @@ fn write_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
         .child(
             when(
                 move || recorder::AVAILABLE && !written.get() && !tray.any() && editing.with(Option::is_none),
-                move || ui::wave_button(icons::MICROPHONE, "Ghi tin thoại", look, || true, move || {
+                move || ui::wave_button(icons::MICROPHONE, tr!("Ghi tin thoại"), look, || true, move || {
                     spawn(record(state));
                 }),
             )
@@ -211,7 +211,7 @@ fn write_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
         .child(when(move || editing.with(Option::is_none), move || tray::waiting(tray)))
         .child(when(move || selected.with(Option::is_some) && written.get(), move || styles(draft, selected)))
         .child(when(move || wait.get() > 0, move || {
-            let left = move || format!("Chế độ chậm: gửi được sau {}", ui::clock(f64::from(wait.get())));
+            let left = move || tr!("Chế độ chậm: gửi được sau {0}", ui::clock(f64::from(wait.get())));
             view().items_center().pt_2().child(ui::hint(left))
         }))
         // The panel under it is what keeps off the edge of the screen then.
@@ -274,8 +274,8 @@ fn send_written(conversation: &str, state: Composer, silent: bool) {
 
 /// Offers to send what is chosen and written without a notification for the others.
 async fn send_quietly(conversation: SharedString, state: Composer) {
-    let menu = alert_dialog().title("Gửi tin này").action_sheet().action("quietly", "Gửi không thông báo");
-    let Ok(answer) = menu.cancel("cancel", "Hủy").show().await else {
+    let menu = alert_dialog().title(tr!("Gửi tin này")).action_sheet().action("quietly", tr!("Gửi không thông báo"));
+    let Ok(answer) = menu.cancel("cancel", tr!("Hủy")).show().await else {
         return;
     };
     if answer.action.as_deref() == Some("quietly") {
@@ -302,11 +302,11 @@ fn styles(draft: Signal<String>, selected: Signal<Option<Selection>>) -> impl In
         .flex_row()
         .justify_around()
         .px_2()
-        .child(choice(icons::TEXT_B, "Đậm", words::BOLD))
-        .child(choice(icons::TEXT_ITALIC, "Nghiêng", words::ITALIC))
-        .child(choice(icons::TEXT_STRIKETHROUGH, "Gạch ngang", words::STRIKE))
-        .child(choice(icons::CODE, "Chữ đều", words::MONO))
-        .child(choice(icons::EYE_SLASH, "Che", words::SECRET))
+        .child(choice(icons::TEXT_B, tr!("Đậm"), words::BOLD))
+        .child(choice(icons::TEXT_ITALIC, tr!("Nghiêng"), words::ITALIC))
+        .child(choice(icons::TEXT_STRIKETHROUGH, tr!("Gạch ngang"), words::STRIKE))
+        .child(choice(icons::CODE, tr!("Chữ đều"), words::MONO))
+        .child(choice(icons::EYE_SLASH, tr!("Che"), words::SECRET))
 }
 
 fn round_button(
@@ -368,9 +368,9 @@ pub(super) async fn attach(conversation: SharedString, Composer { reply, error, 
     let _ = reply.try_set(None);
     if !all {
         let _ = error.try_set(Some(if what == What::Videos && media::MAX_VIDEO_BYTES > media::MAX_BYTES {
-            "Có video không gửi được: rỗng, hoặc lớn hơn 100 MB."
+            tr!("Có video không gửi được: rỗng, hoặc lớn hơn 100 MB.")
         } else {
-            "Có file không gửi được: rỗng, hoặc lớn hơn 25 MB."
+            tr!("Có file không gửi được: rỗng, hoặc lớn hơn 25 MB.")
         }));
     }
     // The last: this ends with the tray it was asked from.
@@ -381,7 +381,7 @@ async fn record(Composer { recording, error, .. }: Composer) {
     permit::asking(Need::Microphone);
     if !recorder::allowed().await {
         permit::refused(Need::Microphone);
-        let _ = error.try_set(Some("Cần quyền micro. Bật trong Cài đặt của máy."));
+        let _ = error.try_set(Some(tr!("Cần quyền micro. Bật trong Cài đặt của máy.")));
         return;
     }
     let id = uuid::Uuid::new_v4().to_string();
@@ -389,7 +389,7 @@ async fn record(Composer { recording, error, .. }: Composer) {
     let _ = if started {
         recording.try_set(Some(id))
     } else {
-        error.try_set(Some("Không ghi âm được. Có thể ứng dụng khác đang dùng micro."))
+        error.try_set(Some(tr!("Không ghi âm được. Có thể ứng dụng khác đang dùng micro.")))
     };
 }
 
@@ -441,12 +441,12 @@ fn record_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
         }
         let seconds = elapsed.get_untracked();
         if seconds < 1.0 {
-            error.set(Some("Tin thoại quá ngắn."));
+            error.set(Some(tr!("Tin thoại quá ngắn.")));
         } else if chat::send_voice(&conversation, &id, seconds, reply.get_untracked()) {
             sent.set(true);
             reply.set(None);
         } else {
-            error.set(Some("Không ghi âm được."));
+            error.set(Some(tr!("Không ghi âm được.")));
         }
         recording.set(None);
     };
@@ -469,6 +469,6 @@ fn record_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
                         .text_color(move || theme().destructive),
                 ),
         )
-        .child(ui::text_button("Hủy", move || recording.set(None)))
+        .child(ui::text_button(tr!("Hủy"), move || recording.set(None)))
         .child(ui::send_button(state.look, || true, send)))
 }

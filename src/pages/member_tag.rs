@@ -21,11 +21,11 @@ pub(crate) fn member_tag(group: String, user: String) -> NavPage {
             Ok(())
         });
     };
-    ui::titled_page("Nhãn thành viên").child(ui::scroll_body(
+    ui::titled_page(tr!("Nhãn thành viên")).child(ui::scroll_body(
         view()
-            .child(ui::hint(format!("Hiện cạnh tên của {name}, cả nhóm đều thấy. Để trống để bỏ nhãn.")))
-            .child(ui::field("Ví dụ: Kế toán", tag).max_length(MAX_LENGTH))
+            .child(ui::hint(tr!("Hiện cạnh tên của {name}, cả nhóm đều thấy. Để trống để bỏ nhãn.", name)))
+            .child(ui::field(tr!("Ví dụ: Kế toán"), tag).max_length(MAX_LENGTH))
             .child(ui::error_line(error))
-            .child(ui::primary_button("Lưu", move || !busy.get() && tag.with(|tag| tag.trim() != old), save)),
+            .child(ui::primary_button(tr!("Lưu"), move || !busy.get() && tag.with(|tag| tag.trim() != old), save)),
     ))
 }

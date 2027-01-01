@@ -17,9 +17,9 @@ use crate::{
 pub(crate) fn search(conversation: String) -> NavPage {
     let query = signal(String::new());
     let of = conversation.clone();
-    ui::titled_page("Tìm tin nhắn").child(ui::scroll_body(
+    ui::titled_page(tr!("Tìm tin nhắn")).child(ui::scroll_body(
         view()
-            .child(ui::field("Nội dung tin nhắn", query).max_length(100_u32).auto_correct(false))
+            .child(ui::field(tr!("Nội dung tin nhắn"), query).max_length(100_u32).auto_correct(false))
             .child(when(move || query.with(|query| query.trim().is_empty()), move || days(of.clone())))
             .child(messages(query, Some(conversation))),
     ))
@@ -47,7 +47,7 @@ fn days(conversation: String) -> impl IntoElement {
                     chat::show(Some(Jump { conversation: conversation.clone(), id, seq }));
                     nav::open_room(&conversation);
                 }
-                None => drop(error.try_set(Some("Không có tin nhắn nào từ ngày này."))),
+                None => drop(error.try_set(Some(tr!("Không có tin nhắn nào từ ngày này.")))),
             }
             Ok(())
         });
@@ -59,14 +59,14 @@ fn days(conversation: String) -> impl IntoElement {
                 .flex_row()
                 .items_center()
                 .child(
-                    text(move || month.get().format("Tháng %-m, %Y").to_string())
+                    text(move || month.get().format(tr!("Tháng %-m, %Y")).to_string())
                         .flex_1()
                         .text_size(px(16.0))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(move || theme().foreground),
                 )
-                .child(turn(icons::CARET_LEFT, "Tháng trước", |month| month.checked_sub_months(Months::new(1))))
-                .child(turn(icons::CARET_RIGHT, "Tháng sau", |month| month.checked_add_months(Months::new(1)))),
+                .child(turn(icons::CARET_LEFT, tr!("Tháng trước"), |month| month.checked_sub_months(Months::new(1))))
+                .child(turn(icons::CARET_RIGHT, tr!("Tháng sau"), |month| month.checked_add_months(Months::new(1)))),
         )
         .child(view().flex_row().children(["T2", "T3", "T4", "T5", "T6", "T7", "CN"].map(|day| {
             view().w(percentage(1.0 / 7.0)).items_center().child(ui::hint(day))
@@ -95,7 +95,7 @@ fn day_button(day: NaiveDate, today: NaiveDate, go: impl Fn(NaiveDate) + 'static
     let to_come = day > today;
     button()
         .disabled(to_come)
-        .accessibility_label(day.format("Đến ngày %-d/%-m/%Y").to_string())
+        .accessibility_label(day.format(tr!("Đến ngày %-d/%-m/%Y")).to_string())
         .on_press(move || go(day))
         .flex_1()
         .items_center()
@@ -144,7 +144,7 @@ pub(super) fn messages(query: Signal<String>, conversation: Option<String>) -> i
         .child(ui::error_line(error))
         .child(when(
             move || found.with(|f| f.as_ref().is_some_and(Vec::is_empty)),
-            || ui::hint("Không tìm thấy tin nhắn nào."),
+            || ui::hint(tr!("Không tìm thấy tin nhắn nào.")),
         ))
         .child(each(
             move || {
@@ -160,7 +160,7 @@ pub(super) fn messages(query: Signal<String>, conversation: Option<String>) -> i
 
 pub(super) fn result(hit: Hit, everywhere: bool) -> impl IntoElement {
     let nickname = untracked(|| people::nickname(&hit.sender_id));
-    let sender = if hit.sender_id == session::user_id() { "Bạn" } else { nickname.as_ref().unwrap_or(&hit.sender_name) };
+    let sender = if hit.sender_id == session::user_id() { tr!("Bạn") } else { nickname.as_ref().unwrap_or(&hit.sender_name) };
     let place = everywhere
         .then(|| untracked(|| chat::conversation(&hit.conversation_id)))
         .flatten()

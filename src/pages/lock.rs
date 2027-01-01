@@ -65,9 +65,9 @@ pub(crate) fn lock_screen() -> impl IntoElement {
                 .gap_4()
                 .bg(move || theme().background)
                 .child(ui::icon(icons::LOCK_FILL, 36.0).text_color(move || theme().primary))
-                .child(pad("Nhập mã PIN", pin, note, busy, entered))
-                .child(when(lock::by_device, move || ui::text_button("Dùng vân tay hoặc khóa máy", ask)))
-                .child(ui::text_button("Quên mã PIN?", forgotten)),
+                .child(pad(tr!("Nhập mã PIN"), pin, note, busy, entered))
+                .child(when(lock::by_device, move || ui::text_button(tr!("Dùng vân tay hoặc khóa máy"), ask)))
+                .child(ui::text_button(tr!("Quên mã PIN?"), forgotten)),
         )
     })
 }
@@ -75,11 +75,11 @@ pub(crate) fn lock_screen() -> impl IntoElement {
 fn forgotten() {
     spawn(async {
         let title = if untracked(secret::has_keys) {
-            "Quên mã PIN? Bạn sẽ bị đăng xuất và phải đăng nhập lại bằng mật khẩu. Tin chưa gửi được sẽ mất, và trò chuyện bí mật chỉ mở lại được bằng mã khôi phục."
+            tr!("Quên mã PIN? Bạn sẽ bị đăng xuất và phải đăng nhập lại bằng mật khẩu. Tin chưa gửi được sẽ mất, và trò chuyện bí mật chỉ mở lại được bằng mã khôi phục.")
         } else {
-            "Quên mã PIN? Bạn sẽ bị đăng xuất và phải đăng nhập lại bằng mật khẩu. Tin chưa gửi được sẽ mất."
+            tr!("Quên mã PIN? Bạn sẽ bị đăng xuất và phải đăng nhập lại bằng mật khẩu. Tin chưa gửi được sẽ mất.")
         };
-        if ui::confirm(title, "Đăng xuất").await {
+        if ui::confirm(title, tr!("Đăng xuất")).await {
             session::end();
         }
     });
@@ -123,7 +123,7 @@ pub(super) fn pad(
             view()
                 .flex_row()
                 .gap_3()
-                .label(move || SharedString::from(format!("Đã nhập {} trên {} số", pin.with(String::len), lock::LENGTH)))
+                .label(move || SharedString::from(tr!("Đã nhập {0} trên {1} số", pin.with(String::len), lock::LENGTH)))
                 .children(dots.collect::<Vec<_>>()),
         )
         .child(
@@ -139,7 +139,7 @@ pub(super) fn pad(
         .child(row(vec![
             view().size(px(72.0)).into_element(),
             digit('0'),
-            key("Xóa".to_owned(), move || {
+            key(tr!("Xóa").to_owned(), move || {
                 if !busy.get_untracked() {
                     pin.update(|pin| {
                         pin.pop();
@@ -176,7 +176,7 @@ enum Step {
 
 pub(crate) fn lock_settings() -> NavPage {
     let step = signal(Step::Settings);
-    ui::titled_page("Khóa ứng dụng").child(ui::grouped_body(
+    ui::titled_page(tr!("Khóa ứng dụng")).child(ui::grouped_body(
         view().child(dynamic(move || match step.get() {
             Step::Settings => settings(step).into_element(),
             asked => asking(asked, step).into_element(),
@@ -187,38 +187,38 @@ pub(crate) fn lock_settings() -> NavPage {
 fn settings(step: Signal<Step>) -> impl IntoElement {
     view()
         .gap_3()
-        .child(ui::card().px_4().py_1().child(ui::switch_row("Khóa bằng mã PIN", lock::on, move |on| {
+        .child(ui::card().px_4().py_1().child(ui::switch_row(tr!("Khóa bằng mã PIN"), lock::on, move |on| {
             step.set(if on { Step::New } else { Step::Current(false) });
         })))
         .child(when(lock::on, move || {
             view()
                 .gap_3()
-                .child(ui::section("Khóa sau khi rời ứng dụng"))
+                .child(ui::section(tr!("Khóa sau khi rời ứng dụng")))
                 .child(ui::card().p_4().flex_row().flex_wrap().gap_2().children(
                     lock::AFTER
                         .iter()
                         .map(|&(seconds, label)| {
-                            ui::chip(label, move || lock::after() == seconds, move || lock::set_after(seconds)).into_element()
+                            ui::chip(tr!(label), move || lock::after() == seconds, move || lock::set_after(seconds)).into_element()
                         })
                         .collect::<Vec<_>>(),
                 ))
                 .child(lock::device_can().then(|| {
                     ui::card().px_4().py_1().child(ui::switch_row(
-                        "Mở bằng vân tay hoặc khóa máy",
+                        tr!("Mở bằng vân tay hoặc khóa máy"),
                         lock::by_device,
                         lock::set_by_device,
                     ))
                 }))
-                .child(ui::text_button("Đổi mã PIN", move || step.set(Step::Current(true))))
+                .child(ui::text_button(tr!("Đổi mã PIN"), move || step.set(Step::Current(true))))
         }))
-        .child(when(lock::on, || ui::hint("Quên mã PIN thì phải đăng nhập lại.")))
+        .child(when(lock::on, || ui::hint(tr!("Quên mã PIN thì phải đăng nhập lại."))))
         .child(push::available().then(|| {
             view()
                 .gap_2()
-                .child(ui::section("Khi ứng dụng đang đóng hoặc khóa"))
-                .child(ui::card().px_4().py_1().child(ui::switch_row("Ẩn nội dung thông báo", push::hides, push::set_hides)))
+                .child(ui::section(tr!("Khi ứng dụng đang đóng hoặc khóa")))
+                .child(ui::card().px_4().py_1().child(ui::switch_row(tr!("Ẩn nội dung thông báo"), push::hides, push::set_hides)))
                 .child(ui::hint(
-                    "Thông báo chỉ ghi \"Bạn có tin nhắn mới\", không ghi ai gửi và gửi gì. Cuộc gọi đến vẫn hiện tên người gọi.",
+                    tr!("Thông báo chỉ ghi \"Bạn có tin nhắn mới\", không ghi ai gửi và gửi gì. Cuộc gọi đến vẫn hiện tên người gọi."),
                 ))
         }))
 }
@@ -226,9 +226,9 @@ fn settings(step: Signal<Step>) -> impl IntoElement {
 fn asking(asked: Step, step: Signal<Step>) -> impl IntoElement {
     let (pin, note, busy) = (signal(String::new()), signal(String::new()), signal(false));
     let title = match asked {
-        Step::Current(_) => "Nhập mã PIN hiện tại",
-        Step::Again(_) => "Nhập lại mã PIN mới",
-        _ => "Nhập mã PIN mới",
+        Step::Current(_) => tr!("Nhập mã PIN hiện tại"),
+        Step::Again(_) => tr!("Nhập lại mã PIN mới"),
+        _ => tr!("Nhập mã PIN mới"),
     };
     let entered = move |entered: String| {
         let asked = asked.clone();
@@ -243,9 +243,9 @@ fn asking(asked: Step, step: Signal<Step>) -> impl IntoElement {
                     }
                     Err(refused) => Err(refused.message()),
                 },
-                Step::Again(first) if first != entered => Err("Hai lần nhập không giống nhau.".to_owned()),
+                Step::Again(first) if first != entered => Err(tr!("Hai lần nhập không giống nhau.").to_owned()),
                 Step::Again(_) if lock::set_pin(entered.clone()).await => Ok(Step::Settings),
-                Step::Again(_) => Err("Không lưu được. Thử lại sau.".to_owned()),
+                Step::Again(_) => Err(tr!("Không lưu được. Thử lại sau.").to_owned()),
                 _ => Ok(Step::Again(entered)),
             };
             let _ = busy.try_set(false);
@@ -261,5 +261,5 @@ fn asking(asked: Step, step: Signal<Step>) -> impl IntoElement {
         .gap_4()
         .py_4()
         .child(ui::card().w_full().items_center().py_6().child(pad(title, pin, note, busy, entered)))
-        .child(ui::text_button("Hủy", move || step.set(Step::Settings)))
+        .child(ui::text_button(tr!("Hủy"), move || step.set(Step::Settings)))
 }

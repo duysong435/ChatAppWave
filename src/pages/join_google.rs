@@ -27,7 +27,7 @@ pub(super) fn join_google(joining: Signal<Option<Session>>) -> impl IntoElement 
                 // Last: it takes this page away, with its signals.
                 session::begin(session);
             } else {
-                let _ = error.try_set(Some("Mật khẩu không đúng."));
+                let _ = error.try_set(Some(tr!("Mật khẩu không đúng.")));
             }
             Ok(())
         });
@@ -38,8 +38,8 @@ pub(super) fn join_google(joining: Signal<Option<Session>>) -> impl IntoElement 
         };
         dismiss_keyboard();
         ui::attempt(busy, error, async move {
-            let question = "Tiếp tục bằng Google? Mật khẩu cũ và số điện thoại đăng nhập bị xóa, mọi thiết bị khác bị đăng xuất. Tin nhắn và bạn bè vẫn còn.";
-            if ui::confirm(question, "Tiếp tục").await {
+            let question = tr!("Tiếp tục bằng Google? Mật khẩu cũ và số điện thoại đăng nhập bị xóa, mọi thiết bị khác bị đăng xuất. Tin nhắn và bạn bè vẫn còn.");
+            if ui::confirm(question, tr!("Tiếp tục")).await {
                 api::settle_google(&session.access_token, None).await?;
                 session::begin(session);
             }
@@ -54,20 +54,20 @@ pub(super) fn join_google(joining: Signal<Option<Session>>) -> impl IntoElement 
     };
 
     frame(
-        "Email này đã có tài khoản",
+        tr!("Email này đã có tài khoản"),
         view()
             .gap_4()
             .child(ui::hint(
-                "Nhập mật khẩu Wave của tài khoản đó, chỉ lần này. Mật khẩu được giữ nguyên và không thiết bị nào bị đăng xuất.",
+                tr!("Nhập mật khẩu Wave của tài khoản đó, chỉ lần này. Mật khẩu được giữ nguyên và không thiết bị nào bị đăng xuất."),
             ))
-            .child(ui::field("Mật khẩu", password).masked(true).auto_fill(AutoFill::Password))
+            .child(ui::field(tr!("Mật khẩu"), password).masked(true).auto_fill(AutoFill::Password))
             .child(ui::error_line(error))
             .child(ui::primary_button(
-                move || if busy.get() { "Đang xử lý…" } else { "Vào Wave" },
+                move || if busy.get() { tr!("Đang xử lý…") } else { tr!("Vào Wave") },
                 move || !busy.get() && password.with(|text| !text.is_empty()),
                 submit,
             ))
-            .child(view().items_center().child(ui::text_button("Tôi không biết mật khẩu", without)))
-            .child(view().items_center().child(ui::text_button("Quay lại", back))),
+            .child(view().items_center().child(ui::text_button(tr!("Tôi không biết mật khẩu"), without)))
+            .child(view().items_center().child(ui::text_button(tr!("Quay lại"), back))),
     )
 }

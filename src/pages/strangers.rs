@@ -42,10 +42,10 @@ pub(super) fn entry(shown: impl Fn() -> bool + 'static) -> impl IntoElement {
             view().px_3().pt_1().pb_1().child(ui::card().child(ui::setting(
                 icons::CHAT_CIRCLE_DOTS_FILL,
                 ui::tile::TEAL,
-                "Tin nhắn từ người lạ",
+                tr!("Tin nhắn từ người lạ"),
                 move || match waiting.get() {
-                    (people, 0) => format!("{people} người chưa kết bạn"),
-                    (people, unread) => format!("{people} người chưa kết bạn · {unread} tin chưa đọc"),
+                    (people, 0) => tr!("{people} người chưa kết bạn", people),
+                    (people, unread) => tr!("{people} người chưa kết bạn · {unread} tin chưa đọc", people, unread),
                 },
                 || nav::push(Route::Strangers),
             )))
@@ -56,13 +56,13 @@ pub(super) fn entry(shown: impl Fn() -> bool + 'static) -> impl IntoElement {
 pub(crate) fn strangers() -> NavPage {
     let error = signal(None::<&'static str>);
     let ids = computed(|| waiting().into_iter().map(|of| of.id).collect::<Vec<_>>());
-    ui::titled_page("Tin nhắn từ người lạ").child(ui::scroll_body(
+    ui::titled_page(tr!("Tin nhắn từ người lạ")).child(ui::scroll_body(
         view()
             .child(ui::hint(
-                "Người chưa kết bạn nhắn cho bạn thì tin nằm ở đây, không có thông báo. Họ không biết bạn đã xem cho tới khi bạn chấp nhận hoặc trả lời.",
+                tr!("Người chưa kết bạn nhắn cho bạn thì tin nằm ở đây, không có thông báo. Họ không biết bạn đã xem cho tới khi bạn chấp nhận hoặc trả lời."),
             ))
             .child(ui::error_line(error))
-            .child(when(move || ids.with(Vec::is_empty), || ui::hint("Không có tin nhắn nào đang chờ.")))
+            .child(when(move || ids.with(Vec::is_empty), || ui::hint(tr!("Không có tin nhắn nào đang chờ."))))
             // The rows have the margins of the page themselves.
             .child(view().mx(px(-16.0)).child(each(
                 move || ids.get(),
@@ -72,7 +72,7 @@ pub(crate) fn strangers() -> NavPage {
                     row(computed(move || chat::conversation(&id.get())), ends, error)
                 },
             )))
-            .child(ui::text_button("Chọn ai được nhắn tin, gọi cho bạn", || nav::push(Route::Blocked))),
+            .child(ui::text_button(tr!("Chọn ai được nhắn tin, gọi cho bạn"), || nav::push(Route::Blocked))),
     ))
 }
 
@@ -86,7 +86,7 @@ async fn block(of: &Conversation) -> Result<(), ApiError> {
     let Some(peer) = &of.peer_id else {
         return Ok(());
     };
-    if ui::confirm("Chặn người này? Hai bạn sẽ không nhắn tin được.", "Chặn").await {
+    if ui::confirm(tr!("Chặn người này? Hai bạn sẽ không nhắn tin được."), tr!("Chặn")).await {
         people::change(peer, Change::Block).await?;
         nav::close(&Route::Room(of.id.clone()));
     }
@@ -98,10 +98,10 @@ pub(super) async fn answer(of: Conversation) -> Result<(), ApiError> {
     let sheet = alert_dialog()
         .title(of.title.clone())
         .action_sheet()
-        .action("accept", "Chấp nhận")
-        .action("report", "Báo cáo")
-        .destructive("block", "Chặn")
-        .cancel("cancel", "Hủy");
+        .action("accept", tr!("Chấp nhận"))
+        .action("report", tr!("Báo cáo"))
+        .destructive("block", tr!("Chặn"))
+        .cancel("cancel", tr!("Hủy"));
     match sheet.show().await.ok().and_then(|answer| answer.action).as_deref() {
         Some("accept") => accept(&of.id).await,
         Some("report") => match &of.peer_id {
@@ -121,7 +121,7 @@ pub(super) fn answer_bar(conversation: SharedString) -> View {
     view()
         .gap_2()
         .child(
-            ui::hint(move || format!("{} chưa kết bạn với bạn. Chấp nhận để trả lời.", name())).text_center(),
+            ui::hint(move || tr!("{0} chưa kết bạn với bạn. Chấp nhận để trả lời.", name())).text_center(),
         )
         .child(ui::error_line(error))
         .child(
@@ -130,12 +130,12 @@ pub(super) fn answer_bar(conversation: SharedString) -> View {
                 .flex_wrap()
                 .justify_center()
                 .gap_2()
-                .child(ui::pill_button("Chặn", false, move || {
+                .child(ui::pill_button(tr!("Chặn"), false, move || {
                     if let Some(of) = untracked(|| chat::conversation(&blocked)) {
                         ui::attempt(busy, error, async move { block(&of).await });
                     }
                 }))
-                .child(ui::pill_button("Chấp nhận", true, move || {
+                .child(ui::pill_button(tr!("Chấp nhận"), true, move || {
                     let conversation = accepted.clone();
                     ui::attempt(busy, error, async move { accept(&conversation).await });
                 })),
@@ -170,17 +170,17 @@ pub(super) fn switches() -> impl IntoElement {
                 .pt_1()
                 .pb_4()
                 .child(ui::switch_row(
-                    "Người lạ nhắn tin cho bạn",
+                    tr!("Người lạ nhắn tin cho bạn"),
                     move || now.get().is_some_and(|now| now.messages),
                     move |on| allow(|allowed, on| allowed.messages = on, on),
                 ))
                 .child(ui::switch_row(
-                    "Người lạ gọi cho bạn",
+                    tr!("Người lạ gọi cho bạn"),
                     move || now.get().is_some_and(|now| now.calls),
                     move |on| allow(|allowed, on| allowed.calls = on, on),
                 ))
                 .child(ui::hint(
-                    "Người lạ là người chưa kết bạn. Tin của họ nằm ở mục riêng, không có thông báo. Ai bạn đã trả lời hoặc chấp nhận thì vẫn nhắn và gọi được; muốn dừng thì chặn.",
+                    tr!("Người lạ là người chưa kết bạn. Tin của họ nằm ở mục riêng, không có thông báo. Ai bạn đã trả lời hoặc chấp nhận thì vẫn nhắn và gọi được; muốn dừng thì chặn."),
                 ))
         },
     ))

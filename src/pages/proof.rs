@@ -172,25 +172,25 @@ impl Proof {
         };
         let part = |title: &'static str| ui::card().px_4().pb_4().gap_3().child(ui::section(title));
         let code = move || {
-            when(move || self.owes(), move || code_field("Mã xác minh hai bước", self.code))
+            when(move || self.owes(), move || code_field(tr!("Mã xác minh hai bước"), self.code))
         };
         when(self.by_password, move || {
-            part("Mật khẩu hiện tại")
-                .child(ui::field("Mật khẩu hiện tại", self.password).masked(true))
+            part(tr!("Mật khẩu hiện tại"))
+                .child(ui::field(tr!("Mật khẩu hiện tại"), self.password).masked(true))
                 .child(code())
                 .child(ui::error_line(self.error))
         })
         .otherwise(move || {
-            part("Xác nhận đó là bạn")
+            part(tr!("Xác nhận đó là bạn"))
                 .child(
                     when(move || self.confirmed.get().is_some(), move || {
                         view()
                             .gap_3()
                             .child(ui::hint(move || {
                                 if self.owes() {
-                                    "Google đã xác nhận. Nhập thêm mã xác minh hai bước."
+                                    tr!("Google đã xác nhận. Nhập thêm mã xác minh hai bước.")
                                 } else {
-                                    "Đã xác nhận. Bạn có vài phút để làm tiếp."
+                                    tr!("Đã xác nhận. Bạn có vài phút để làm tiếp.")
                                 }
                             }))
                             .child(code())
@@ -199,7 +199,7 @@ impl Proof {
                         view()
                             .gap_3()
                             .child(ui::hint(why))
-                            .child(google_button("Xác nhận bằng Google", move || !self.busy.get(), ask_google))
+                            .child(google_button(tr!("Xác nhận bằng Google"), move || !self.busy.get(), ask_google))
                     }),
                 )
                 .child(ui::error_line(self.error))

@@ -36,7 +36,7 @@ impl Page {
     fn end(self, id: Option<String>, question: String) {
         self.done.set(false);
         ui::attempt(self.busy, self.error, async move {
-            if !ui::confirm(&question, "Đăng xuất").await {
+            if !ui::confirm(&question, tr!("Đăng xuất")).await {
                 return Ok(());
             }
             sessions::end(&session::token().await?, id.as_deref()).await?;
@@ -64,24 +64,24 @@ pub(crate) fn devices() -> NavPage {
     };
     let loaded = move || page.devices.with(Option::is_some);
 
-    ui::titled_page("Thiết bị đăng nhập").child(
+    ui::titled_page(tr!("Thiết bị đăng nhập")).child(
         ui::grouped_body(
             view()
                 .child(ui::error_line(page.error))
                 .child(when(
                     move || !loaded() && page.error.get().is_some(),
-                    move || ui::text_button("Thử lại", move || page.load()),
+                    move || ui::text_button(tr!("Thử lại"), move || page.load()),
                 ))
                 .child(when(
                     move || !loaded() && page.error.get().is_none(),
-                    || ui::hint("Đang tải…"),
+                    || ui::hint(tr!("Đang tải…")),
                 ))
                 .child(each(
                     move || this().into_iter().collect::<Vec<_>>(),
                     |device: &Device| device.id.clone(),
                     |device, _| {
                         view()
-                            .child(ui::section("Thiết bị này"))
+                            .child(ui::section(tr!("Thiết bị này")))
                             .child(ui::card().px_4().py_1().mt_2().child(row(&device.get_untracked())))
                     },
                 ))
@@ -89,47 +89,47 @@ pub(crate) fn devices() -> NavPage {
                     move || !page.others().is_empty(),
                     move || {
                         view()
-                            .child(ui::section("Thiết bị khác"))
+                            .child(ui::section(tr!("Thiết bị khác")))
                             .child(ui::card().px_4().py_1().mt_2().child(each(
                                 move || page.others(),
                                 |device: &Device| device.id.clone(),
                                 move |device, _| other(&device.get_untracked(), page),
                             )))
                             .child(view().pt_4().child(ui::danger_button(
-                                "Đăng xuất mọi thiết bị khác",
+                                tr!("Đăng xuất mọi thiết bị khác"),
                                 move || !page.busy.get(),
                                 move || {
-                                    page.end(None, "Đăng xuất Wave trên mọi thiết bị khác?".to_owned());
+                                    page.end(None, tr!("Đăng xuất Wave trên mọi thiết bị khác?").to_owned());
                                 },
                             )))
                     },
                 ))
                 .child(when(
                     move || loaded() && page.others().is_empty(),
-                    || ui::hint("Tài khoản không đăng nhập ở thiết bị nào khác."),
+                    || ui::hint(tr!("Tài khoản không đăng nhập ở thiết bị nào khác.")),
                 ))
                 .child(when(page.done, || {
                     ui::hint(
-                        "Đã đăng xuất. Nếu app đang mở ở đó, nó sẽ thoát trong khoảng một phút.",
+                        tr!("Đã đăng xuất. Nếu app đang mở ở đó, nó sẽ thoát trong khoảng một phút."),
                     )
                 }))
                 .child(when(
                     move || !page.others().is_empty(),
-                    || ui::hint("Thấy thiết bị lạ? Đăng xuất nó, rồi đổi mật khẩu."),
+                    || ui::hint(tr!("Thấy thiết bị lạ? Đăng xuất nó, rồi đổi mật khẩu.")),
                 )),
         ),
     )
 }
 
 fn name(device: &Device) -> String {
-    device.name.clone().unwrap_or_else(|| "Thiết bị không rõ".to_owned())
+    device.name.clone().unwrap_or_else(|| tr!("Thiết bị không rõ").to_owned())
 }
 
 fn row(device: &Device) -> View {
     let used = if device.current {
-        "Đang dùng".to_owned()
+        tr!("Đang dùng").to_owned()
     } else {
-        format!("Dùng gần nhất: {}", ui::moment(&device.last_at))
+        tr!("Dùng gần nhất: {0}", ui::moment(&device.last_at))
     };
     let sign = view()
         .size(px(44.0))
@@ -151,13 +151,13 @@ fn row(device: &Device) -> View {
                     .text_color(move || theme().foreground),
             )
             .child(ui::hint(used))
-            .child(ui::hint(format!("Đăng nhập: {}", ui::moment(&device.created_at)))),
+            .child(ui::hint(tr!("Đăng nhập: {0}", ui::moment(&device.created_at)))),
     )
 }
 
 fn other(device: &Device, page: Page) -> View {
     let (id, name) = (device.id.clone(), name(device));
-    row(device).child(ui::text_button("Đăng xuất", move || {
-        page.end(Some(id.clone()), format!("Đăng xuất Wave trên {name}?"));
+    row(device).child(ui::text_button(tr!("Đăng xuất"), move || {
+        page.end(Some(id.clone()), tr!("Đăng xuất Wave trên {name}?", name));
     }))
 }

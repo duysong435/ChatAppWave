@@ -82,7 +82,7 @@ pub(crate) fn post(id: String) -> NavPage {
             .child(
                 ui::floating(ui::bar()
                     .child(
-                        ui::bar_field("Viết bình luận", words)
+                        ui::bar_field(tr!("Viết bình luận"), words)
                             .max_length(MAX_LENGTH)
                             .max_h(px(110.0))
                             .pl_3()
@@ -95,12 +95,12 @@ pub(crate) fn post(id: String) -> NavPage {
                     ))),
             )
     };
-    ui::titled_page("Bài đăng").child(
+    ui::titled_page(tr!("Bài đăng")).child(
         view()
             .flex_1()
             .bg(move || theme().background)
             .child(when(move || here.get(), content).otherwise(|| {
-                view().items_center().p_6().child(ui::hint("Bài đăng này không còn."))
+                view().items_center().p_6().child(ui::hint(tr!("Bài đăng này không còn.")))
             })),
     )
 }
@@ -115,8 +115,8 @@ async fn refresh(id: &str, comments: Comments) -> Result<(), ApiError> {
 
 fn said(post: String, comments: Comments, error: Problem, busy: Signal<bool>) -> impl IntoElement {
     let none = move || match comments.with(|c| c.as_ref().map(Vec::is_empty)) {
-        None if error.get().is_none() => Some("Đang tải bình luận…"),
-        Some(true) => Some("Chưa có bình luận nào."),
+        None if error.get().is_none() => Some(tr!("Đang tải bình luận…")),
+        Some(true) => Some(tr!("Chưa có bình luận nào.")),
         _ => None,
     };
     view()
@@ -141,7 +141,7 @@ fn line(post: String, comment: Comment, comments: Comments, error: Problem, busy
         .gap_2()
         .child(
             view()
-                .label(SharedString::from(format!("Trang của {name}")))
+                .label(SharedString::from(tr!("Trang của {name}", name)))
                 .on_press(move || nav::push(Route::Wall(opens.clone())))
                 .child(ui::small_avatar(move || face.clone(), move || Some(of.clone()), 36.0)),
         )
@@ -163,7 +163,7 @@ fn line(post: String, comment: Comment, comments: Comments, error: Problem, busy
                 .child(linked(body, None, error))
                 .child(ui::hint(ui::moment(&created_at)).text_xs()),
         )
-        .child(ui::icon_button(icons::DOTS_THREE, "Tùy chọn bình luận", move || {
+        .child(ui::icon_button(icons::DOTS_THREE, tr!("Tùy chọn bình luận"), move || {
             let (post, id, author) = (post.clone(), id.clone(), author_id.clone());
             page.run(|| {
                 ui::attempt(busy, error, async move { choose(&post, &id, &author, comments).await });
@@ -174,16 +174,16 @@ fn line(post: String, comment: Comment, comments: Comments, error: Problem, busy
 async fn choose(post: &str, id: &str, author: &str, comments: Comments) -> Result<(), ApiError> {
     let me = session::user_id();
     let my_post = untracked(|| posts::post(post)).is_some_and(|post| post.author_id == me);
-    let mut sheet = alert_dialog().title("Bình luận").action_sheet();
+    let mut sheet = alert_dialog().title(tr!("Bình luận")).action_sheet();
     if author != me {
-        sheet = sheet.action("report", "Báo cáo bình luận");
+        sheet = sheet.action("report", tr!("Báo cáo bình luận"));
     }
     if author == me || my_post {
-        sheet = sheet.destructive("delete", "Xóa bình luận");
+        sheet = sheet.destructive("delete", tr!("Xóa bình luận"));
     }
-    let answer = sheet.cancel("cancel", "Hủy").show().await.ok().and_then(|answer| answer.action);
+    let answer = sheet.cancel("cancel", tr!("Hủy")).show().await.ok().and_then(|answer| answer.action);
     match answer.as_deref() {
-        Some("report") => report::ask_post(author, id, "Báo cáo bình luận này vì").await,
+        Some("report") => report::ask_post(author, id, tr!("Báo cáo bình luận này vì")).await,
         Some("delete") => {
             match server::delete_comment(&session::token().await?, id).await {
                 // Somebody else did it.

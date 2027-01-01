@@ -22,6 +22,7 @@ use nsh_core::{
 use super::{room::EMOJI, wall::chat_with};
 use crate::{
     chat, icons,
+    language,
     media::{self, File},
     nav::{self, Route},
     report, session, snaps,
@@ -56,8 +57,8 @@ type Problem = Signal<Option<&'static str>>;
 /// On the feed: what is new, and the camera.
 pub(super) fn entry() -> impl IntoElement {
     let words = move || match snaps::unseen() {
-        0 => "Chụp và gửi ngay cho bạn bè".to_owned(),
-        new => format!("{new} ảnh mới"),
+        0 => tr!("Chụp và gửi ngay cho bạn bè").to_owned(),
+        new => tr!("{new} ảnh mới", new),
     };
     let latest = computed(|| snaps::from_friends(3).into_iter().map(as_sent).collect::<Vec<_>>());
     ui::card()
@@ -69,7 +70,7 @@ pub(super) fn entry() -> impl IntoElement {
         .child(
             button()
                 .on_press(|| nav::push(Route::Snaps))
-                .accessibility_label(move || Some(SharedString::from(format!("Ảnh nhanh: {}", words()))))
+                .accessibility_label(move || Some(SharedString::from(tr!("Ảnh nhanh: {0}", words()))))
                 .flex_1()
                 .flex_row()
                 .items_center()
@@ -93,7 +94,7 @@ pub(super) fn entry() -> impl IntoElement {
                     view()
                         .flex_1()
                         .child(
-                            text("Ảnh nhanh")
+                            text(tr!("Ảnh nhanh"))
                                 .text_size(px(16.0))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(move || theme().card_foreground),
@@ -103,7 +104,7 @@ pub(super) fn entry() -> impl IntoElement {
                         })),
                 ),
         )
-        .child(ui::round_button(icons::CAMERA_FILL, "Chụp ảnh nhanh", || nav::push(Route::TakeSnap)))
+        .child(ui::round_button(icons::CAMERA_FILL, tr!("Chụp ảnh nhanh"), || nav::push(Route::TakeSnap)))
 }
 
 fn small_pile(latest: &[Snap]) -> View {
@@ -146,8 +147,8 @@ pub(super) fn beside_chats() -> impl IntoElement {
         snaps::beside_chats(2).map(|latest| latest.into_iter().map(as_sent).collect::<Vec<_>>())
     });
     let label = || match snaps::unseen() {
-        0 => "Chụp cho bạn bè".to_owned(),
-        new => format!("Xem ảnh nhanh, {new} ảnh mới"),
+        0 => tr!("Chụp cho bạn bè").to_owned(),
+        new => tr!("Xem ảnh nhanh, {new} ảnh mới", new),
     };
     let open = || nav::push(if untracked(snaps::unseen) == 0 { Route::TakeSnap } else { Route::Snaps });
     let tile = |askew: f32| {
@@ -319,9 +320,9 @@ pub(crate) fn shown() -> NavPage {
             .items_center()
             .child(when(
                 move || snaps::count() > 0,
-                move || ui::icon_button(icons::SQUARES_FOUR, "Xem tất cả", move || grid.update(|grid| *grid = !*grid)),
+                move || ui::icon_button(icons::SQUARES_FOUR, tr!("Xem tất cả"), move || grid.update(|grid| *grid = !*grid)),
             ))
-            .child(ui::icon_button(icons::CAMERA_FILL, "Chụp ảnh nhanh", || nav::push(Route::TakeSnap)))
+            .child(ui::icon_button(icons::CAMERA_FILL, tr!("Chụp ảnh nhanh"), || nav::push(Route::TakeSnap)))
     };
     on_back_press(move || {
         let back = grid.get_untracked() && nav::is_on_top(&Route::Snaps);
@@ -332,7 +333,7 @@ pub(crate) fn shown() -> NavPage {
     });
     // Only this: what is made again loses the answer that is being written.
     let empty = computed(|| snaps::count() == 0);
-    ui::titled_page("Ảnh nhanh").header_right(actions()).child(
+    ui::titled_page(tr!("Ảnh nhanh")).header_right(actions()).child(
         view().flex_1().bg(move || theme().background).child(dynamic(move || {
             if empty.get() {
                 return nothing(loading, error, load).into_element();
@@ -373,16 +374,16 @@ fn nothing(loading: Signal<bool>, error: Problem, load: impl Fn() + Clone + 'sta
             .child(ui::error_line(error))
             .child(when(
                 move || error.get().is_some() && !loading.get(),
-                move || ui::text_button("Thử lại", load.clone()),
+                move || ui::text_button(tr!("Thử lại"), load.clone()),
             ))
             .child(when(
                 move || error.get().is_none(),
                 move || {
                     ui::hint(move || {
                         if snaps::loaded() {
-                            "Chụp một ảnh, bạn bè thấy ngay trên màn hình chính của họ nếu có widget Wave."
+                            tr!("Chụp một ảnh, bạn bè thấy ngay trên màn hình chính của họ nếu có widget Wave.")
                         } else {
-                            "Đang tải…"
+                            tr!("Đang tải…")
                         }
                     })
                     .text_center()
@@ -391,7 +392,7 @@ fn nothing(loading: Signal<bool>, error: Problem, load: impl Fn() + Clone + 'sta
             .child(when(snaps::loaded, || {
                 view()
                     .gap_2()
-                    .child(ui::pill_button("Chụp ảnh nhanh", true, || nav::push(Route::TakeSnap)))
+                    .child(ui::pill_button(tr!("Chụp ảnh nhanh"), true, || nav::push(Route::TakeSnap)))
                     .child(add_widget())
             })),
     )
@@ -399,7 +400,7 @@ fn nothing(loading: Signal<bool>, error: Problem, load: impl Fn() + Clone + 'sta
 
 fn add_widget() -> View {
     let offered = snaps::can_add_widget();
-    view().child(offered.then(|| ui::text_button("Thêm widget ra màn hình chính", snaps::add_widget)))
+    view().child(offered.then(|| ui::text_button(tr!("Thêm widget ra màn hình chính"), snaps::add_widget)))
 }
 
 /// The pictures on one pile, the newest on top.
@@ -575,18 +576,18 @@ fn card_at(at: usize, pile: Pile, side: f32) -> impl IntoElement {
 
 /// Who it is from, for the user.
 fn whose(one: &Snap) -> String {
-    if one.author_id == untracked(session::user_id) { "Bạn".to_owned() } else { untracked(|| snaps::author(one)) }
+    if one.author_id == untracked(session::user_id) { tr!("Bạn").to_owned() } else { untracked(|| snaps::author(one)) }
 }
 
 fn print(one: Snap) -> impl IntoElement {
     let file = one.file();
     let state = computed(move || match media::file(&file) {
         File::Here(_) => "",
-        File::Loading => "Đang tải ảnh…",
-        File::Failed => "Không tải được ảnh.",
+        File::Loading => tr!("Đang tải ảnh…"),
+        File::Failed => tr!("Không tải được ảnh."),
     });
     let name = whose(&one);
-    let label = if one.body.is_empty() { format!("Ảnh của {name}") } else { format!("Ảnh của {name}: {}", one.body) };
+    let label = if one.body.is_empty() { tr!("Ảnh của {name}", name) } else { tr!("Ảnh của {name}: {0}", one.body, name) };
     let words = one.body.clone();
     view()
         .w_full()
@@ -633,7 +634,7 @@ fn sender(one: &Snap) -> impl IntoElement + use<> {
         .child(ui::hint(if one.author_id == untracked(session::user_id) {
             ui::moment(&one.created_at)
         } else {
-            format!("{} · Xem một lần", ui::moment(&one.created_at))
+            tr!("{0} · Xem một lần", ui::moment(&one.created_at))
         }))
 }
 
@@ -645,10 +646,10 @@ fn all(pile: Pile, grid: Signal<bool>, older: impl Fn() + 'static) -> impl IntoE
                 return view().into_element();
             };
             let mine = one.author_id == session::user_id();
-            let name = if mine { "bạn".to_owned() } else { snaps::author(&one) };
+            let name = if mine { tr!("bạn").to_owned() } else { snaps::author(&one) };
             // As large as here it would be seen already.
             let covered = !mine && !one.seen;
-            let more = if covered { ", chưa xem" } else { "" };
+            let more = if covered { tr!(", chưa xem") } else { "" };
             let shown = if covered {
                 let (face, user) = (name.clone(), one.author_id.clone());
                 view()
@@ -663,7 +664,7 @@ fn all(pile: Pile, grid: Signal<bool>, older: impl Fn() + 'static) -> impl IntoE
                 picture(&one).w_full().h_full().into_element()
             };
             button()
-                .accessibility_label(format!("Ảnh của {name}, {}{more}", ui::moment(&one.created_at)))
+                .accessibility_label(tr!("Ảnh của {name}, {0}{more}", ui::moment(&one.created_at), name, more))
                 .on_press(move || {
                     pile.go(at.index());
                     grid.set(false);
@@ -715,7 +716,7 @@ fn own(id: String, busy: Signal<bool>, error: Problem, page: Owner) -> impl Into
     let words = move || {
         snaps::one(&of).map(|one| {
             let given: String = one.reactions.iter().take(8).map(String::as_str).collect();
-            format!("{}/{} người đã xem {given}", one.views, one.people).trim_end().to_owned()
+            tr!("{0}/{1} người đã xem {given}", one.views, one.people, given).trim_end().to_owned()
         })
         .unwrap_or_default()
     };
@@ -726,14 +727,14 @@ fn own(id: String, busy: Signal<bool>, error: Problem, page: Owner) -> impl Into
         .justify_center()
         .h(px(BAR))
         .child(ui::text_button(words, move || nav::push(Route::SnapViewers(viewers.clone()))))
-        .child(ui::icon_button(icons::TRASH, "Xóa ảnh này", move || {
+        .child(ui::icon_button(icons::TRASH, tr!("Xóa ảnh này"), move || {
             let id = id.clone();
             page.run(|| {
                 ui::attempt(busy, error, async move {
                     let Some(one) = untracked(|| snaps::one(&id)) else {
                         return Ok(());
                     };
-                    if ui::confirm("Xóa ảnh này? Bạn bè cũng không xem được nữa.", "Xóa").await {
+                    if ui::confirm(tr!("Xóa ảnh này? Bạn bè cũng không xem được nữa."), tr!("Xóa")).await {
                         snaps::delete(&one).await?;
                     }
                     Ok(())
@@ -745,11 +746,11 @@ fn own(id: String, busy: Signal<bool>, error: Problem, page: Owner) -> impl Into
 /// What an answer begins with when it goes without the picture.
 fn about(one: &Snap) -> String {
     let at = chrono::DateTime::parse_from_rfc3339(&one.created_at)
-        .map(|at| at.with_timezone(&chrono::Local).format(" %H:%M, %d/%m").to_string())
+        .map(|at| at.with_timezone(&chrono::Local).format(language::either(" %H:%M, %d/%m", " from %-d %b, %H:%M")).to_string())
         .unwrap_or_default();
     match one.body.as_str() {
-        "" => format!("Trả lời ảnh nhanh{at}:"),
-        words => format!("Trả lời ảnh nhanh{at} “{words}”:"),
+        "" => tr!("Trả lời ảnh nhanh{at}:", at),
+        words => tr!("Trả lời ảnh nhanh{at} “{words}”:", at, words),
     }
 }
 
@@ -791,7 +792,7 @@ fn give(emoji: &'static str, id: String, given: Memo<Option<String>>, giving: Gi
     let chosen = computed(move || given.with(|given| given.as_deref() == Some(emoji)));
     button()
         .accessibility_label(move || {
-            Some(SharedString::from(format!("Thả {emoji}{}", if chosen.get() { ", đang chọn" } else { "" })))
+            Some(SharedString::from(tr!("Thả {emoji}{0}", if chosen.get() { tr!(", đang chọn") } else { "" }, emoji)))
         })
         .on_press(move || giving.give(&id, emoji))
         .size(px(FACE))
@@ -832,7 +833,7 @@ fn choice(held: Signal<String>, giving: Giving) -> impl IntoElement {
                 .absolute()
                 .inset_0()
                 .role(AccessibilityRole::Button)
-                .label("Đóng bảng icon")
+                .label(tr!("Đóng bảng icon"))
                 .on_press(move || giving.choosing.set(false)),
         )
         .child(
@@ -904,8 +905,8 @@ fn theirs(id: String, author: String, giving: Giving) -> impl IntoElement {
     let others = button()
         .accessibility_label(move || {
             Some(SharedString::from(match other.get() {
-                Some(emoji) => format!("Icon khác, đang chọn {emoji}"),
-                None => "Icon khác".to_owned(),
+                Some(emoji) => tr!("Icon khác, đang chọn {emoji}", emoji),
+                None => tr!("Icon khác").to_owned(),
             }))
         })
         .on_press(move || giving.choosing.update(|choosing| *choosing = !*choosing))
@@ -945,14 +946,14 @@ fn theirs(id: String, author: String, giving: Giving) -> impl IntoElement {
         page.run(|| {
             ui::attempt(busy, error, async move {
                 let sheet = alert_dialog()
-                    .title("Ảnh nhanh")
+                    .title(tr!("Ảnh nhanh"))
                     .action_sheet()
-                    .action("chat", "Mở cuộc trò chuyện")
-                    .action("report", "Báo cáo ảnh");
-                let answer = sheet.cancel("cancel", "Hủy").show().await.ok().and_then(|answer| answer.action);
+                    .action("chat", tr!("Mở cuộc trò chuyện"))
+                    .action("report", tr!("Báo cáo ảnh"));
+                let answer = sheet.cancel("cancel", tr!("Hủy")).show().await.ok().and_then(|answer| answer.action);
                 match answer.as_deref() {
                     Some("chat") => nav::open_room(&chat_with(&author).await?),
-                    Some("report") => report::ask_post(&author, &id, "Báo cáo ảnh này vì").await?,
+                    Some("report") => report::ask_post(&author, &id, tr!("Báo cáo ảnh này vì")).await?,
                     _ => {}
                 }
                 Ok(())
@@ -961,7 +962,7 @@ fn theirs(id: String, author: String, giving: Giving) -> impl IntoElement {
     };
     view()
         .child(when(move || answered.get(), || {
-            view().items_center().pb_1().child(ui::hint("Đã gửi vào cuộc trò chuyện."))
+            view().items_center().pb_1().child(ui::hint(tr!("Đã gửi vào cuộc trò chuyện.")))
         }))
         .child(
             view()
@@ -970,12 +971,12 @@ fn theirs(id: String, author: String, giving: Giving) -> impl IntoElement {
                 .justify_center()
                 .children(faces)
                 .child(others)
-                .child(ui::icon_button(icons::DOTS_THREE, "Tùy chọn ảnh", more)),
+                .child(ui::icon_button(icons::DOTS_THREE, tr!("Tùy chọn ảnh"), more)),
         )
         .child(view().px_3().pt_1().child(
             ui::bar()
                 .child(view().flex_1().child(
-                    ui::bar_field("Trả lời bằng tin nhắn…", words)
+                    ui::bar_field(tr!("Trả lời bằng tin nhắn…"), words)
                         .max_length(u32::try_from(chat::MAX_LENGTH - ABOUT).unwrap_or(u32::MAX))
                         .max_h(px(96.0)),
                 ))
@@ -983,13 +984,13 @@ fn theirs(id: String, author: String, giving: Giving) -> impl IntoElement {
                     let (send, friend) = (send.clone(), friend.clone());
                     // A picture for a picture, until there are words.
                     if wordless.get() {
-                        ui::round_button(icons::CAMERA_FILL, "Chụp đáp lại", move || {
+                        ui::round_button(icons::CAMERA_FILL, tr!("Chụp đáp lại"), move || {
                             snaps::start_with(snaps::Start::Answer(friend.clone()));
                             nav::show(Route::TakeSnap);
                         })
                         .into_element()
                     } else {
-                        ui::round_button(icons::PAPER_PLANE_RIGHT_FILL, "Gửi trả lời", send).into_element()
+                        ui::round_button(icons::PAPER_PLANE_RIGHT_FILL, tr!("Gửi trả lời"), send).into_element()
                     }
                 })),
         ))
