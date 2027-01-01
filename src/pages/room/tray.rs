@@ -334,7 +334,10 @@ fn others(conversation: SharedString, state: Composer) -> impl IntoElement {
         row = row.child(choice(icons::CHECK_CIRCLE_FILL, "Bình chọn", page(Route::NewPoll)));
     }
     let later = if saved { "Nhắc hẹn" } else { "Hẹn giờ gửi" };
-    row = row.child(choice(icons::CLOCK_COUNTDOWN, later, page(|conversation| Route::Schedule(conversation, None))));
+    // The server would have to know the words.
+    if !state.is_secret.get_untracked() {
+        row = row.child(choice(icons::CLOCK_COUNTDOWN, later, page(|conversation| Route::Schedule(conversation, None))));
+    }
     scroll().horizontal().flex_shrink_0().flex_grow(0.0).pb_2().keyboard_taps(KeyboardTaps::Handled).child(row)
 }
 
@@ -357,7 +360,7 @@ fn without(conversation: SharedString, state: Composer) -> impl IntoElement {
     let pick = move |label: &'static str, what: What| {
         ui::pill_button(label, false, move || drop(spawn(attach(of.get(), state, what))))
     };
-    let (access, is_saved) = (gallery::access, state.is_saved);
+    let (access, is_saved, is_secret) = (gallery::access, state.is_saved, state.is_secret);
     view()
         .items_center()
         .gap_3()
@@ -379,7 +382,7 @@ fn without(conversation: SharedString, state: Composer) -> impl IntoElement {
                 .child(pick("Chọn ảnh", What::Pictures))
                 .child(pick("Chọn video", What::Videos))
                 // Notes to oneself have nobody to see a picture once.
-                .child(when(move || !is_saved.get(), move || pick("Ảnh xem một lần", What::Once)))
+                .child(when(move || !is_saved.get() && !is_secret.get(), move || pick("Ảnh xem một lần", What::Once)))
         }))
 }
 
@@ -496,9 +499,9 @@ fn cell(item: Item, side: Memo<f32>, tray: Tray, look: Memo<Look>) -> impl IntoE
 
 /// Sends what is chosen, also while the tray hides the message field.
 fn send_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
-    let Composer { look, tray, is_saved, .. } = state;
+    let Composer { look, tray, is_saved, is_secret, .. } = state;
     let count = computed(move || tray.chosen.with(Vec::len));
-    let once = move || !is_saved.get() && tray.chosen.with(|chosen| can_be_once(chosen));
+    let once = move || !is_saved.get() && !is_secret.get() && tray.chosen.with(|chosen| can_be_once(chosen));
     // One that moves would come out still.
     let one = move || tray.chosen.with(|chosen| can_be_once(chosen) && chosen[0].mime != "image/gif");
     let label = move || {

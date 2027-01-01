@@ -41,6 +41,7 @@ impl Picture {
             width: Some(f64::from(self.width)),
             height: Some(f64::from(self.height)),
             duration: None,
+            key: None,
         }
     }
 }

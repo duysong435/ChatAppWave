@@ -43,6 +43,7 @@ pub(super) fn content(
     large: Memo<bool>,
     hold: impl Fn() + Copy + 'static,
     error: Signal<Option<&'static str>>,
+    is_secret: Memo<bool>,
 ) -> impl IntoElement {
     let recalled = move || message.with(|m| m.as_ref().is_some_and(|m| m.recalled));
     let color = move || match (recalled(), mine.get()) {
@@ -129,7 +130,8 @@ pub(super) fn content(
             Some(shown) => place_or_person(shown, color, hold, error).into_element(),
             None => view().into_element(),
         }))
-        .child(card(link, color, hold, error))
+        // The server is who looks at the page a link leads to.
+        .child(when(move || !is_secret.get(), move || card(link, color, hold, error)))
 }
 
 fn place_or_person(

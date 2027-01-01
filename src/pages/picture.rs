@@ -250,9 +250,12 @@ async fn more(conversation: String, message: Message, attachment: Attachment, no
     let mine = message.sender_id == session::user_id();
     let starred = untracked(|| stars::on(&id));
     let is_saved = untracked(|| chat::conversation(&conversation)).is_some_and(|of| of.is_saved);
+    let secret = attachment.key.is_some();
     let mut sheet = alert_dialog().title("Ảnh").action_sheet();
-    sheet = sheet.action("star", if starred { "Bỏ dấu sao" } else { "Đánh dấu sao" });
-    if !is_saved {
+    if !secret {
+        sheet = sheet.action("star", if starred { "Bỏ dấu sao" } else { "Đánh dấu sao" });
+    }
+    if !is_saved && !secret {
         sheet = sheet.action("keep", "Lưu vào Tin nhắn đã lưu");
     }
     sheet = if mine { sheet.destructive("recall", "Thu hồi") } else { sheet.destructive("report", "Báo cáo") };
@@ -273,7 +276,8 @@ async fn more(conversation: String, message: Message, attachment: Attachment, no
                 nav::leave_picture(&attachment);
             }
         }
-        Some("report") => report::ask(&message.sender_id, Some(&id)).await?,
+        // Who looks at reports could not see a secret one.
+        Some("report") => report::ask(&message.sender_id, (!secret).then_some(&*id)).await?,
         _ => {}
     }
     Ok(())
@@ -281,6 +285,8 @@ async fn more(conversation: String, message: Message, attachment: Attachment, no
 
 fn bottom(attachment: Attachment, from: Origin, shared: Shared) -> impl IntoElement {
     let Shared { file, message, .. } = shared;
+    // Reactions are in the open, and the server cannot pass on what it cannot open.
+    let secret = attachment.key.is_some();
     let detailed = attachment.width.zip(attachment.height).is_some_and(|(width, height)| width.min(height) >= DETAILED);
     // One that moves would come out still.
     let still = attachment.mime != "image/gif";
@@ -315,7 +321,7 @@ fn bottom(attachment: Attachment, from: Origin, shared: Shared) -> impl IntoElem
                         .child(said("HD").text_size(px(13.0)).font_weight(FontWeight::BOLD))
                 })))
                 .child(when(
-                    move || message.with(Option::is_some),
+                    move || !secret && message.with(Option::is_some),
                     move || {
                         let given = QUICK.map(|emoji| reaction(emoji, of.clone(), shared).into_element());
                         view().flex_row().gap(px(10.0)).children(given)
@@ -332,7 +338,7 @@ fn bottom(attachment: Attachment, from: Origin, shared: Shared) -> impl IntoElem
                             move || round(icons::PENCIL_SIMPLE, "Chỉnh sửa", (WHITE, DARK), edit.clone()),
                         ))
                         .child(when(
-                            move || message.with(Option::is_some),
+                            move || !secret && message.with(Option::is_some),
                             move || {
                                 let conversation = conversation.clone();
                                 round(icons::ARROW_BEND_UP_RIGHT, "Chuyển tiếp", (BLACK, WHITE), move || {

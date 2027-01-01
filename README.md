@@ -31,7 +31,9 @@ Wave is a complete chat app: both the Android app and its server are in this rep
 The interface is in Vietnamese only for now.
 
 > [!IMPORTANT]
-> Wave is **not** end-to-end encrypted. Messages are encrypted at rest, but the server can decrypt them for search and notifications, so whoever runs the server can read them. If your messages must stay private from the operator too, use another app, such as Signal.
+> Ordinary chats and groups are **not** end-to-end encrypted. Messages are encrypted at rest, but the server can decrypt them for search and notifications, so whoever runs the server can read them.
+>
+> **Secret chats** between two friends are end-to-end encrypted: the server cannot read their messages or files, though it knows who writes to whom and when. This encryption has not been reviewed by independent experts and has no forward secrecy. If your safety depends on it, use a proven app, such as Signal.
 
 ## Features
 
@@ -44,7 +46,7 @@ The interface is in Vietnamese only for now.
 | **Friends** | A feed, profile pages, 24-hour moments, quick pictures with a home screen widget, people nearby |
 | **Stickers** | A free sticker store; make your own stickers and publish packs |
 | **Your style** | Light and dark themes, a color theme and wallpaper for each chat, nicknames, labels, notification sounds |
-| **Privacy** | App lock, hidden chats, two-step verification, blocking, reporting, hidden notification content |
+| **Privacy** | Secret chats the server cannot read, app lock, hidden chats, two-step verification, blocking, reporting, hidden notification content |
 | **At home on Android** | Chat bubbles, replies from notifications, sharing from other apps |
 
 The limits and inner workings of each feature are in the [technical handbook](guide/README.md) (in Vietnamese).

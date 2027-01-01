@@ -69,6 +69,7 @@ Mọi quyền và giới hạn do database giữ (RLS và RPC). Ẩn một nút 
 - Lỗi nghiệp vụ: `raise exception … using errcode = 'CW0xx'`. Mã mới thì thêm câu tiếng Việt vào `ApiError::message()` trong `src/supabase/http.rs`.
 - Đổi dữ liệu mà người khác đang xem thì gọi `private.bump(...)` hoặc `private.bump_members(...)`, nếu không app của họ không cập nhật.
 - `messages.body` luôn rỗng: trigger mã hóa nội dung vào `messages.sealed`. Đọc bằng `message_text`. Không xóa hay thay khóa `message_key` trong Vault: mất khóa là mất mọi tin.
+- Trò chuyện bí mật được mã hóa đầu cuối: trong app, đọc và gửi tin qua `chat::rows`, không gọi thẳng `db`. Tính năng mới cần server đọc nội dung tin thì phải tắt trong đó, ở app (`secret::is`) và ở SQL (`private.is_secret`).
 - App bản cũ vẫn dùng chung server: thêm cột hoặc tham số có mặc định, đừng xóa hay đổi nghĩa cái đang có. Phía Rust, trường mới có `#[serde(default)]`, vì bản lưu trên máy từ phiên bản trước cũng không có trường đó.
 
 ## Test

@@ -41,6 +41,7 @@ mod quick;
 mod requests;
 mod days;
 mod safety;
+mod secret;
 mod slow;
 mod snaps;
 mod sounds;

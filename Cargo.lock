@@ -2591,6 +2591,7 @@ dependencies = [
  "tokio",
  "tokio-tungstenite",
  "uuid",
+ "x25519-dalek",
 ]
 
 [[package]]

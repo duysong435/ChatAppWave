@@ -3,7 +3,7 @@
 Cách cài đặt server, và cách từng tính năng hoạt động: giới hạn, lý do, chỗ của nó trong code. Dành cho người dựng server riêng hoặc sửa code. Giới thiệu chung ở [README](../README.vi.md).
 
 - **Cài đặt**: [Cài đặt](#cài-đặt) · [Chạy server của riêng bạn](#chạy-server-của-riêng-bạn) · [Thông báo đẩy](#thông-báo-đẩy-android) · [Quên mật khẩu](#quên-mật-khẩu) · [Google](#đăng-ký-bằng-google) · [Số điện thoại](#đăng-ký-bằng-số-điện-thoại) · [Trang web](#trang-web)
-- **Tính năng**: [Mã hóa tin nhắn](#mã-hóa-tin-nhắn) · [Tên người dùng](#tên-người-dùng) · [Xác minh hai bước](#xác-minh-hai-bước) · [Gọi thoại, gọi video](#gọi-thoại-gọi-video) · [Giao diện](#giao-diện) · [Nhắn tin](#nhắn-tin) · [Bảng tin và trang cá nhân](#bảng-tin-và-trang-cá-nhân) · [Quy tắc](#quy-tắc)
+- **Tính năng**: [Mã hóa tin nhắn](#mã-hóa-tin-nhắn) · [Trò chuyện bí mật](#trò-chuyện-bí-mật) · [Tên người dùng](#tên-người-dùng) · [Xác minh hai bước](#xác-minh-hai-bước) · [Gọi thoại, gọi video](#gọi-thoại-gọi-video) · [Giao diện](#giao-diện) · [Nhắn tin](#nhắn-tin) · [Bảng tin và trang cá nhân](#bảng-tin-và-trang-cá-nhân) · [Quy tắc](#quy-tắc)
 - **Vận hành và code**: [Xử lý báo cáo](#xử-lý-báo-cáo) · [Cấu trúc](#cấu-trúc)
 
 Các lệnh dưới đây chạy từ thư mục gốc của repo.
@@ -40,6 +40,24 @@ Phát hành app đã sửa, hoặc cho người khác dùng server đã sửa, t
 ## Mã hóa tin nhắn
 
 Nội dung tin được mã hóa AES-256 khi lưu (cột `messages.sealed`); `messages.body` luôn rỗng. Khóa tên `message_key` nằm trong Supabase Vault. **Mất khóa là mất mọi tin**: khi chuyển sang project khác, chép khóa theo. Đây không phải mã hóa đầu cuối: máy chủ vẫn giải mã được để tìm kiếm và gửi thông báo. File và tên file không nằm trong phần này.
+
+## Trò chuyện bí mật
+
+Giữa hai người bạn, được mã hóa đầu cuối: người quản lý server không đọc được tin và file. Mở từ trang cá nhân của một người bạn → Thêm → Trò chuyện bí mật. Nó nằm riêng, có hình ổ khóa, bên cạnh trò chuyện thường với người đó. Cả hai phải bật trước ở Tài khoản → Trò chuyện bí mật.
+
+- **Mã khôi phục**: 32 chữ và số (160 bit ngẫu nhiên), app tạo khi bật. Cặp khóa của người dùng được tính ra từ mã này, nên server không giữ bản sao nào của khóa bí mật. Máy mới, hoặc đăng nhập lại sau khi đăng xuất, cần nhập mã. Mất cả máy lẫn mã là mất các tin đó. Xem lại mã được trên máy đang có khóa.
+- **Tạo khóa mới** khi mất mã: trò chuyện cũ giữ khóa cũ (nhập được mã cũ sau này), trò chuyện mới mở với khóa mới. Người kia thấy dòng "Khóa của người này đã đổi" cho đến khi họ xác nhận đã so mã.
+- **Mã an toàn** (Chi tiết → Mã an toàn): 60 chữ số tính từ khóa công khai của hai người. Hai máy hiện giống nhau thì server không đưa khóa giả. App ghi nhớ hai khóa khi thấy trò chuyện lần đầu; sau đó server nói gì khác về khóa, hay nói trò chuyện này không bí mật, app cũng không theo.
+- **Không có trong đó**, vì server phải đọc hoặc sẽ biết nội dung: tìm kiếm, hẹn giờ, nhắc hẹn, sticker, cảm xúc, ghim, dấu sao, bình chọn, ảnh xem một lần, chuyển tiếp, xem trước liên kết, danh sách file đã gửi. Cuộc gọi và bong bóng chat cũng không có. Có: trả lời, sửa, thu hồi, ảnh, video, file, tin thoại, video tròn, vị trí, danh thiếp, tự xóa, chủ đề, xuất ra file.
+- **File** mở bằng cách lưu vào mục Tải xuống (app hỏi trước), vì app khác không đọc được file đã mã hóa.
+- **Thông báo** chỉ nói có tin mới, không trả lời được từ thông báo. Báo cáo thì chỉ báo cáo người, không kèm tin.
+- **App cũ** không thấy các trò chuyện này: `list_conversations` chỉ trả về khi gọi với `p_secret => true`.
+
+Cách mã hóa (`src/secret/seal.rs`): khóa X25519 tính từ mã bằng HKDF-SHA256. Khóa của cuộc trò chuyện = HKDF của khóa chung X25519, với id cuộc trò chuyện và hai khóa công khai. Mỗi tin là JSON (chữ, tin được trả lời, mô tả và khóa của file), thêm khoảng trắng cho tròn 256 byte, mã hóa AES-256-GCM với nonce ngẫu nhiên, gắn với id cuộc trò chuyện, id tin và người gửi. Server lưu chuỗi `wave1:…` ở chỗ của nội dung tin. Mỗi file có khóa ngẫu nhiên riêng nằm trong tin; server chỉ thấy tên `secret` và dung lượng.
+
+Phía server (`20270101000000_secret_chats.sql`): `private.secret_keys` giữ khóa công khai, `conversations.secret_keys` giữ hai khóa của cuộc trò chuyện. Trigger từ chối (CW045) mọi thứ không phải chuỗi đã mã hóa, dù gửi từ app nào.
+
+**Giới hạn**: server vẫn biết ai nhắn với ai, lúc nào, dung lượng bao nhiêu, file nào gửi cùng nhau, và có thể giữ lại hoặc xóa tin. Không có forward secrecy: lộ mã khôi phục thì tin cũ đã bị lưu lại cũng đọc được. Khóa và tin đã mở nằm trong vùng riêng của app trên máy, không mã hóa thêm; sau khi đăng xuất, vết của chúng có thể còn trong file lưu trữ của app đến lần file đó được ghi lại. Ai phát hành app thì có thể phát hành bản đã sửa. Phần này chưa được chuyên gia độc lập kiểm tra.
 
 ## Thông báo đẩy (Android)
 
@@ -305,6 +323,7 @@ Khóa một tài khoản: dashboard → Authentication → Users → Ban user. G
 | `src/chat/cache.rs` | Bản lưu trên máy: danh sách, tin gần đây, tin chưa gửi |
 | `src/chat/drafts.rs`, `src/chat/expiry.rs`, `src/chat/clear.rs` | Bản nháp; bỏ tin đã tự xóa; xóa và khôi phục cuộc trò chuyện |
 | `src/chat/words.rs`, `src/chat/later.rs` | Nhắc tên và liên kết trong tin; tin hẹn giờ |
+| `src/secret.rs`, `src/secret/seal.rs`, `src/chat/rows.rs`, `src/pages/secret.rs` | Trò chuyện bí mật: khóa, mã hóa, mở tin từ server, màn hình |
 | `src/preview.rs`, `supabase/functions/link-preview/` | Xem trước liên kết |
 | `src/google.rs`, `src/google/` | Đăng nhập bằng Google: mở trình duyệt, nhận link quay về |
 | `src/supabase/factors.rs`, `src/pages/two_step.rs`, `src/pages/enter_code.rs`, `src/pages/proof.rs` | Xác minh hai bước; xác nhận lại đó là chủ tài khoản |

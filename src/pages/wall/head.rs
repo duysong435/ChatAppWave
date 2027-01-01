@@ -9,6 +9,7 @@ use nsh_core::{
 };
 
 use super::{Problem, name_of};
+use crate::pages::secret;
 use crate::{
     about, call, chat, icons,
     nav::{self, Route},
@@ -217,6 +218,7 @@ async fn more(user: &str, relation: Option<Relation>) -> Result<(), ApiError> {
     let friend = relation == Some(Relation::Friend);
     let mut sheet = alert_dialog().title("Thêm").action_sheet();
     if friend {
+        sheet = sheet.action("secret", "Trò chuyện bí mật");
         sheet = sheet.action("chat", "Biệt danh và thiết lập trò chuyện");
     }
     sheet = sheet.action("report", "Báo cáo");
@@ -229,6 +231,7 @@ async fn more(user: &str, relation: Option<Relation>) -> Result<(), ApiError> {
     let answer = sheet.cancel("cancel", "Hủy").show().await.ok().and_then(|answer| answer.action);
     match answer.as_deref() {
         Some("chat") => nav::push(Route::Details(chat_with(user).await?)),
+        Some("secret") => secret::open_with(user).await?,
         Some("report") => report::ask(user, None).await?,
         Some("remove") if ui::confirm("Xóa người này khỏi bạn bè?", "Xóa bạn").await => {
             people::change(user, Change::Remove).await?;

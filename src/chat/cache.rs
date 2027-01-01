@@ -70,6 +70,11 @@ pub(super) fn save_list(list: &[Conversation]) {
     }
 }
 
+/// The conversations whose end is kept.
+pub(super) fn threads() -> Vec<String> {
+    Storage::get_all_keys().into_iter().filter_map(|key| key.strip_prefix(THREAD).map(str::to_owned)).collect()
+}
+
 pub(super) fn thread(conversation: &str) -> Vec<Row> {
     load(&format!("{THREAD}{conversation}")).unwrap_or_default()
 }

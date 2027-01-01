@@ -12,7 +12,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use nsh_core::{platform::Lifecycle, prelude::*};
 
 use crate::{
-    hidden, push,
+    hidden, push, secret,
     supabase::{db::Conversation, storage},
 };
 
@@ -141,7 +141,7 @@ pub(crate) fn open_app(conversation: &str) {
 /// Whether the user can ask for the bubble of a conversation: not where nobody is
 /// to be named outside the app.
 pub(crate) fn can_open(of: &Conversation) -> bool {
-    !here() && setting().is_some() && !untracked(|| push::hides() || hidden::has(&of.id))
+    !here() && setting().is_some() && !untracked(|| push::hides() || hidden::has(&of.id) || secret::is(&of.id))
 }
 
 /// Opens the bubble of a conversation, with this line as its last message.

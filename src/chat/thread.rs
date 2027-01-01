@@ -205,6 +205,13 @@ impl Thread {
         thread
     }
 
+    /// Forgets what the server has, to load it anew.
+    pub(crate) fn forget(&mut self) {
+        self.messages.retain(|message| message.seq.is_none());
+        self.cursor = None;
+        self.copied_to = 0;
+    }
+
     /// The oldest stored message's number.
     pub(crate) fn oldest(&self) -> Option<i64> {
         self.messages.iter().find_map(|message| message.seq)
@@ -302,7 +309,17 @@ mod tests {
     #[test]
     fn pictures_sent_together_show_as_one() {
         let picture = |id: &str, seq: i64, album: Option<&str>| Row {
-            attachment: Some(crate::media::describe("c", id, Kind::Image, "a.jpg", "image/jpeg", 1)),
+            attachment: Some(Attachment {
+                kind: Kind::Image,
+                path: format!("c/{id}"),
+                name: "a.jpg".to_owned(),
+                size: 1.0,
+                mime: "image/jpeg".to_owned(),
+                width: None,
+                height: None,
+                duration: None,
+                key: None,
+            }),
             album: album.map(str::to_owned),
             ..row(id, seq)
         };

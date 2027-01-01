@@ -32,6 +32,10 @@ pub(crate) enum Route {
     Sounds(Option<String>),
     /// The app's lock on this device.
     Lock,
+    /// Chats only two people can read, and the code that opens them elsewhere.
+    Secret,
+    /// What the two of this secret chat compare.
+    SafetyCode(String),
     /// Where the account is signed in.
     Devices,
     /// Choosing friends: for a new group, or to add to this one.
@@ -192,6 +196,7 @@ impl Route {
             | Self::Theme
             | Self::Devices
             | Self::Lock
+            | Self::Secret
             | Self::Share
             | Self::NewSticker
             | Self::StickerStore
@@ -219,7 +224,7 @@ impl Route {
             Self::Picture(_, Origin { conversation: id, .. }) => id.as_ref(),
             Self::EditPicture(_, goes) => goes.conversation(),
             Self::PickFriends(id) | Self::Sounds(id) | Self::Labels(id) | Self::Label(_, id) => id.as_ref(),
-            Self::Room(id) | Self::GroupLog(id) | Self::Members(id) | Self::Pins(id) | Self::SendPlace(id) | Self::SendPerson(id) | Self::HideFirst(id) | Self::Details(id) | Self::Invite(id) | Self::Readers(id, _) | Self::Voters(id, _) | Self::MemberTag(id, _) | Self::Once(id, _) | Self::Reacted(id, _) | Self::Search(id) | Self::NewPoll(id) | Self::Look(id) | Self::Wallpaper(id) => Some(id),
+            Self::Room(id) | Self::SafetyCode(id) | Self::GroupLog(id) | Self::Members(id) | Self::Pins(id) | Self::SendPlace(id) | Self::SendPerson(id) | Self::HideFirst(id) | Self::Details(id) | Self::Invite(id) | Self::Readers(id, _) | Self::Voters(id, _) | Self::MemberTag(id, _) | Self::Once(id, _) | Self::Reacted(id, _) | Self::Search(id) | Self::NewPoll(id) | Self::Look(id) | Self::Wallpaper(id) => Some(id),
             Self::Files(id, _) | Self::Forward(id, _) | Self::Schedule(id, _) => Some(id),
         }
     }

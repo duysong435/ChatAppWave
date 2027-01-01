@@ -8,6 +8,7 @@ mod drafts;
 mod expiry;
 mod gallery;
 mod later;
+pub(crate) mod rows;
 mod thread;
 pub(crate) mod words;
 
@@ -39,7 +40,7 @@ use crate::{
     look::Look,
     media, nav,
     nearby::Place,
-    people, preview, quiet, session, snaps,
+    people, preview, quiet, secret, session, snaps,
     supabase::{
         ApiError,
         db::{self, Attachment, Conversation, Kind, Member, NewMessage, Poll, Row, Sender as SenderName},
@@ -149,9 +150,9 @@ pub(crate) fn conversation(id: &str) -> Option<Conversation> {
     chats().with(|chats| chats.conversations.iter().flatten().find(|c| c.id == id).cloned())
 }
 
-/// The chat of two with this person, if there is one.
+/// The chat of two with this person, if there is one; not a secret one.
 pub(crate) fn with_person(user: &str) -> Option<String> {
-    let theirs = |c: &&Conversation| !c.is_group && c.peer_id.as_deref() == Some(user);
+    let theirs = |c: &&Conversation| !c.is_group && c.peer_id.as_deref() == Some(user) && c.secret_keys.is_none();
     chats().with(|chats| chats.conversations.iter().flatten().find(theirs).map(|c| c.id.clone()))
 }
 
@@ -370,8 +371,9 @@ pub(crate) fn who(conversation: &str, user_id: &str) -> String {
 
 pub(crate) async fn refresh_conversations() -> Result<(), ApiError> {
     let token = session::token().await?;
-    let list = db::conversations(&token).await?;
+    let mut list = db::conversations(&token).await?;
     if session::signed_in() {
+        secret::learn(&mut list);
         people::learn_pictures(list.iter().filter_map(|c| Some((c.peer_id.clone()?, c.peer_avatar.clone()))));
         chat_head::learn(&list);
         let ids: Vec<String> = list.iter().map(|c| c.id.clone()).collect();
@@ -441,7 +443,7 @@ pub(crate) async fn recall(conversation: &str, id: &str) -> Result<(), ApiError>
     {
         log::warn!("the file of a message taken back stays: {error:?}");
     }
-    let rows = db::changed(&token, conversation).await?;
+    let rows = rows::changed(&token, conversation).await?;
     learn_names(&rows);
     take_changes(conversation, rows);
     save_thread(conversation);
@@ -480,7 +482,16 @@ pub(crate) async fn react(conversation: &str, id: &str, emoji: &str) -> Result<(
 /// Changes the words of an own message for everybody.
 pub(crate) async fn edit(conversation: &str, id: &str, body: &str) -> Result<(), ApiError> {
     let body = body.trim();
-    db::edit_message(&session::token().await?, id, body).await?;
+    let token = session::token().await?;
+    if untracked(|| secret::is(conversation)) {
+        let reply_to = with_thread(conversation, |thread| {
+            thread.messages.iter().find(|m| m.id == id).and_then(|m| m.reply_to.clone())
+        });
+        let sealed = secret::seal(conversation, id, body, reply_to.as_deref(), None)?;
+        db::edit_message(&token, id, &sealed).await?;
+    } else {
+        db::edit_message(&token, id, body).await?;
+    }
     with_thread(conversation, |thread| {
         if let Some(message) = thread.messages.iter_mut().find(|m| m.id == id) {
             message.body = body.to_owned().into();
@@ -505,7 +516,7 @@ pub(crate) async fn vote(conversation: &str, id: &str, option: usize) -> Result<
     db::vote(&session::token().await?, id, &choices).await?;
     if only_server_knows {
         // The vote counts: what came of it can also come with the next sync.
-        let read = async { db::messages_by_id(&session::token().await?, &[id.to_owned()]).await };
+        let read = async { rows::by_id(&session::token().await?, &[id.to_owned()]).await };
         if let Ok(rows) = read.await {
             with_thread(conversation, |thread| thread.update(rows));
             save_thread(conversation);
@@ -649,7 +660,7 @@ pub(crate) async fn load_back_to(conversation: &str, seq: i64) -> Result<(), Api
     let from = (seq - i64::try_from(db::PAGE).unwrap_or(0) / 2).max(0);
     while let Some(oldest) = with_thread(conversation, |t| t.oldest()).filter(|oldest| *oldest > seq) {
         let token = session::token().await?;
-        let rows = db::messages_between(&token, conversation, from, oldest).await?;
+        let rows = rows::between(&token, conversation, from, oldest).await?;
         if rows.is_empty() {
             break;
         }
@@ -663,6 +674,30 @@ pub(crate) async fn load_back_to(conversation: &str, seq: i64) -> Result<(), Api
     load_quotes(conversation).await
 }
 
+/// Loads the secret chats anew: this device can open them now.
+pub(crate) async fn read_secret_again() -> Result<(), ApiError> {
+    let open: Vec<String> = chats().with_untracked(|chats| chats.threads.keys().cloned().collect());
+    for conversation in cache::threads().into_iter().filter(|id| untracked(|| secret::is(id))) {
+        cache::save_thread(&conversation, &[]);
+    }
+    chats().update(|chats| {
+        chats.quotes.clear();
+        for (_, thread) in chats.threads.iter_mut().filter(|(id, _)| untracked(|| secret::is(id))) {
+            thread.forget();
+        }
+    });
+    refresh_conversations().await?;
+    for conversation in open {
+        // The quotes of all of them went.
+        if untracked(|| secret::is(&conversation)) {
+            sync_thread(&conversation).await?;
+        } else {
+            load_quotes(&conversation).await?;
+        }
+    }
+    Ok(())
+}
+
 /// Loads what is missing at the end of a conversation: its newest page the
 /// first time, everything since the last sync later.
 pub(crate) async fn sync_thread(conversation: &str) -> Result<(), ApiError> {
@@ -672,9 +707,9 @@ pub(crate) async fn sync_thread(conversation: &str) -> Result<(), ApiError> {
         let token = session::token().await?;
         let cursor = with_thread(conversation, |thread| thread.cursor);
         let rows = match cursor {
-            None => db::messages_before(&token, conversation, None).await?,
+            None => rows::before(&token, conversation, None).await?,
             Some(cursor) => {
-                db::messages_after(&token, conversation, thread::resume_after(cursor)).await?
+                rows::after(&token, conversation, thread::resume_after(cursor)).await?
             }
         };
         let full = rows.len() == db::PAGE;
@@ -699,7 +734,7 @@ pub(crate) async fn load_older(conversation: &str) -> Result<(), ApiError> {
         return Ok(());
     };
     let token = session::token().await?;
-    let rows = db::messages_before(&token, conversation, Some(oldest)).await?;
+    let rows = rows::before(&token, conversation, Some(oldest)).await?;
     learn_names(&rows);
     with_thread(conversation, |thread| {
         thread.has_older = rows.len() == db::PAGE;
@@ -728,7 +763,7 @@ pub(crate) async fn load_quotes(conversation: &str) -> Result<(), ApiError> {
     });
     // An id is 36 characters: addresses stay short enough.
     for ids in missing.chunks(db::PAGE) {
-        let rows = db::messages_by_id(&session::token().await?, ids).await?;
+        let rows = rows::by_id(&session::token().await?, ids).await?;
         learn_names(&rows);
         chats().update(|chats| {
             for id in ids {
@@ -801,9 +836,13 @@ pub(crate) fn send_poll(conversation: &str, question: &str, options: &[String], 
     post(conversation, Message { poll: Some(poll), ..draft });
 }
 
-/// Sends a stored message on to other conversations.
+/// Sends a stored message on to other conversations. Not into a secret one, nor
+/// its file out of one: the server copies files, which it cannot open.
 pub(crate) fn forward(message: &Message, conversations: &[String]) {
-    for conversation in conversations {
+    if message.attachment.as_ref().is_some_and(|file| file.key.is_some()) {
+        return;
+    }
+    for conversation in conversations.iter().filter(|conversation| !untracked(|| secret::is(conversation))) {
         open_thread(conversation);
         let mut copy = Message::draft(session::user_id(), &message.body, None);
         copy.forwarded = true;
@@ -1067,6 +1106,8 @@ fn save_unsent() {
 /// Shows what an earlier run left, and queues what it could not send.
 fn restore() {
     hidden::restore();
+    // Before the list: a chat is known to be secret by it.
+    secret::restore();
     labels::restore();
     if let Some(list) = cache::list() {
         chats().update(|chats| chats.conversations = Some(list));
@@ -1247,7 +1288,7 @@ pub(crate) fn run() {
             let event = match pending.pop_front() {
                 Some(event) => event,
                 None => match events.recv().await {
-                    Ok(event) => event,
+                    Ok(event) => opened(event),
                     Err(_) => return,
                 },
             };
@@ -1288,7 +1329,7 @@ pub(crate) fn run() {
                     let found = RefCell::new(None);
                     until_reached(|| async {
                         let token = session::token().await?;
-                        *found.borrow_mut() = db::messages_by_id(&token, std::slice::from_ref(&id)).await?.pop();
+                        *found.borrow_mut() = rows::by_id(&token, std::slice::from_ref(&id)).await?.pop();
                         Ok(())
                     })
                     .await;
@@ -1321,7 +1362,7 @@ pub(crate) fn run() {
                     // Several changes in a row are one fetch.
                     while let Ok(next) = events.try_recv() {
                         if next != Event::Changed {
-                            pending.push_back(next);
+                            pending.push_back(opened(next));
                             break;
                         }
                     }
@@ -1332,6 +1373,14 @@ pub(crate) fn run() {
             }
         }
     });
+}
+
+/// An event as the server sent it, its message opened if it is of a secret chat.
+fn opened(mut event: Event) -> Event {
+    if let Event::Inserted(row) | Event::Updated(row) = &mut event {
+        secret::open_rows(std::slice::from_mut(row));
+    }
+    event
 }
 
 /// Fetches what was missed while disconnected. Events wait meanwhile, so
@@ -1388,7 +1437,7 @@ async fn delete_lost_files() -> Result<(), ApiError> {
 }
 
 async fn sync_changed(conversation: &str) -> Result<(), ApiError> {
-    let rows = db::changed(&session::token().await?, conversation).await?;
+    let rows = rows::changed(&session::token().await?, conversation).await?;
     take_changes(conversation, rows);
     Ok(())
 }
@@ -1456,6 +1505,12 @@ async fn deliver(conversation: &str, id: &str) {
             let token = session::token().await?;
             let attachment = message.attachment.as_ref();
             if let Some(attachment) = attachment.filter(|_| !uploaded) {
+                // Before its bytes leave the device: sealed for a secret chat, and
+                // only then.
+                let (secret, opens) = untracked(|| (secret::is(conversation), secret::opens(conversation)));
+                if secret != attachment.key.is_some() || secret != opens {
+                    return Err(ApiError::Refused { status: 400, code: "secret_shut".to_owned() });
+                }
                 match &message.copy_of {
                     Some(from) => storage::copy(&token, from, &attachment.path).await?,
                     None => media::upload(&token, attachment).await?,
@@ -1476,7 +1531,7 @@ async fn deliver(conversation: &str, id: &str) {
                 silent: message.silent,
                 once: message.once,
             };
-            db::send_message(&token, &new).await
+            rows::send(&token, new).await
         }
         .await;
         let error = match sent {

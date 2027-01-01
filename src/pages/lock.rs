@@ -5,7 +5,7 @@ use std::time::Duration;
 use nsh_base::{button, theme};
 use nsh_core::{element::NavPage, platform::Lifecycle, prelude::*};
 
-use crate::{call, icons, lock, push, session, ui};
+use crate::{call, icons, lock, push, secret, session, ui};
 
 const BEFORE_ASKING: Duration = Duration::from_millis(500);
 
@@ -74,7 +74,11 @@ pub(crate) fn lock_screen() -> impl IntoElement {
 
 fn forgotten() {
     spawn(async {
-        let title = "Quên mã PIN? Bạn sẽ bị đăng xuất và phải đăng nhập lại bằng mật khẩu. Tin chưa gửi được sẽ mất.";
+        let title = if untracked(secret::has_keys) {
+            "Quên mã PIN? Bạn sẽ bị đăng xuất và phải đăng nhập lại bằng mật khẩu. Tin chưa gửi được sẽ mất, và trò chuyện bí mật chỉ mở lại được bằng mã khôi phục."
+        } else {
+            "Quên mã PIN? Bạn sẽ bị đăng xuất và phải đăng nhập lại bằng mật khẩu. Tin chưa gửi được sẽ mất."
+        };
         if ui::confirm(title, "Đăng xuất").await {
             session::end();
         }

@@ -48,6 +48,8 @@ pub(super) struct Composer {
     /// The user's messages to themselves, where a message for later is a
     /// reminder.
     pub(super) is_saved: Memo<bool>,
+    /// What the server would have to read or know is not for a secret chat.
+    pub(super) is_secret: Memo<bool>,
     /// The id of the voice message being recorded.
     pub(super) recording: Signal<Option<String>>,
     /// Whether a round video is being recorded.
@@ -202,7 +204,7 @@ fn write_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
         .child(when(is_group, move || panel::people(named_in.clone(), draft)))
         .child(when(move || editing.with(Option::is_none), move || panel::quick(draft)))
         .child(when(
-            move || editing.with(Option::is_none),
+            move || editing.with(Option::is_none) && !state.is_secret.get(),
             move || packs::suggested(draft, preview, suggested.clone()),
         ))
         .child(packs::large(preview, large))
@@ -235,6 +237,7 @@ fn write_bar(conversation: SharedString, state: Composer) -> impl IntoElement {
                 let own_to = conversation.clone();
                 panel::emoji(
                     tab,
+                    state.is_secret,
                     error,
                     preview,
                     move |emoji| {

@@ -319,6 +319,7 @@ pub(super) fn row(
 ) -> impl IntoElement {
     let busy = signal(false);
     let pinned = move || conversation.with(|c| c.as_ref().is_some_and(|c| c.pinned));
+    let secret = move || conversation.with(|c| c.as_ref().is_some_and(|c| crate::secret::is(&c.id)));
     let draft = computed(move || {
         conversation.with(|c| c.as_ref().filter(|c| c.unread == 0).map(|c| chat::draft(&c.id)).unwrap_or_default())
     });
@@ -383,6 +384,7 @@ pub(super) fn row(
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(move || theme().foreground),
                         )
+                        .child(when(secret, || super::secret::mark(14.0)))
                         .child(each(
                             labelled,
                             |label| (label.id.clone(), label.name.clone(), label.color),

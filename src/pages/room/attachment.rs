@@ -1,16 +1,19 @@
 //! What a bubble shows of a message's file, and what pressing it does.
 
-use nsh_base::{button, theme};
+use nsh_base::{alert_dialog, button, theme};
 use nsh_core::{color::rgba, element::VideoProgress, platform::Lifecycle, prelude::*};
 
 use super::{actions, counted, open_menu, words::STICKER};
 use crate::{
     chat::{self, Delivery, Message},
-    icons,
+    export, icons,
     look::Look,
     media::{self, File},
     nav::{self, Origin, Route},
-    supabase::db::{Attachment, Kind},
+    supabase::{
+        ApiError,
+        db::{Attachment, Kind},
+    },
     ui::{self, ink},
 };
 
@@ -51,7 +54,8 @@ pub(in crate::pages) fn press(attachment: &Attachment, from: &Origin, error: Sig
         (Kind::File, _) => {
             let attachment = attachment.clone();
             spawn(async move {
-                if let Err(problem) = media::open(&attachment).await {
+                let opened = if attachment.key.is_some() { take_out(&attachment).await } else { media::open(&attachment).await };
+                if let Err(problem) = opened {
                     let _ = error.try_set(Some(problem.message()));
                 }
             });
@@ -61,6 +65,21 @@ pub(in crate::pages) fn press(attachment: &Attachment, from: &Origin, error: Sig
         (Kind::Voice, File::Here(path)) => media::toggle(attachment.message_id(), &path),
         (Kind::Voice, File::Loading) => {}
     }
+}
+
+/// Saves a file of a secret chat: no other app could open it where it is.
+async fn take_out(file: &Attachment) -> Result<(), ApiError> {
+    let question = format!("Lưu {} vào mục Tải xuống? Ở đó file không còn được mã hóa.", file.name);
+    if !ui::confirm(&question, "Lưu").await {
+        return Ok(());
+    }
+    let (title, told) = if export::file(&file.name, media::bytes(file).await?).await {
+        ("Đã lưu vào Tải xuống", file.name.clone())
+    } else {
+        ("Máy này không lưu được", "Cần Android 10 trở lên và còn chỗ trống.".to_owned())
+    };
+    let _ = alert_dialog().title(title).description(told).action("ok", "Đóng").show().await;
+    Ok(())
 }
 
 /// The size of a picture in its bubble, in its own proportions.

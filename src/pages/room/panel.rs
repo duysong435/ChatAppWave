@@ -138,12 +138,16 @@ pub(super) fn quick(draft: Signal<String>) -> impl IntoElement {
 /// Stickers and emoji, each of which is a message.
 pub(super) fn emoji(
     tab: Signal<Tab>,
+    is_secret: Memo<bool>,
     error: Signal<Option<&'static str>>,
     preview: Signal<Option<Preview>>,
     send: impl Fn(&'static str) + Clone + 'static,
     send_sticker: impl Fn(&Sticker) + Clone + 'static,
     send_own: impl Fn(&str) + Clone + 'static,
 ) -> impl IntoElement {
+    if is_secret.get_untracked() {
+        tab.set(Tab::Emoji);
+    }
     let choice = move |label: &'static str, of: Tab| ui::chip(label, move || tab.get() == of, move || tab.set(of));
     let card = super::strip(view())
         .child(
@@ -152,8 +156,10 @@ pub(super) fn emoji(
                 .gap_2()
                 .px_3()
                 .pt_3()
-                .child(choice("Của tôi", Tab::Own))
-                .child(choice("Sticker", Tab::Stickers))
+                // The server would know which sticker it is.
+                .child(when(move || !is_secret.get(), move || {
+                    view().flex_row().gap_2().child(choice("Của tôi", Tab::Own)).child(choice("Sticker", Tab::Stickers))
+                }))
                 .child(choice("Emoji", Tab::Emoji)),
         )
         .child(dynamic(move || match tab.get() {

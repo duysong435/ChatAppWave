@@ -16,6 +16,7 @@ use nsh_core::{
 };
 
 use crate::{
+    secret,
     appearance, chat, chat_head, icons, lock,
     nav::{self, Route},
     people,
@@ -116,6 +117,13 @@ pub(super) fn account() -> impl IntoElement {
                         "Khóa ứng dụng",
                         || if lock::on() { "Đang bật" } else { "Đang tắt" }.to_owned(),
                         || nav::push(Route::Lock),
+                    ))
+                    .child(ui::setting(
+                        icons::CHATS_CIRCLE_FILL,
+                        ui::tile::TEAL,
+                        "Trò chuyện bí mật",
+                        || "Máy chủ cũng không đọc được".to_owned(),
+                        || nav::push(Route::Secret),
                     ))
                     .child(ui::setting(
                         icons::EYE_SLASH_FILL,
@@ -246,7 +254,12 @@ fn bubbles() -> impl IntoElement {
 
 fn sign_out() {
     spawn(async {
-        if ui::confirm("Đăng xuất khỏi Wave? Tin chưa gửi được sẽ mất.", "Đăng xuất").await {
+        let question = if untracked(secret::has_keys) {
+            "Đăng xuất khỏi Wave? Tin chưa gửi được sẽ mất. Trò chuyện bí mật chỉ mở lại được bằng mã khôi phục."
+        } else {
+            "Đăng xuất khỏi Wave? Tin chưa gửi được sẽ mất."
+        };
+        if ui::confirm(question, "Đăng xuất").await {
             session::end();
         }
     });

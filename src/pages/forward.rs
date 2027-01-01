@@ -6,7 +6,7 @@ use nsh_base::{button, theme};
 use nsh_core::{element::NavPage, prelude::*};
 
 use super::chats::{listed, plain};
-use crate::{chat, icons, nav::{self, Route}, share, ui};
+use crate::{chat, icons, nav::{self, Route}, secret, share, ui};
 
 pub(crate) fn forward(from: &str, ids: &[String]) -> NavPage {
     let messages: Vec<_> = ids.iter().filter_map(|id| untracked(|| chat::message(from, id))).collect();
@@ -53,7 +53,8 @@ fn choose(title: &'static str, what: impl IntoElement, send: impl Fn(Vec<String>
     let shown = computed(move || {
         let wanted = query.with(|query| plain(query.trim()));
         listed()
-            .filter(|of| of.can_write() && plain(&of.title).contains(&wanted))
+            // What is sent there is sealed here, not passed on by the server.
+            .filter(|of| of.can_write() && !secret::is(&of.id) && plain(&of.title).contains(&wanted))
             .map(|of| of.id)
             .collect::<Vec<_>>()
     });

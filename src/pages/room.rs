@@ -33,7 +33,7 @@ use crate::{
     look::Look,
     nav::{self, Origin, Route},
     people::{self, Change},
-    push, session, stars,
+    push, secret, session, stars,
     supabase::{
         db::{Kind, Relation},
         strangers::Request,
@@ -54,6 +54,7 @@ struct Shared {
     /// Whether something other than a plain color is behind the messages.
     papered: Memo<bool>,
     is_group: Memo<bool>,
+    is_secret: Memo<bool>,
     error: Signal<Option<&'static str>>,
     /// The message the next one answers.
     reply: Signal<Option<String>>,
@@ -123,6 +124,10 @@ pub(crate) fn room(conversation: String) -> NavPage {
     let is_saved = {
         let id = id.clone();
         computed(move || chat::conversation(&id).is_some_and(|c| c.is_saved))
+    };
+    let is_secret = {
+        let id = id.clone();
+        computed(move || secret::is(&id))
     };
     // Names for the bubbles, once it is known to be a group.
     {
@@ -246,6 +251,10 @@ pub(crate) fn room(conversation: String) -> NavPage {
     let blocked = computed(move || {
         peer.with(|peer| peer.as_ref().is_some_and(|peer| people::relation(peer) == Some(Relation::Blocked)))
     });
+    let shut = {
+        let id = id.clone();
+        computed(move || secret::is(&id) && !secret::opens(&id))
+    };
     let was_cleared = {
         let id = id.clone();
         computed(move || chat::conversation(&id).is_some_and(|c| c.cleared_seq > 0))
@@ -274,8 +283,8 @@ pub(crate) fn room(conversation: String) -> NavPage {
     let papered = computed(move || paper.with(|paper| !paper.is_plain()));
     let tray = Tray::new();
     let (tray_in, round_in) = (id.clone(), id.clone());
-    let state = Composer { look, draft, reply, error, editing, is_group, is_saved, recording: signal(None), rounding: signal(false), tray };
-    let shared = Shared { look, papered, is_group, error, reply, draft, editing, notice, menu, found, picked };
+    let state = Composer { look, draft, reply, error, editing, is_group, is_saved, is_secret, recording: signal(None), rounding: signal(false), tray };
+    let shared = Shared { look, papered, is_group, is_secret, error, reply, draft, editing, notice, menu, found, picked };
     // Who it is with, and what they do now; a press tells more.
     let status = {
         let id = id.clone();
@@ -314,7 +323,7 @@ pub(crate) fn room(conversation: String) -> NavPage {
                         chat_head::open_app(&id);
                     })
                 }))
-                .child(when(move || !floats && peer.get().is_some() && !blocked.get(), move || {
+                .child(when(move || !floats && peer.get().is_some() && !blocked.get() && !is_secret.get(), move || {
                     view()
                         .flex_row()
                         .gap_1()
@@ -390,6 +399,7 @@ pub(crate) fn room(conversation: String) -> NavPage {
                 .child(pinned_bar(id.clone()))
                 .child(requests_bar(id.clone()))
                 .child(clear::bar(id.clone()))
+                .child(new_key_bar(id.clone()))
                 .child(when(move || request.get() == Some(Request::Sent), || {
                     strip(view()).px_4().py(px(12.0)).child(ui::hint(
                         "Hai bạn chưa kết bạn. Người này chỉ thấy tin của bạn trong mục Tin nhắn từ người lạ, cho tới khi họ trả lời.",
@@ -418,6 +428,7 @@ pub(crate) fn room(conversation: String) -> NavPage {
                                 (true, _) => "Đang tải…",
                                 _ if was_cleared.get() => "Không còn tin nhắn nào ở đây.",
                                 (_, true) => "Ghi chú, ảnh và file ở đây chỉ mình bạn thấy.",
+                                _ if is_secret.get() => "Tin ở đây được mã hóa. Chỉ hai bạn đọc được, máy chủ cũng không.",
                                 _ => "Hãy gửi lời chào đầu tiên 👋",
                             }
                             .into()
@@ -447,7 +458,7 @@ pub(crate) fn room(conversation: String) -> NavPage {
                 })
                 .child({
                     let (asked, of) = (id.clone(), id.clone());
-                    let writes = move || can_write.get() && !blocked.get();
+                    let writes = move || can_write.get() && !blocked.get() && !shut.get();
                     // Whatever takes the place of the message field closes it.
                     effect(move || {
                         let elsewhere = !writes()
@@ -464,6 +475,9 @@ pub(crate) fn room(conversation: String) -> NavPage {
                             strip(view()).items_center().px_4().py(px(14.0)).child(dynamic(move || {
                                 if blocked.get() {
                                     return blocked_bar(peer).into_element();
+                                }
+                                if shut.get() {
+                                    return super::secret::shut_bar().into_element();
                                 }
                                 match request.get() {
                                     Some(Request::Received) => strangers::answer_bar(asked.clone()).into_element(),
@@ -488,8 +502,27 @@ pub(crate) fn room(conversation: String) -> NavPage {
 /// Whether there is a composer to write a reply in (tracked).
 pub(super) fn can_write(conversation: &str) -> bool {
     chat::conversation(conversation).is_none_or(|c| {
-        c.can_write() && c.peer_id.as_deref().and_then(people::relation) != Some(Relation::Blocked)
+        c.can_write()
+            && c.peer_id.as_deref().and_then(people::relation) != Some(Relation::Blocked)
+            && (!secret::is(conversation) || secret::opens(conversation))
     })
+}
+
+/// Over the messages: the other one of a secret chat has another key than before.
+fn new_key_bar(conversation: SharedString) -> impl IntoElement {
+    let asked = conversation.clone();
+    when(
+        move || secret::has_new_key(&asked),
+        move || {
+            let conversation = conversation.clone();
+            strip(button())
+                .px_4()
+                .py(px(12.0))
+                .active(|s| s.opacity(0.6))
+                .on_press(move || nav::push(Route::SafetyCode(conversation.to_string())))
+                .child(ui::icon_hint(|| icons::SHIELD_CHECK_FILL, || "Khóa của người này đã đổi. Chạm để so mã an toàn.".to_owned()))
+        },
+    )
 }
 
 /// In place of the composer, while the user blocks who the chat is with.
@@ -519,7 +552,7 @@ fn heading(
     status: Memo<(String, bool)>,
     look: Memo<Look>,
 ) -> impl IntoElement {
-    let (asked, opened) = (conversation.clone(), conversation);
+    let (asked, opened, sealed) = (conversation.clone(), conversation.clone(), conversation);
     let of = computed(move || chat::conversation(&asked));
     let picture = computed(move || {
         of.with(|of| {
@@ -554,11 +587,19 @@ fn heading(
                 .flex_1()
                 .min_w(px(0.0))
                 .child(
-                    text(name)
-                        .number_of_lines(1)
-                        .text_size(px(17.0))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(move || theme().foreground),
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_1()
+                        .child(when(move || secret::is(&sealed), || super::secret::mark(15.0)))
+                        .child(
+                            text(name)
+                                .number_of_lines(1)
+                                .flex_shrink(1.0)
+                                .text_size(px(17.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(move || theme().foreground),
+                        ),
                 )
                 .child(when(
                     move || status.with(|(words, _)| !words.is_empty()),
@@ -1119,7 +1160,7 @@ fn bubble(
                                         .items_end()
                                         .gap_x_2()
                                         .style_when(move || large.get() && mine.get(), |s| s.justify_end())
-                                        .child(when(wordy, move || words::content(message, mine, large, hold, shared.error)))
+                                        .child(when(wordy, move || words::content(message, mine, large, hold, shared.error, shared.is_secret)))
                                         .child(foot(message, mine, read, move || {
                                             if framed() { Over::Picture }
                                             else if large.get() && shared.papered.get() { Over::Paper }

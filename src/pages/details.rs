@@ -12,7 +12,7 @@ use crate::{
     look::Look,
     nav::{self, Route},
     people::{self, Change},
-    quiet, report, session, sounds,
+    quiet, report, secret, session, sounds,
     supabase::db::{self, Conversation, FilesOfKind, Kind, Relation},
     ui, wallpaper,
 };
@@ -45,17 +45,20 @@ fn settings(id: String, Status { busy, error }: Status) -> View {
         let id = id.clone();
         computed(move || chat::conversation(&id).filter(|c| c.muted).map(|c| c.muted_until))
     };
-    let search = {
-        let id = id.clone();
-        move || nav::push(Route::Search(id.clone()))
-    };
-    let files = sent_files(id.clone());
     let timer = timer_row(id.clone(), Status { busy, error });
     let look = look_row(id.clone());
     let paper = wallpaper_row(id.clone());
     let sounds = sounds_row(id.clone());
+    let is_secret = untracked(|| secret::is(&id));
     let export = export::AVAILABLE.then(|| export_row(id.clone(), Status { busy, error }));
     let is_saved = untracked(|| chat::conversation(&id)).is_some_and(|c| c.is_saved);
+    // The server cannot look into a secret chat: neither for words nor for files.
+    let (files, search) = if is_secret {
+        (None, None)
+    } else {
+        let files = view().gap_2().child(ui::section("File đã gửi")).child(ui::card().child(sent_files(id.clone())));
+        (Some(files), Some(search_row(id.clone())))
+    };
     // Nobody else writes in the user's own.
     let notifies = (!is_saved).then(|| ui::switch_row(
             "Thông báo tin nhắn",
@@ -89,27 +92,40 @@ fn settings(id: String, Status { busy, error }: Status) -> View {
                 .child(look)
                 .child(paper)
                 .child(timer)
-                .child(
-                    button()
-                        .on_press(search)
-                        .flex_row()
-                        .items_center()
-                        .gap_3()
-                        .py_3()
-                        .active(|s| s.opacity(0.6))
-                        .child(ui::icon(icons::MAGNIFYING_GLASS, 22.0).text_color(move || theme().muted_foreground))
-                        .child(
-                            text("Tìm trong cuộc trò chuyện")
-                                .flex_1()
-                                .text_size(px(16.0))
-                                .text_color(move || theme().card_foreground),
-                        )
-                        .child(ui::icon(icons::CARET_RIGHT, 16.0).text_color(move || theme().muted_foreground)),
-                )
+                .child(search)
                 .child(export),
         )
-        .child(ui::section("File đã gửi"))
-        .child(ui::card().child(files))
+        .child(files)
+}
+
+fn search_row(id: String) -> impl IntoElement {
+    button()
+        .on_press(move || nav::push(Route::Search(id.clone())))
+        .flex_row()
+        .items_center()
+        .gap_3()
+        .py_3()
+        .active(|s| s.opacity(0.6))
+        .child(ui::icon(icons::MAGNIFYING_GLASS, 22.0).text_color(move || theme().muted_foreground))
+        .child(
+            text("Tìm trong cuộc trò chuyện")
+                .flex_1()
+                .text_size(px(16.0))
+                .text_color(move || theme().card_foreground),
+        )
+        .child(ui::icon(icons::CARET_RIGHT, 16.0).text_color(move || theme().muted_foreground))
+}
+
+/// The code of a secret chat.
+fn safety_row(id: String) -> impl IntoElement {
+    let asked = id.clone();
+    ui::setting(
+        icons::SHIELD_CHECK_FILL,
+        ui::tile::GREEN,
+        "Mã an toàn",
+        move || if secret::compared(&asked) { "Đã so với người kia" } else { "Chưa so với người kia" }.to_owned(),
+        move || nav::push(Route::SafetyCode(id.clone())),
+    )
 }
 
 /// The colors of the conversation; pressing it shows them all.
@@ -354,6 +370,7 @@ fn nickname(peer: String, Status { busy, error }: Status) -> impl IntoElement {
 
 fn direct(of: Conversation, settings: View, Status { busy, error }: Status) -> View {
     let can_clear = clear::can_clear(&of);
+    let safety = untracked(|| secret::is(&of.id)).then(|| ui::card().child(safety_row(of.id.clone())));
     let (id, title) = (of.id, of.title);
     // Not of what the user wrote to themselves.
     let settings = if can_clear {
@@ -384,7 +401,8 @@ fn direct(of: Conversation, settings: View, Status { busy, error }: Status) -> V
                 )
                 .child(when(move || seen.with(|seen| !seen.is_empty()), move || ui::hint(move || seen.get()))),
         )
-        .child(ui::error_line(error));
+        .child(ui::error_line(error))
+        .child(safety);
     // Their account may be gone.
     let Some(peer) = of.peer_id else {
         return content.child(settings);

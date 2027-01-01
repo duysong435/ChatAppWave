@@ -11,7 +11,7 @@ use crate::{
     chat::{self, Delivery, Message, cards},
     icons,
     nav::{self, Route},
-    report, session, stars,
+    report, secret, session, stars,
     stickers::{own, shelf},
     supabase::{ApiError, stickers},
     ui,
@@ -95,6 +95,8 @@ fn content(conversation: SharedString, Menu { message, bubble }: Menu, shared: S
     });
     let id: SharedString = message.id.clone().into();
     let stored = message.seq.is_some();
+    // What the server would have to read, or would learn.
+    let open = stored && !untracked(|| secret::is(&conversation));
     let mine = message.sender_id == session::user_id();
     let of = untracked(|| chat::conversation(&conversation));
     // Without the composer there is nowhere to write a reply or a change.
@@ -102,7 +104,7 @@ fn content(conversation: SharedString, Menu { message, bubble }: Menu, shared: S
     let is_pinned = untracked(|| chat::pins(&conversation)).contains(&message.id);
 
     let more = signal(false);
-    let bar = stored.then(|| reactions(conversation.clone(), id.clone(), shared, page, more));
+    let bar = open.then(|| reactions(conversation.clone(), id.clone(), shared, page, more));
     let all = {
         let (conversation, id) = (conversation.clone(), id.clone());
         move || all_reactions(conversation.clone(), id.clone(), shared, page)
@@ -143,7 +145,7 @@ fn content(conversation: SharedString, Menu { message, bubble }: Menu, shared: S
             close();
         }));
     }
-    if stored && !message.once {
+    if open && !message.once {
         let (conversation, id) = (conversation.clone(), id.clone());
         choices.push(action("Chuyển tiếp", false, move || {
             close();
@@ -174,7 +176,7 @@ fn content(conversation: SharedString, Menu { message, bubble }: Menu, shared: S
             });
         }));
     }
-    if stored && !message.once && of.as_ref().is_some_and(|c| !c.is_saved) {
+    if open && !message.once && of.as_ref().is_some_and(|c| !c.is_saved) {
         let message = message.clone();
         choices.push(action("Lưu lại", false, move || {
             close();
@@ -187,7 +189,7 @@ fn content(conversation: SharedString, Menu { message, bubble }: Menu, shared: S
             });
         }));
     }
-    if stored {
+    if open {
         let line = format!("⏰ {}: {}", untracked(|| chat::who(&conversation, &message.sender_id)), chat::summary(&message));
         let line: String = line.chars().take(LONGEST_REMINDER).collect();
         choices.push(action("Nhắc tôi", false, move || {
@@ -200,7 +202,7 @@ fn content(conversation: SharedString, Menu { message, bubble }: Menu, shared: S
             });
         }));
     }
-    if stored {
+    if open {
         let id = id.clone();
         let starred = untracked(|| stars::on(&id));
         choices.push(action(if starred { "Bỏ dấu sao" } else { "Đánh dấu sao" }, false, move || {
@@ -239,7 +241,7 @@ fn content(conversation: SharedString, Menu { message, bubble }: Menu, shared: S
             go(page, error, async move { chat::close_poll(&conversation, &id).await });
         }));
     }
-    if stored && of.is_some_and(|c| c.can_pin()) {
+    if open && of.is_some_and(|c| c.can_pin()) {
         let (conversation, id) = (conversation.clone(), id.clone());
         choices.push(action(if is_pinned { "Bỏ ghim" } else { "Ghim" }, false, move || {
             close();
@@ -275,7 +277,8 @@ fn content(conversation: SharedString, Menu { message, bubble }: Menu, shared: S
         choices.push(action("Báo cáo", true, move || {
             close();
             let (sender, id) = (sender.clone(), id.clone());
-            go(page, error, async move { report::ask(&sender, Some(&id)).await });
+            // Who looks at reports could not read a secret one.
+            go(page, error, async move { report::ask(&sender, open.then_some(&*id)).await });
         }));
     }
 

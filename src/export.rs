@@ -11,11 +11,11 @@ use nsh_core::prelude::*;
 pub(crate) use system::AVAILABLE;
 
 use crate::{
-    chat::{self, cards},
+    chat::{self, cards, rows},
     session,
     supabase::{
         ApiError,
-        db::{self, Kind, LONG_PAGE, Row},
+        db::{Kind, LONG_PAGE, Row},
     },
 };
 
@@ -29,7 +29,7 @@ pub(crate) async fn save(conversation: &str, so_far: Signal<usize>) -> Result<Op
     let mut rows: Vec<Row> = Vec::new();
     let mut before = i64::MAX;
     loop {
-        let page = db::messages_between(&session::token().await?, conversation, 0, before).await?;
+        let page = rows::between(&session::token().await?, conversation, 0, before).await?;
         let (last, full) = (page.last().map(|row| row.seq), page.len() >= LONG_PAGE);
         rows.extend(page);
         let _ = so_far.try_set(rows.len());
@@ -56,6 +56,12 @@ pub(crate) async fn picture(bytes: Vec<u8>) -> bool {
     let ending = format.extensions_str().first().copied().unwrap_or("jpg");
     let name = format!("Wave {}.{ending}", Local::now().format("%Y-%m-%d %H.%M.%S"));
     system::save(name, format.to_mime_type(), bytes).await
+}
+
+/// Puts a file somebody sent among the downloads, under its own name. Whether it
+/// is there.
+pub(crate) async fn file(name: &str, bytes: Vec<u8>) -> bool {
+    system::save(plain(name, 200), "application/octet-stream", bytes).await
 }
 
 fn line(conversation: &str, row: &Row) -> String {
@@ -106,12 +112,13 @@ fn said(row: &Row) -> String {
 
 /// What every system takes as a name.
 fn file_name(title: &str, at: &str) -> String {
-    let title: String = title
-        .chars()
-        .map(|c| if c.is_control() || r#"\/:*?"<>|"#.contains(c) { ' ' } else { c })
-        .take(40)
-        .collect();
-    format!("Wave {} {at}.txt", title.trim())
+    format!("Wave {} {at}.txt", plain(title, 40).trim())
+}
+
+/// The last `most` letters of `name`, without what means something in a path.
+fn plain(name: &str, most: usize) -> String {
+    let skipped = name.chars().count().saturating_sub(most);
+    name.chars().skip(skipped).map(|c| if c.is_control() || r#"\/:*?"<>|"#.contains(c) { ' ' } else { c }).collect()
 }
 
 #[cfg(test)]

@@ -31,7 +31,9 @@ Wave là một app chat đầy đủ: phần app Android và phần server đề
 Giao diện hiện chỉ có tiếng Việt.
 
 > [!IMPORTANT]
-> Wave **không** mã hóa đầu cuối. Tin nhắn được mã hóa khi lưu trên server, nhưng server giải mã được để tìm kiếm và gửi thông báo, nên người điều hành server đọc được tin. Cần giữ kín với cả người điều hành thì hãy dùng app khác, như Signal.
+> Trò chuyện thường và nhóm **không** được mã hóa đầu cuối. Tin nhắn được mã hóa khi lưu trên server, nhưng server giải mã được để tìm kiếm và gửi thông báo, nên người điều hành server đọc được tin.
+>
+> **Trò chuyện bí mật** giữa hai người bạn thì được mã hóa đầu cuối: server không đọc được tin và file, nhưng vẫn biết ai nhắn với ai và lúc nào. Phần mã hóa này chưa được chuyên gia độc lập kiểm tra và không có forward secrecy. Nếu sự an toàn của bạn phụ thuộc vào nó, hãy dùng app đã được kiểm chứng, như Signal.
 
 ## Tính năng
 
@@ -44,7 +46,7 @@ Giao diện hiện chỉ có tiếng Việt.
 | **Bạn bè** | Bảng tin, trang cá nhân, khoảnh khắc 24 giờ, ảnh nhanh kèm widget màn hình chính, tìm quanh đây |
 | **Sticker** | Kho sticker miễn phí, tự tạo sticker và đăng bộ của mình |
 | **Cá nhân hóa** | Giao diện sáng và tối, chủ đề và hình nền từng cuộc trò chuyện, biệt danh, nhãn, âm báo |
-| **Riêng tư** | Khóa ứng dụng, trò chuyện ẩn, xác minh hai bước, chặn, báo cáo, ẩn nội dung thông báo |
+| **Riêng tư** | Trò chuyện bí mật mà server không đọc được, khóa ứng dụng, trò chuyện ẩn, xác minh hai bước, chặn, báo cáo, ẩn nội dung thông báo |
 | **Hợp với Android** | Bong bóng chat, trả lời ngay trên thông báo, nhận nội dung chia sẻ từ app khác |
 
 Giới hạn và cách hoạt động của từng tính năng: [sổ tay kỹ thuật](guide/README.md).

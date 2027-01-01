@@ -10,7 +10,7 @@ use crate::{
     chat::{self, Message},
     icons,
     nav::{self, Route},
-    session, ui,
+    secret, session, ui,
 };
 
 /// Each becomes a message of its own where they are sent on to.
@@ -68,7 +68,7 @@ pub(super) fn bar(conversation: SharedString, Shared { picked, error, notice, ..
         }
         here
     });
-    let of = conversation.clone();
+    let (of, shut) = (conversation.clone(), conversation.clone());
     let list = computed(move || chosen(&of, picked));
     let any = move |fits: fn(&Message) -> bool| list.with(|list| !list.is_empty() && list.iter().all(fits));
     let busy = signal(false);
@@ -134,7 +134,7 @@ pub(super) fn bar(conversation: SharedString, Shared { picked, error, notice, ..
             .child(act(
                 icons::ARROW_BEND_UP_RIGHT,
                 "Chuyển tiếp",
-                computed(move || any(|m| !m.once)),
+                computed(move || any(|m| !m.once) && !secret::is(&shut)),
                 Box::new(forward),
             ))
             .child(act(

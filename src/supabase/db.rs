@@ -57,6 +57,9 @@ pub(crate) struct Attachment {
     /// Of a voice message or a video, in seconds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) duration: Option<f64>,
+    /// What opens its bytes, in a secret chat. The server never has it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) key: Option<String>,
 }
 
 /// The name of a picture that is a sticker, by which the server knows it too.
@@ -229,6 +232,11 @@ pub(crate) struct Conversation {
     /// What the other one asks of the user.
     #[serde(default)]
     pub(crate) their_ask: Option<Ask>,
+    /// The public keys of both by their id, in a secret chat.
+    #[serde(default)]
+    pub(crate) secret_keys: Option<BTreeMap<String, String>>,
+    #[serde(default)]
+    pub(crate) last_id: Option<String>,
 }
 
 /// What a group lets its ordinary members do.
@@ -679,7 +687,7 @@ pub(crate) async fn unregister_device(token: &str, device: &str) -> Result<(), A
 // --- Conversations ----------------------------------------------------------
 
 pub(crate) async fn conversations(token: &str) -> Result<Vec<Conversation>, ApiError> {
-    http::post("/rest/v1/rpc/list_conversations", Some(token), &json!({})).await
+    http::post("/rest/v1/rpc/list_conversations", Some(token), &json!({ "p_secret": true })).await
 }
 
 pub(crate) async fn start_direct_chat(token: &str, user_id: &str) -> Result<String, ApiError> {

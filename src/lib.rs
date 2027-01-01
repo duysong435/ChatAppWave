@@ -33,6 +33,7 @@ mod push;
 mod quick;
 mod quiet;
 mod report;
+mod secret;
 mod session;
 mod snaps;
 mod stars;
@@ -176,6 +177,8 @@ fn pages_stack() -> impl IntoElement {
                 Route::Labels(conversation) => pages::labels(conversation),
                 Route::Label(id, first) => pages::label(id, first),
                 Route::Lock => pages::lock_settings(),
+                Route::Secret => pages::secret_chats(),
+                Route::SafetyCode(conversation) => pages::safety_code(conversation),
                 Route::Search(conversation) => pages::search(conversation),
                 Route::Picture(picture, from) => pages::picture(picture, from),
                 Route::EditPicture(picture, to) => pages::edit_picture(picture, to),

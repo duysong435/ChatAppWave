@@ -23,6 +23,7 @@ pub(crate) use video::on_thread;
 pub(crate) use player::{next_speed, played, speed, toggle};
 
 use crate::{
+    secret::{self, seal},
     session,
     supabase::{
         ApiError,
@@ -192,7 +193,7 @@ pub(crate) fn shrinking(id: &str) -> bool {
 /// Whether the server would refuse it.
 pub(crate) fn is_too_large(attachment: &Attachment) -> bool {
     #[allow(clippy::cast_precision_loss)]
-    let most = MAX_BYTES as f64;
+    let most = if attachment.key.is_some() { MAX_BYTES - seal::OVERHEAD as u64 } else { MAX_BYTES } as f64;
     attachment.size > most
 }
 
@@ -300,7 +301,11 @@ pub(crate) async fn upload(token: &str, attachment: &Attachment) -> Result<(), A
     let Some(bytes) = bytes else {
         return Err(ApiError::Missing);
     };
-    storage::upload(token, Bucket::Media, &attachment.path, &attachment.mime, bytes).await
+    let Some(key) = &attachment.key else {
+        return storage::upload(token, Bucket::Media, &attachment.path, &attachment.mime, bytes).await;
+    };
+    let sealed = seal::seal_file(key, attachment.message_id(), bytes).ok_or(ApiError::Missing)?;
+    storage::upload(token, Bucket::Media, &attachment.path, "application/octet-stream", sealed).await
 }
 
 /// Opens a file with the app the system has for it: the browser fetches it
@@ -309,6 +314,22 @@ pub(crate) async fn open(attachment: &Attachment) -> Result<(), ApiError> {
     let url = storage::sign(&session::token().await?, &attachment.path, &attachment.name).await?;
     drop(open_url(&url));
     Ok(())
+}
+
+/// The bytes of a message's file: those here, or fetched.
+pub(crate) async fn bytes(attachment: &Attachment) -> Result<Vec<u8>, ApiError> {
+    if let Some(bytes) = path(attachment.message_id()).and_then(|path| fs::read(path).ok()) {
+        return Ok(bytes);
+    }
+    fetch(attachment).await
+}
+
+async fn fetch(attachment: &Attachment) -> Result<Vec<u8>, ApiError> {
+    let bytes = storage::download(&session::token().await?, &attachment.path).await?;
+    match &attachment.key {
+        Some(key) => seal::open_file(key, attachment.message_id(), bytes).ok_or(ApiError::Missing),
+        None => Ok(bytes),
+    }
 }
 
 /// Fetches files and plays voice messages while its owner lives.
@@ -328,10 +349,7 @@ pub(crate) fn run() {
 
 async fn fetch_one(attachment: &Attachment) {
     let id = attachment.message_id();
-    let fetched = async {
-        storage::download(&session::token().await?, &attachment.path).await
-    }
-    .await;
+    let fetched = fetch(attachment).await;
     if !session::signed_in() {
         return;
     }
@@ -411,5 +429,7 @@ pub(crate) fn describe(conversation: &str, id: &str, kind: Kind, name: &str, mim
         width: None,
         height: None,
         duration: None,
+        // Made once: what was uploaded by an attempt that failed stays good.
+        key: untracked(|| secret::is(conversation)).then(seal::file_key).flatten(),
     }
 }
