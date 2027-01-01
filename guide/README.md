@@ -1,6 +1,6 @@
 # Sổ tay kỹ thuật của Wave
 
-Cách cài đặt server, và cách từng tính năng hoạt động: giới hạn, lý do, chỗ của nó trong code. Dành cho người dựng server riêng hoặc sửa code. Giới thiệu chung ở [README](../README.md).
+Cách cài đặt server, và cách từng tính năng hoạt động: giới hạn, lý do, chỗ của nó trong code. Dành cho người dựng server riêng hoặc sửa code. Giới thiệu chung ở [README](../README.vi.md).
 
 - **Cài đặt**: [Cài đặt](#cài-đặt) · [Chạy server của riêng bạn](#chạy-server-của-riêng-bạn) · [Thông báo đẩy](#thông-báo-đẩy-android) · [Quên mật khẩu](#quên-mật-khẩu) · [Google](#đăng-ký-bằng-google) · [Số điện thoại](#đăng-ký-bằng-số-điện-thoại) · [Trang web](#trang-web)
 - **Tính năng**: [Mã hóa tin nhắn](#mã-hóa-tin-nhắn) · [Tên người dùng](#tên-người-dùng) · [Xác minh hai bước](#xác-minh-hai-bước) · [Gọi thoại, gọi video](#gọi-thoại-gọi-video) · [Giao diện](#giao-diện) · [Nhắn tin](#nhắn-tin) · [Bảng tin và trang cá nhân](#bảng-tin-và-trang-cá-nhân) · [Quy tắc](#quy-tắc)
