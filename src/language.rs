@@ -122,9 +122,12 @@ pub(crate) fn restore() {
     let choice = CHOICES.iter().find(|(_, key, _)| saved.as_deref() == Some(*key)).and_then(|(choice, ..)| *choice);
     show(choice);
     effect(move || {
-        let languages = locale_settings().languages;
+        // Android may tell the same languages after a change of their order, so it is
+        // looked at again when the app comes back from the settings, too.
+        locale_settings();
+        lifecycle();
         let state = state().get_untracked();
-        if state.choice.is_none() && of_phone(languages.iter()) != state.shows {
+        if state.choice.is_none() && by_phone() != state.shows {
             show(None);
         }
     });
@@ -139,28 +142,30 @@ pub(crate) fn choose(choice: Option<Language>) {
 }
 
 fn show(choice: Option<Language>) {
-    let shows = choice.unwrap_or_else(|| {
-        // The tests are in Vietnamese, wherever they run.
-        if cfg!(test) { Language::Vietnamese } else { of_phone(untracked(locale_settings).languages.iter()) }
-    });
+    let shows = choice.unwrap_or_else(by_phone);
     shown::set(shows == Language::English);
-    // The framework's own words, such as those on a selected text.
-    set_locale(choice.and_then(|_| Locale::parse(code())));
+    // The framework's own words, such as those on a selected text: the phone's own
+    // locale where it is in this language, as it also has the region.
+    let same = choice.is_none() && platform::phone() == code();
+    set_locale(if same { None } else { Locale::parse(code()) });
     platform::tell(code());
     state().set(Chosen { choice, shows });
 }
 
-/// Vietnamese where the phone has it before English; English for all others, as
-/// more of them read it.
-fn of_phone(languages: impl Iterator<Item = Locale>) -> Language {
-    for language in languages {
-        match language.language() {
-            "vi" => return Language::Vietnamese,
-            "en" => return Language::English,
-            _ => {}
-        }
-    }
-    Language::English
+fn by_phone() -> Language {
+    // The tests are in Vietnamese, wherever they run.
+    if cfg!(test) { Language::Vietnamese } else { of_phone(&platform::phone()) }
+}
+
+/// For the first language of the phone: English for all but Vietnamese. Those after
+/// it do not count: a phone in French with Vietnamese second gets English.
+fn of_phone(first: &str) -> Language {
+    if first == "vi" { Language::Vietnamese } else { Language::English }
+}
+
+/// The first language as the framework has it.
+fn first_told() -> String {
+    untracked(locale_settings).languages.first().language().to_owned()
 }
 
 // --- Texts ------------------------------------------------------------------
@@ -210,6 +215,10 @@ mod platform {
     pub(super) fn tell(code: &str) {
         log::debug!("the language is {code}");
     }
+
+    pub(super) fn phone() -> String {
+        super::first_told()
+    }
 }
 
 #[cfg(test)]
@@ -226,12 +235,10 @@ mod tests {
 
     #[test]
     fn a_phone_in_neither_language_gets_english() {
-        let first = |tags: &[&str]| of_phone(tags.iter().filter_map(|tag| Locale::parse(tag)));
-        assert_eq!(first(&["vi-VN", "en-US"]), Language::Vietnamese);
-        assert_eq!(first(&["fr-FR", "vi-VN"]), Language::Vietnamese);
-        assert_eq!(first(&["en-GB", "vi-VN"]), Language::English);
-        assert_eq!(first(&["ja-JP"]), Language::English);
-        assert_eq!(first(&[]), Language::English);
+        assert_eq!(of_phone("vi"), Language::Vietnamese);
+        for other in ["en", "fr", "ja", "zh", ""] {
+            assert_eq!(of_phone(other), Language::English);
+        }
     }
 
     #[test]

@@ -191,7 +191,7 @@ Các máy nối thẳng với nhau bằng WebRTC, chạy trong web view (`src/ca
 
 ## Ngôn ngữ
 
-- App có tiếng Việt và tiếng Anh. Chọn ở tab Tài khoản, mục Ngôn ngữ; chưa đăng nhập thì có nút ở cuối trang đăng nhập. Mặc định theo máy: máy có tiếng Việt đứng trước tiếng Anh thì app dùng tiếng Việt, mọi máy khác dùng tiếng Anh. Lựa chọn lưu trên máy và còn nguyên khi đăng xuất.
+- App có tiếng Việt và tiếng Anh. Chọn ở tab Tài khoản, mục Ngôn ngữ; chưa đăng nhập thì có nút ở cuối trang đăng nhập. Mặc định theo ngôn ngữ của máy: máy tiếng Việt thì app tiếng Việt, máy tiếng Anh hoặc bất kỳ ngôn ngữ nào khác thì app tiếng Anh. Chỉ xét ngôn ngữ đứng đầu trong cài đặt máy; máy tiếng Pháp có thêm tiếng Việt ở hàng hai vẫn là tiếng Anh. Android tự đưa ngôn ngữ app có lên đầu danh sách của app, nên phải đọc qua `Language.phone()`, không dùng `locale_settings()`. Đổi ngôn ngữ máy thì app đổi theo. Lựa chọn lưu trên máy và còn nguyên khi đăng xuất.
 - Trong code, câu chữ viết bằng tiếng Việt và bọc trong `tr!("…")`; câu tiếng Anh nằm ở `src/language/english.rs`, tra theo câu tiếng Việt. Câu có giá trị: `tr!("Còn {left} ngày", left)`, hoặc `{0}` cho biểu thức. Số ít và số nhiều trong tiếng Anh cách nhau bằng `|`, chọn theo giá trị đầu tiên. Một từ có hai nghĩa trong tiếng Anh thì dùng `language::either("…", "…")`. Test `every_text_has_an_english_one` báo câu nào chưa có bản dịch.
 - Đổi ngôn ngữ thì các trang được tạo lại, trang đang mở vẫn mở. Màn hình cuộc gọi giữ ngôn ngữ cũ đến hết cuộc gọi, vì trang đó đang giữ kết nối.
 - Database ghi sự kiện nhóm, cuộc gọi và "📷 Ảnh"… bằng tiếng Việt. App dịch lúc hiển thị (`src/language/server.rs`), nên tin cũ cũng đổi theo và mỗi người đọc bằng ngôn ngữ của mình. Thêm một câu như vậy ở SQL thì thêm cả ở đó.
